@@ -92,6 +92,7 @@
       <button type="button" id="studio-save" class="action studio-save" title="Save this loop (⌘S)">Save</button>
       <span class="studio-sum" id="studio-sum"></span>
       <div class="studio-actions">
+        <button type="button" id="drawer-toggle" class="action drawer-toggle" aria-pressed="true" title="Show or hide the instrument at the bottom">🎹 Instrument</button>
         <button type="button" id="compose-open" class="action compose-btn">✦ Compose</button>
         <button type="button" id="export-open" class="action">Export…</button>
         <button type="button" id="loop-clear" class="action">Clear</button>
@@ -99,7 +100,7 @@
     </div>
     <section class="drawer" id="drawer" aria-label="Instrument">
       <div class="drawer-side">
-        <span class="eyebrow">Instrument</span>
+        <span class="eyebrow drawer-eyebrow">Instrument <button type="button" class="drawer-hide" id="drawer-hide" aria-label="Hide the instrument">Hide</button></span>
         <button type="button" class="drawer-name" id="drawer-pick"><span id="drawer-name">Grand Piano</span></button>
         <small id="drawer-sub" class="drawer-sub"></small>
         <div class="drawer-tools">

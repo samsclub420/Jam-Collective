@@ -1,4 +1,4 @@
-import { $ } from '../lib/dom.js';
+import { $, store } from '../lib/dom.js';
 import { Engine } from '../audio/engine.js';
 import { app } from './app.js';
 
@@ -6,6 +6,12 @@ import { app } from './app.js';
  * Bass and Keys get a two-octave piano from the pads' octave; Drums get the kit's 16 pads in a row.
  * Notes go everywhere the pads send them: the loop and the song (when recording), and a linked partner. ---- */
 export function initDrawer() {
+  // Studio's instrument panel can be put away (remembered); 🎹 Instrument in the Studio bar brings it back
+  let shown = store.get('drawerShown', true) !== false;
+  const paintShown = () => { document.body.dataset.drawer = shown ? 'on' : 'off'; $('drawer-toggle').setAttribute('aria-pressed', String(shown)); };
+  $('drawer-toggle').addEventListener('click', () => { shown = !shown; store.set('drawerShown', shown); paintShown(); });
+  $('drawer-hide').addEventListener('click', () => { shown = false; store.set('drawerShown', false); paintShown(); });
+  paintShown();
   const box = $('drawer-keys'), name = $('drawer-name'), sub = $('drawer-sub');
   const BLACK = [1, 3, 6, 8, 10], PITCH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
   const held = new Map(); // pointer id -> { key, n, role, k }

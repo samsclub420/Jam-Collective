@@ -1014,3 +1014,13 @@ body[data-song-keys="true"] .song-view>.drawer{display:flex !important}
 .part-chip[aria-pressed="true"]::before{opacity:1;background:var(--accent)}
 .part-chip[aria-pressed="true"][data-kind="audio"]::before{background:#E2A27E}
 .part-chip[aria-pressed="true"][data-kind="keys"]::before{background:#B9A6C9}
+/* Studio: the instrument panel can be hidden */
+body[data-drawer="off"] .looper-view>.drawer{display:none !important}
+.drawer-toggle{display:none}
+@media (min-width:900px){ .drawer-toggle{display:inline-flex} }
+.drawer-toggle[aria-pressed="true"]{border-color:rgba(217,188,140,.5);color:var(--text)}
+.drawer-toggle[aria-pressed="false"]{color:var(--soft)}
+.drawer-eyebrow{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.drawer-hide{border:0;background:none;color:var(--quiet);font:600 10.5px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;cursor:pointer;padding:2px 0}
+.drawer-hide:hover{color:var(--text)}
+.song-view .drawer-hide{display:none}
