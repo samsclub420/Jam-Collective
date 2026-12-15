@@ -453,7 +453,10 @@ export function initSong() {
       recBtn.textContent = rec ? '■ Stop recording' : '● Record';
       recBtn.setAttribute('aria-pressed', String(Boolean(rec)));
       panel.querySelectorAll('[data-src]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.src === src)); b.disabled = Boolean(rec); });
-      document.body.dataset.songSrc = src; // the instrument panel shows in Song only for Keys & pads
+      // the instrument panel stays out of Song unless you ask for it (Show keys, with Keys & pads)
+      document.body.dataset.songKeys = String(src === 'pads' && keysOpen);
+      $('song-keys').hidden = src !== 'pads';
+      $('song-keys').textContent = keysOpen ? 'Hide keys' : 'Show keys'; $('song-keys').setAttribute('aria-pressed', String(keysOpen));
       $('song-click').setAttribute('aria-pressed', String(clickOn)); $('song-click').textContent = clickOn ? 'Click on' : 'Click off';
       paintInput();
       if (playing) $('song-part-bar').hidden = true;
@@ -474,6 +477,8 @@ export function initSong() {
       $('input-connect').click(); // the Record screen's Connect: asks for the microphone, opens your last input
       let n = 0; const t = setInterval(() => { paintInput(); if (Input.connected() || ++n > 40) clearInterval(t); }, 250);
     });
+    let keysOpen = false;
+    $('song-keys').addEventListener('click', () => { keysOpen = !keysOpen; paint(); });
     $('song-click').addEventListener('click', () => { clickOn = !clickOn; store.set('songClick', clickOn); paint(); });
     $('hero-rec').addEventListener('click', () => record());
     $('hero-loop').addEventListener('click', () => openPick());
