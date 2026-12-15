@@ -87,7 +87,8 @@ export function initLibrary() {
         const meta = document.createElement('small');
         if (song) {
           const secs = Array.isArray(l.sections) ? l.sections : [], uses = [...new Set(secs.map(s => loops.find(x => x.id === s.loopId)?.name).filter(Boolean))];
-          meta.textContent = 'Song · ' + plural(secs.length, 'section') + (uses.length ? ' · uses ' + uses.slice(0, 3).join(', ') + (uses.length > 3 ? '…' : '') : '') + ' · ' + when(l.updatedAt);
+          const rt = (l.tracks || []).length;
+          meta.textContent = 'Song · ' + plural(secs.length, 'section') + (rt ? ' · ' + plural(rt, 'recorded track') : '') + (uses.length ? ' · uses ' + uses.slice(0, 3).join(', ') + (uses.length > 3 ? '…' : '') : '') + ' · ' + when(l.updatedAt);
         } else meta.textContent = plural(l.tracks.length, 'track') + (audio ? ' (' + audio + ' audio)' : '') + ' · ' + plural(l.bars, 'bar')
           + ' · ' + Math.round(l.audioBpm || l.bpm) + ' BPM · ' + when(l.updatedAt);
         const btns = document.createElement('div'); btns.className = 'lib-btns';

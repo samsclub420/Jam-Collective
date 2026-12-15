@@ -32,7 +32,7 @@ export function initExport() {
     return { parts: out, length: t };
   }
   function schedule(p) {
-    Engine.setDelayTime(p.parts[0].period * 0.75);
+    if (p.parts[0]) Engine.setDelayTime(p.parts[0].period * 0.75);
     for (const part of p.parts) {
       for (const tr of part.tracks) Engine.setStrip(tr.ch, tr.mix || {});
       const L = part.beats * part.period;
@@ -61,7 +61,7 @@ export function initExport() {
       const rec = await LoopLibrary.get(s.loopId); if (!rec) continue;
       out.push({ rec, audio: await LoopLibrary.audioOf(rec).catch(() => new Map()), reps: s.reps });
     }
-    if (!out.length) throw new Error('The song has no sections yet. Add some in Studio → Song.');
+    if (!out.length && !app.song.songTracks().length) throw new Error('The song is empty. Add sections or record in Studio → Song.');
     return out;
   }
 
@@ -97,10 +97,27 @@ export function initExport() {
       for (const it of list) for (const t of it.rec.tracks) for (const e of t.events || [])
         if (e.r === 'synth' && typeof e.k === 'string' && e.k.startsWith('pack:')) await app.packs?.load(e.k.slice(5));
       Engine.prepare();
-      const p = plan(list), secs = p.length + TAIL;
+      const p = plan(list);
+      // a song also brings the tracks recorded straight through it
+      const extra = what === 'song' ? app.song.songTracks() : [];
+      for (const t of extra) for (const e of t.events || []) if (e.r === 'synth' && typeof e.k === 'string' && e.k.startsWith('pack:')) await app.packs?.load(e.k.slice(5));
+      const songEnd = Math.max(p.length, ...extra.map(t => 0.05 + t.start + (t.kind === 'audio' ? (t.pcm?.length || 0) / (t.sr || 48000) : Math.max(0, ...t.events.map(e => e.t + (e.d || 0.3))))));
+      const secs = songEnd + TAIL;
       status.textContent = 'Rendering ' + Math.round(secs) + ' seconds of audio…';
       const t0 = performance.now();
-      const buf = await Engine.render(secs, () => schedule(p));
+      const buf = await Engine.render(secs, () => {
+        if (p.parts.length) schedule(p);
+        const c = Engine.ctx();
+        for (const t of extra) {
+          Engine.setStrip('XT' + t.id, {});
+          if (t.kind === 'audio' && t.pcm) { const b = c.createBuffer(1, t.pcm.length, t.sr || c.sampleRate); b.copyToChannel(t.pcm, 0); Engine.bufferAt(b, 0.05 + t.start, 0, false, false, t.vol, 'XT' + t.id); }
+          else for (const e of t.events || []) {
+            const at = 0.05 + t.start + e.t;
+            if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, at, t.vol, 'XT' + t.id);
+            else Engine.synthAt(e.k, e.n, 105, at, Math.max(0.05, e.d ?? 0.3), t.vol, 'XT' + t.id);
+          }
+        }
+      });
       const base = (what === 'song' ? 'Song' : (app.looper.saved()?.name || 'Loop')).replace(/[\\/:*?"<>|]+/g, '').trim() || 'Export';
       const name = base + (what === 'loop' ? ' ×' + reps : '') + '.wav';
       const how = await deliver(wav(buf), name);

@@ -99,18 +99,39 @@
         <button type="button" id="song-save" class="action primary">Save</button>
         <button type="button" id="song-new" class="action">New song</button>
       </div>
+      <details class="song-guide" id="song-guide">
+        <summary>How to make a song</summary>
+        <ol>
+          <li><b>Make loops.</b> In <em>Loop</em>, record a groove (pads, keys or your instrument) and tap <em>Save</em>. Make one for each part: verse, chorus…</li>
+          <li><b>Arrange.</b> Here, add sections: each plays one of your saved loops as many times as you like.</li>
+          <li><b>Record over the song.</b> Tap <em>● Record</em> to play the whole song and record your guitar, voice or pads straight through, as long as you like.</li>
+          <li><b>Mix and export.</b> Save the song, then <em>Export song…</em> for a WAV file.</li>
+        </ol>
+      </details>
       <div class="song-top">
         <button type="button" id="song-play" class="lv-big play" aria-pressed="false">▶ Play song</button>
+        <button type="button" id="song-rec" class="lv-big rec" aria-pressed="false">● Record</button>
+        <div class="seg-btns song-src" role="group" aria-label="Record from">
+          <button class="action" type="button" data-src="audio">Audio input</button>
+          <button class="action" type="button" data-src="pads">Pads &amp; keys</button>
+        </div>
+        <label class="song-from"><span class="eyebrow">From</span><select id="song-from" aria-label="Start playing and recording from"></select></label>
         <p id="song-pos" class="song-pos" aria-live="off"></p>
         <button type="button" id="song-export" class="action">Export song…</button>
       </div>
-      <div class="song-strip" id="song-strip" aria-label="Song sections"></div>
+      <p id="song-status" class="lib-status" role="status"></p>
+      <div class="song-timeline" id="song-timeline">
+        <div class="song-canvas" id="song-canvas">
+          <div class="song-strip" id="song-strip" aria-label="Song sections"></div>
+          <div class="song-tracks" id="song-tracks" aria-label="Song tracks"></div>
+          <div class="song-ph" id="song-ph" hidden></div>
+        </div>
+      </div>
       <div class="song-add">
         <label><span class="eyebrow">Section</span><select id="song-name"></select></label>
         <label><span class="eyebrow">Plays loop</span><select id="song-loop"></select></label>
         <button type="button" id="song-add" class="action primary">Add section</button>
       </div>
-      <p class="note-small">A song plays its sections in order. Each section repeats a saved loop at that loop's tempo. Change a loop in Loop, save it, and the song uses the new version. Save the song to keep it in Projects and on your other signed-in devices.</p>
     </div>
     <div class="lv-top">
       <div class="lv-settings">

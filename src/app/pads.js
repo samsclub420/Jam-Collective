@@ -82,7 +82,8 @@ export function initPads() {
       if (app.role === 'drums') Engine.drumOn(selected.drums.id, i, 105);
       else Engine.synthOn(selected.synth.id, notes[i], 105);
       app.partner?.note('on', app.role, selected[app.role].id, notes[i]);
-      app.looper?.noteOn(i, { r: app.role, k: selected[app.role].id, n: app.role === 'drums' ? i : notes[i] });
+      const ev = { r: app.role, k: selected[app.role].id, n: app.role === 'drums' ? i : notes[i] };
+      app.looper?.noteOn(i, ev); app.song?.noteOn(i, ev);
     }
     flash(i, 'held');
   }
@@ -90,7 +91,7 @@ export function initPads() {
     if (!owners.has(id)) return;
     const i = owners.get(id); owners.delete(id);
     if (--counts[i] > 0) return;
-    app.looper?.noteOff(i);
+    app.looper?.noteOff(i); app.song?.noteOff(i);
     if (app.role === 'synth') { Engine.synthOff(notes[i]); app.partner?.note('off', app.role, selected[app.role].id, notes[i]); }
     pads[i].classList.remove('held');
     if (!pads[i].classList.contains('pulse')) lamps[i].classList.remove('lit');
