@@ -67,7 +67,8 @@ export function initPartner() {
       const canInvite = inRoom && index === 0 && count === 1;
       document.body.toggleAttribute('data-partner-active', inRoom);
       opener.dataset.paired = paired() ? 'yes' : 'no';
-      opener.textContent = paired() ? 'Partner connected' : inRoom ? 'Partner · ' + (count === 1 ? 'waiting' : 'connecting') : 'Partner Jam';
+      const plabel = paired() ? 'Partner connected' : inRoom ? 'Partner · ' + (count === 1 ? 'waiting' : 'connecting') : 'Partner Jam';
+      opener.querySelector('.lbl').textContent = plabel; opener.setAttribute('aria-label', plabel);
       $('partner-status').textContent = !Realtime.configured
         ? 'Partner Jam needs a Supabase project. Put your project URL and anon key in SUPABASE_URL and SUPABASE_ANON_KEY at the top of the script. Pads, synth and metronome all work without it.'
         : status || (invite ? 'Join to hear each other’s instruments and the shared metronome.'

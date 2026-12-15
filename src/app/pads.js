@@ -209,6 +209,7 @@ export function initPads() {
       pad.style.setProperty('--pad-color', colors[i >> 2]);
       lamps[i].style.setProperty('--pad-color', colors[i >> 2]);
       pad.querySelector('.pad-label').textContent = label;
+      pad.dataset.long = String(Math.max(...label.split(/\s+/).map(w => w.length)) >= 9); // long single words get a smaller size on phones
       pad.querySelector('.note').textContent = app.role === 'synth' ? '' : pitchLabel(notes[i]);
       pad.title = label + ' · Pad ' + number(i);
       pad.setAttribute('aria-label', pad.title);

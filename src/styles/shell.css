@@ -233,3 +233,61 @@ select{background:#111112;border-color:var(--line-2);border-radius:12px}
 .screen-btn{width:36px;padding:0}
 .screen-btn span{display:none}
 body:not([data-view="pads"]) .layer-strip{display:none !important}
+
+/* ================= Phone fit: one slim top bar, roomy pads ================= */
+.rail-btn .ico{flex:none}
+@media (min-width:900px){ .rail-btn .ico{display:none} }
+@media (max-width:899px){
+  .bar{flex-wrap:nowrap;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 14px 8px}
+  .proj{flex:1 1 auto;min-width:0}
+  .proj .eyebrow{font-size:9.5px}
+  .proj h1{font-size:22px}
+  .bar-tools{order:0;flex:none;overflow:visible;gap:6px}
+  .bar .lv-transport{order:1;flex:none;gap:6px}
+  #full-screen{display:none}
+  /* metronome and partner become round icon buttons; the metronome shows its tempo while it runs */
+  #metronome,#partner-room{width:38px;min-height:38px;padding:0;border-radius:50%}
+  #metronome #click-label,#partner-room .lbl,#click-beat{display:none !important}
+  #metronome:not([data-mode="off"]){width:auto;padding:0 12px;border-radius:999px}
+  #metronome:not([data-mode="off"]) #click-label{display:inline !important}
+  #metronome:not([data-mode="off"]) .ico{display:none}
+  #partner-room[data-paired="yes"]{background:rgba(217,188,140,.14)}
+  #click-stop{min-height:38px;padding:0 12px}
+  /* record and play become circles; their words stay for screen readers */
+  #loop-main-rec,#loop-main-play{width:44px;min-width:0;height:44px;min-height:0;padding:0;border-radius:50%;font-size:0;position:relative}
+  #loop-main-rec::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--rec)}
+  #loop-main-rec[aria-pressed="true"]::before{background:#1F0C07;border-radius:3px}
+  #loop-main-play::before{content:"";width:0;height:0;margin-left:3px;border-style:solid;border-width:8px 0 8px 13px;border-color:transparent transparent transparent var(--bg)}
+  #loop-main-play[aria-pressed="true"]::before{width:12px;height:12px;margin:0;border:0;border-radius:2px;background:var(--accent-ink)}
+  /* Studio adds a second row: counter, audio, undo */
+  body[data-view="looper"] .bar{flex-wrap:wrap}
+  body[data-view="looper"] .bar .lv-transport{order:1;flex:1 1 100%;justify-content:flex-start}
+  body[data-view="looper"] #loop-main-rec,body[data-view="looper"] #loop-main-play{order:2}
+  body[data-view="looper"] .lv-pos{order:1;margin:0 auto 0 0;min-width:0}
+  body[data-view="looper"] #input-rec,body[data-view="looper"] #loop-undo{order:3;min-height:40px;padding:0 14px;font-size:13px}
+  /* Play: name and switch on one line */
+  .play-view{padding:6px 14px 10px;gap:12px}
+  .play-head{flex-wrap:nowrap;align-items:flex-end}
+  .play-title{flex:1 1 auto}
+  .sound-picker select{font-size:30px;max-width:100%}
+  .play-tools{flex:none;flex-wrap:nowrap;gap:6px}
+  .instrument-switch button{min-height:32px;padding:0 12px;font-size:12.5px}
+  .oct-shift{display:none !important}
+  /* pads: words break at spaces, or with a hyphen, never mid-word */
+  .pads{gap:7px}
+  .pad{padding:10px;border-radius:14px}
+  .pad::after{top:12px;right:10px;width:5px;height:5px}
+  .pad-label{font-size:clamp(13px,3.9vw,17px);line-height:1.12;overflow-wrap:normal;word-break:normal;-webkit-hyphens:auto;hyphens:auto}
+  .pad-number{top:10px;left:10px}
+  .note{margin-right:12px;font-size:10px}
+  /* Studio settings in two tidy columns */
+  .looper-view{padding:8px 14px 10px;gap:10px}
+  .lv-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
+  .lv-field{flex-direction:column;align-items:flex-start;gap:7px}
+  .lv-field .seg-btns .action{min-height:30px;padding:0 11px}
+  #loop-clear{grid-column:2;justify-self:end;align-self:end}
+  #loop-status{font-size:12.5px}
+}
+@media (max-width:360px){ .instrument-switch button{padding:0 9px} .sound-picker select{font-size:26px} }
+@media (max-width:899px){ .pad[data-long="true"] .pad-label{font-size:clamp(11px,3.1vw,15px);letter-spacing:-.015em} .pad{padding:9px} }
+@media (max-width:899px){ #loop-main-rec,#loop-main-play{flex:0 0 44px !important} }
