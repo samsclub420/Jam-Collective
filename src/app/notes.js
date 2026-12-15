@@ -21,7 +21,8 @@ export function initNotes() {
   const copy = list => list.map(e => ({ ...e }));
   // Playing the track while you edit: solo plays just this track; started = this editor started the loop.
   let solo = store.get('notesSolo', true) !== false, started = false, raf = 0;
-  let snap = 0.25, pxBeat = 72, rowH = 22, drag = null;
+  let snap = 0.25, pxBeat = 72, rowH = 22, drag = null, zoom = 1;
+  let step = [1, 0.5, 0.25, 0.125, 0.0625, 0.01].includes(+store.get('noteStep', 0.125)) ? +store.get('noteStep', 0.125) : 0.125;
   // How long new notes are, in beats: the last length you picked or stretched to (a quarter note to start).
   let lastLen = +store.get('noteLen', 1) > 0.04 && +store.get('noteLen', 1) <= 16 ? +store.get('noteLen', 1) : 1;
   let lenFree = store.get('noteLenFree', false) === true; // Free: stretch to any length, not just the grid
@@ -37,7 +38,7 @@ export function initNotes() {
   function measure() {
     const phone = matchMedia('(max-width:899px)').matches;
     measuredW = scroller.clientWidth;
-    pxBeat = phone ? 52 : Math.max(56, Math.min(180, (measuredW - 90) / beats)); // short loops fill the width
+    pxBeat = (phone ? 52 : Math.max(56, Math.min(180, (measuredW - 90) / beats))) * zoom; // short loops fill the width
     rowH = role === 'drums' ? (phone ? 34 : 30) : (phone ? 24 : 20);
   }
   const layout = () => {};
@@ -87,7 +88,87 @@ export function initNotes() {
     $('notes-len').querySelectorAll('[data-len]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.len === 'free' ? lenFree : !lenFree && Math.abs(+b.dataset.len - cur) < 1e-6)));
     $('notes-len-label').textContent = sel != null ? 'Length of this note' : 'Length of new notes';
     info.textContent = events.length + (events.length === 1 ? ' note' : ' notes') + ' · ' + beats / 4 + (beats === 4 ? ' bar' : ' bars');
+    paintInspect();
   }
+
+  /* ---- Fine-tuning: exact numbers for the selected note, and steps you choose ---- */
+  const fmt = x => String(+x.toFixed(3));
+  function paintInspect() {
+    const e = sel != null ? events[sel] : null, on = Boolean(e);
+    $('notes-inspect').dataset.on = String(on);
+    $('ni-hint').textContent = on ? 'Bar ' + (Math.floor(e.b / 4) + 1) + ' · beat ' + fmt((e.b % 4) + 1) : 'Select a note';
+    $('ni-hint').title = 'Start and Length are counted in beats (4 beats to a bar)';
+    $('ni-d-wrap').hidden = role === 'drums';
+    $('ni-n-label').textContent = role === 'drums' ? 'Sound' : 'Pitch';
+    $('notes-inspect').querySelectorAll('.ni-step, input').forEach(x => { x.disabled = !on; });
+    if (document.activeElement !== $('ni-b')) $('ni-b').value = on ? fmt(e.b + 1) : '';
+    if (document.activeElement !== $('ni-d')) $('ni-d').value = on && role !== 'drums' ? fmt(e.d ?? 0.5) : '';
+    $('ni-n').textContent = on ? (role === 'drums' ? drumNames()[e.n] : label(e.n)) : '—';
+    $('ni-tight').textContent = on ? 'Tighten this note' : 'Tighten timing';
+  }
+  // Change the selected note and keep it selected (it may move in the list when the notes are re-sorted)
+  function change(fn) {
+    const e = sel != null ? events[sel] : null; if (!e) return;
+    const n0 = e.n; fn(e);
+    e.b = +Math.max(0, Math.min(beats - 0.01, e.b)).toFixed(4);
+    if (role !== 'drums') e.d = +Math.max(0.01, Math.min(beats - e.b, e.d ?? 0.5)).toFixed(4);
+    events.sort((a, c) => a.b - c.b || a.n - c.n); sel = events.indexOf(e);
+    if (e.n !== n0) hear(e);
+    commit(); render(); reveal(e);
+  }
+  function nudge(what, dir, big) {
+    change(e => {
+      if (what === 'b') e.b += dir * step;
+      else if (what === 'd') e.d = (e.d ?? 0.5) + dir * step;
+      else { // pitch: a semitone (an octave with Shift); drums: the next pad
+        const lim = role === 'drums' ? 15 : 127;
+        e.n = Math.max(0, Math.min(lim, e.n + dir * (big && role !== 'drums' ? 12 : 1)));
+        if (role !== 'drums' && rowOf(e.n) < 0) { rows = rowsFor(); }
+      }
+    });
+  }
+  function reveal(e) { // keep the note you're adjusting in view
+    const x = e.b * pxBeat, y = rowOf(e.n) * rowH;
+    if (x < scroller.scrollLeft + 40 || x > scroller.scrollLeft + scroller.clientWidth - 80) scroller.scrollLeft = Math.max(0, x - scroller.clientWidth / 3);
+    if (y < scroller.scrollTop + 10 || y > scroller.scrollTop + scroller.clientHeight - 40) scroller.scrollTop = Math.max(0, y - scroller.clientHeight / 2);
+  }
+  $('notes-inspect').querySelectorAll('.ni-step').forEach(b => {
+    b.addEventListener('mousedown', ev => ev.preventDefault());
+    b.addEventListener('click', ev => nudge(b.dataset.ni, +b.dataset.dir, ev.shiftKey));
+  });
+  const typed = (id, fn) => {
+    const inp = $(id);
+    const go = () => { const v = parseFloat(String(inp.value).replace(',', '.')); if (Number.isFinite(v)) change(e => fn(e, v)); else paintInspect(); };
+    inp.addEventListener('change', go);
+    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); go(); inp.blur(); } if (ev.key === 'Escape') { ev.stopPropagation(); inp.blur(); paintInspect(); } });
+  };
+  typed('ni-b', (e, v) => { e.b = v - 1; });
+  typed('ni-d', (e, v) => { e.d = v; });
+  $('ni-step').value = String(step);
+  $('ni-step').addEventListener('change', () => { step = +$('ni-step').value; store.set('noteStep', step); });
+  // Tighten timing: put starts and ends on the Snap grid (1/16 when Snap is Free). Just the selected note, or all of them.
+  $('ni-tight').addEventListener('click', () => {
+    const g = snap || 0.25, on = x => +(Math.round(x / g) * g).toFixed(4);
+    const list = sel != null ? [events[sel]] : events, keep = sel != null ? events[sel] : null;
+    let moved = 0;
+    for (const e of list) {
+      const b = Math.min(beats - g, on(e.b)), end = role === 'drums' ? null : Math.max(b + g, Math.min(beats, on(e.b + (e.d ?? 0.5))));
+      if (b !== e.b || (end != null && +(end - b).toFixed(4) !== e.d)) moved++;
+      e.b = b; if (end != null) e.d = +(end - b).toFixed(4);
+    }
+    events.sort((a, c) => a.b - c.b || a.n - c.n); if (keep) sel = events.indexOf(keep);
+    if (moved) commit();
+    render();
+    info.textContent = moved ? 'Tightened ' + moved + (moved === 1 ? ' note' : ' notes') + ' to the ' + ({ 1: '1/4', 0.5: '1/8', 0.25: '1/16' }[g] || 'grid') + ' grid' : 'Already on the grid';
+  });
+  function setZoom(z) {
+    const mid = (scroller.scrollLeft + scroller.clientWidth / 2) / pxBeat;
+    zoom = Math.max(0.5, Math.min(4, z)); measure(); render();
+    scroller.scrollLeft = Math.max(0, mid * pxBeat - scroller.clientWidth / 2);
+  }
+  $('ni-zin').addEventListener('click', () => setZoom(zoom * 1.5));
+  $('ni-zout').addEventListener('click', () => setZoom(zoom / 1.5));
+  ['ni-zin', 'ni-zout', 'ni-tight'].forEach(id => $(id).addEventListener('mousedown', ev => ev.preventDefault()));
 
   // Play a note so you hear what you placed. Each preview stops the pitch it started (the note may have moved on since).
   function hear(e) {
@@ -191,7 +272,7 @@ export function initNotes() {
       }
     }
   });
-  const end = () => { if (!drag) return; const changed = drag.moved; if (drag.sized) setLast(events[drag.i].d); drag = null; Engine.panic('live'); if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = null; commit(); } render(); };
+  const end = () => { if (!drag) return; const changed = drag.moved, obj = events[drag.i]; if (drag.sized) setLast(obj.d); drag = null; Engine.panic('live'); if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = events.indexOf(obj); commit(); } render(); };
   grid.addEventListener('pointerup', ev => {
     if (tap && tap.id === ev.pointerId) { // a tap on empty space: add a note there
       const moved = Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > 8; tap = null;
@@ -199,7 +280,7 @@ export function initNotes() {
       const p = at(ev), n = rows[Math.max(0, Math.min(rows.length - 1, p.row))];
       const b = Math.max(0, Math.min(beats - (snap || 0.25), snap ? Math.floor(p.x / snap) * snap : q(p.x)));
       const e = { b: +b.toFixed(4), r: role, k: sound, n }; if (role !== 'drums') e.d = Math.min(lastLen, beats - e.b);
-      events.push(e); sel = null; hear(e); events.sort((a, c) => a.b - c.b || a.n - c.n); commit(); render();
+      events.push(e); hear(e); events.sort((a, c) => a.b - c.b || a.n - c.n); sel = events.indexOf(e); commit(); render();
       return;
     }
     end();
@@ -221,6 +302,24 @@ export function initNotes() {
       return;
     }
     if ((ev.key === 'Backspace' || ev.key === 'Delete') && !ev.target.closest('select,input')) { ev.preventDefault(); del(); }
+    if (!ev.target.closest('select,input,textarea') && !ev.metaKey && !ev.ctrlKey) {
+      const arrows = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 };
+      if (ev.key in arrows && sel != null) {
+        ev.preventDefault();
+        const dir = arrows[ev.key];
+        if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') nudge('n', dir, ev.shiftKey);
+        else if (ev.shiftKey && role !== 'drums') nudge('d', dir);
+        else nudge('b', dir);
+        return;
+      }
+      if (ev.key === 'Tab' && events.length) { // jump from note to note, in time order
+        ev.preventDefault();
+        sel = sel == null ? (ev.shiftKey ? events.length - 1 : 0) : (sel + (ev.shiftKey ? -1 : 1) + events.length) % events.length;
+        hear(events[sel]); render(); reveal(events[sel]);
+        return;
+      }
+      if (ev.key === 'Escape' && sel != null) { ev.preventDefault(); sel = null; render(); return; }
+    }
     if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); ev.stopPropagation(); (ev.shiftKey ? redo : undo)(); }
     else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); ev.stopPropagation(); redo(); }
   });
@@ -257,7 +356,7 @@ export function initNotes() {
     role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = app.looper.beats(); sel = null;
     title.textContent = l.name;
     dialog.showModal();
-    rows = rowsFor(); measure(); render(); paintPlay();
+    zoom = 1; rows = rowsFor(); measure(); render(); paintPlay();
     if (app.looper.state() !== 'stopped') app.looper.audition(solo ? id : null);
     if (!raf) raf = requestAnimationFrame(frame);
     // start at the notes: scroll so the lowest-pitched cluster is in view

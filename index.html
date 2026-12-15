@@ -442,7 +442,20 @@
       <button type="button" id="notes-done" class="action primary">Done</button>
     </div>
   </div>
-  <p class="note-small notes-help">Tap to add a note. Drag a note to move it. Drag either end to make it longer or shorter, or pick a Length. Free lets you stretch to any length (or hold Option while you drag). Select one and press Delete to remove it. Play loops this track while you work.</p>
+  <div class="notes-inspect" id="notes-inspect">
+    <span class="ni-hint" id="ni-hint">Select a note to fine-tune it</span>
+    <div class="ni-field"><span class="eyebrow">Start</span><button type="button" class="action ni-step" data-ni="b" data-dir="-1" aria-label="Earlier">−</button><input id="ni-b" inputmode="decimal" aria-label="Start, in beats"><button type="button" class="action ni-step" data-ni="b" data-dir="1" aria-label="Later">+</button></div>
+    <div class="ni-field" id="ni-d-wrap"><span class="eyebrow">Length</span><button type="button" class="action ni-step" data-ni="d" data-dir="-1" aria-label="Shorter">−</button><input id="ni-d" inputmode="decimal" aria-label="Length, in beats"><button type="button" class="action ni-step" data-ni="d" data-dir="1" aria-label="Longer">+</button></div>
+    <div class="ni-field"><span class="eyebrow" id="ni-n-label">Pitch</span><button type="button" class="action ni-step" data-ni="n" data-dir="-1" aria-label="Lower">−</button><output id="ni-n"></output><button type="button" class="action ni-step" data-ni="n" data-dir="1" aria-label="Higher">+</button></div>
+    <label class="ni-field ni-stepsize"><span class="eyebrow">Step</span><select id="ni-step" aria-label="How far − and + and the arrow keys move">
+      <option value="1">1 beat</option><option value="0.5">1/8</option><option value="0.25">1/16</option><option value="0.125">1/32</option><option value="0.0625">1/64</option><option value="0.01">Tiny</option>
+    </select></label>
+    <div class="ni-right">
+      <button type="button" class="action" id="ni-tight" title="Snap every note's start and end to the Snap grid (or just the selected note)">Tighten timing</button>
+      <div class="seg-btns ni-zoom" role="group" aria-label="Zoom"><button type="button" class="action" id="ni-zout" aria-label="Zoom out">−</button><button type="button" class="action" id="ni-zin" aria-label="Zoom in">+</button></div>
+    </div>
+  </div>
+  <p class="note-small notes-help">Tap to add a note. Drag to move it, drag either end to change its length. For exact timing, select a note and use the boxes above, or the arrow keys: ← → move it, ⇧← ⇧→ make it shorter or longer, ↑ ↓ change the pitch, Tab jumps to the next note.</p>
   <div class="notes-scroll" id="notes-scroll">
     <div class="notes-keys" id="notes-keys"></div>
     <div class="notes-grid" id="notes-grid"></div>
