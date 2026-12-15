@@ -494,6 +494,16 @@
     <button type="button" class="action" id="room-save-cancel">Cancel</button>
   </div>
 </dialog>
+<dialog id="bars-dialog" class="newloop-dialog" aria-labelledby="bars-title">
+  <div class="dialog-title"><h2 id="bars-title">Make the loop longer</h2><button type="button" class="close" aria-label="Cancel">×</button></div>
+  <p class="note-small" id="bars-text"></p>
+  <div class="newloop-choices">
+    <button type="button" class="action primary" id="bars-repeat">Repeat what’s there</button>
+    <button type="button" class="action" id="bars-empty">Add empty bars</button>
+    <button type="button" class="action" id="bars-cut" hidden>Shorten it</button>
+    <button type="button" class="action" id="bars-cancel">Cancel</button>
+  </div>
+</dialog>
 <dialog id="newloop-dialog" class="newloop-dialog" aria-labelledby="newloop-title">
   <div class="dialog-title"><h2 id="newloop-title">Start a new loop?</h2><button type="button" class="close" aria-label="Cancel">×</button></div>
   <p class="note-small" id="newloop-text">This loop has changes that aren’t saved yet.</p>

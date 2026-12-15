@@ -372,7 +372,7 @@ export function initLooper() {
       $('loop-redo').disabled = !future.length || busy();
       $('loop-clear').disabled = !has && !running;
       dialog.querySelectorAll('[data-bars]').forEach(b => {
-        b.setAttribute('aria-pressed', String(+b.dataset.bars === bars)); b.disabled = has || running;
+        b.setAttribute('aria-pressed', String(+b.dataset.bars === bars)); b.disabled = busy() || (!has && running);
       });
       dialog.querySelectorAll('[data-quant]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.quant === quant)));
       dialog.querySelectorAll('[data-click]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.click === '1') === clickOn)));
@@ -890,7 +890,59 @@ export function initLooper() {
       else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
     });
     $('loop-clear').addEventListener('click', () => { if (!layers.length || confirm('Clear all ' + layers.length + ' tracks? This can’t be undone.')) clear(); });
-    dialog.querySelectorAll('[data-bars]').forEach(b => b.addEventListener('click', () => { bars = +b.dataset.bars; persist(); update(); }));
+    dialog.querySelectorAll('[data-bars]').forEach(b => b.addEventListener('click', () => askBars(+b.dataset.bars)));
+    /* ---- Changing the length of a loop that has tracks: longer (repeat it, or add empty bars) or shorter (cut the end) ---- */
+    const barsDlg = $('bars-dialog');
+    let barsTo = 0;
+    function askBars(n) {
+      if (n === bars || busy()) return;
+      if (!layers.length) { bars = n; persist(); update(); return; }
+      barsTo = n;
+      const longer = n > bars, plural = x => x + (x === 1 ? ' bar' : ' bars');
+      const lost = !longer && layers.some(l => l.kind === 'audio' || l.events.some(e => e.b >= n * 4 - 1e-6));
+      if (!longer && !lost) { setLength(n, 'cut'); return; } // nothing past the new end: just shorten
+      $('bars-title').textContent = longer ? 'Make the loop ' + plural(n) : 'Shorten the loop to ' + plural(n);
+      $('bars-text').textContent = longer
+        ? 'Repeat: bars 1–' + bars + ' play again after themselves, and you can change the copy. Empty: bars ' + (bars + 1) + '–' + n + ' start silent, ready for a new part.'
+        : 'Everything after bar ' + n + ' is cut off: notes there and the end of recorded audio. ⌘Z brings it back.';
+      $('bars-repeat').hidden = !longer; $('bars-empty').hidden = !longer; $('bars-cut').hidden = longer;
+      $('bars-cut').textContent = 'Shorten to ' + plural(n);
+      barsDlg.showModal();
+    }
+    $('bars-repeat').addEventListener('click', () => { barsDlg.close(); setLength(barsTo, 'repeat'); });
+    $('bars-empty').addEventListener('click', () => { barsDlg.close(); setLength(barsTo, 'empty'); });
+    $('bars-cut').addEventListener('click', () => { barsDlg.close(); setLength(barsTo, 'cut'); });
+    $('bars-cancel').addEventListener('click', () => barsDlg.close());
+    barsDlg.querySelector('.close').addEventListener('click', () => barsDlg.close());
+    function setLength(n, how) {
+      if (![1, 2, 4, 8].includes(n) || busy()) return;
+      const oldL = len(), newL = n * 4, ratio = newL / oldL;
+      range = null; // a marked section no longer fits the new length
+      layers = layers.map(l => {
+        if (l.kind !== 'audio' || !l.pcm) return l;
+        const N = l.pcm.length, M = Math.round(N * ratio), pcm = new Float32Array(M);
+        if (how === 'repeat') for (let o = 0; o < M; o += N) pcm.set(l.pcm.subarray(0, Math.min(N, M - o)), o);
+        else pcm.set(l.pcm.subarray(0, Math.min(N, M))); // empty bars: silence after; shorter: the start of the take
+        stopAudio(l);
+        // a new copy of the track (undo keeps the old one) with a new take id, so sync and your partner get the new audio
+        const nl = { ...l, aid: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pcm, buf: null, peaks: null, live: null };
+        delete nl.src;
+        AudioStore.put(nl.aid, pcm); app.partner?.audioShare(nl);
+        return nl;
+      });
+      for (const l of layers) {
+        if (l.kind !== 'audio') {
+          let ev = l.events.map(e => ({ ...e }));
+          if (how === 'repeat') for (let k = 1; k < ratio; k++) for (const e of l.events) ev.push({ ...e, b: +(e.b + k * oldL).toFixed(4) });
+          if (how === 'cut') ev = ev.filter(e => e.b < newL - 1e-6).map(e => (e.d !== undefined ? { ...e, d: Math.min(e.d, newL - e.b) } : e));
+          l.events = ev.sort((a, b) => a.b - b.b);
+        }
+      }
+      layers = layers.filter(l => l.kind === 'audio' || l.events.length); // a track with nothing left goes
+      bars = n;
+      persist(); update();
+      $('room-notice').textContent = (how === 'repeat' ? 'Repeated to ' : how === 'empty' ? 'Added empty bars: now ' : 'Shortened to ') + n + (n === 1 ? ' bar' : ' bars') + '. ⌘Z undoes it.';
+    }
     dialog.querySelectorAll('[data-quant]').forEach(b => b.addEventListener('click', () => { quant = +b.dataset.quant; persist(); update(); }));
     dialog.querySelectorAll('[data-click]').forEach(b => b.addEventListener('click', () => { clickOn = b.dataset.click === '1'; persist(false); update(); }));
     document.addEventListener('visibilitychange', () => { if (document.hidden && state !== 'stopped') stop(); });
