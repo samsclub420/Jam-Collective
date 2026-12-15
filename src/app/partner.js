@@ -60,6 +60,7 @@ export function initPartner() {
     }
     let recordPartner = store.get('recordPartner', true) !== false;
     const paired = () => Boolean(code) && count === 2 && index >= 0 && index < 2;
+    queueMicrotask(() => Engine.onState?.(() => render())); // refresh the hint (and its delay note) once sound starts
     const link = c => { const u = new URL(location.href); u.hash = ''; u.search = '?room=' + c; return u.href; };
 
     function render() {
@@ -77,11 +78,17 @@ export function initPartner() {
       $('partner-device').hidden = !Realtime.configured;
       dialog.querySelectorAll('[data-sound]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.sound === '1') === soundHere)));
       dialog.querySelectorAll('[data-recp]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.recp === '1') === recordPartner)));
+      // how late sound reaches your ears on this output (Bluetooth adds a lot); shown only when you'd feel it
+      function outputDelay() {
+        const c = Engine.ctx(); if (!c) return '';
+        const ms = Math.round(((c.outputLatency || 0) + (c.baseLatency || 0)) * 1000);
+        return ms >= 60 ? ' · Your speakers or headphones add about ' + ms + ' ms of delay (Bluetooth does this; wired headphones or the built-in speakers react faster).' : '';
+      }
       const silent = inRoom && !soundHere;
       Engine.setMuted(silent);
       document.body.toggleAttribute('data-silent', silent);
       if (silent) $('play-hint').textContent = 'Sound off here. Your pads play on your other device.';
-      else $('play-hint').textContent = matchMedia('(hover:hover) and (pointer:fine)').matches ? 'Sound plays on this computer. Press ? for keys.' : 'Sound plays on this phone.';
+      else $('play-hint').textContent = (matchMedia('(hover:hover) and (pointer:fine)').matches ? 'Sound plays on this computer. Press ? for keys.' : 'Sound plays on this phone.') + outputDelay();
       $('partner-start').textContent = invite ? 'Join room' : 'Create room';
       $('partner-start').hidden = inRoom;
       $('partner-start').disabled = !Realtime.configured;

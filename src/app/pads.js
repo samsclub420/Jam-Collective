@@ -238,6 +238,7 @@ export function initPads() {
     $('tune').title = t;
     $('tune').setAttribute('aria-label', 'Synth tuning, ' + t);
     $('pads').setAttribute('aria-label', app.role === 'drums' ? 'Drum kit' : 'Synth pads');
+    app.onInstrument?.(); // the instrument panel follows straight away
   }
   // Three families on the switch: Drums, Bass and Keys. Bass and Keys both play notes (role 'synth').
   const familyOf = s => (app.role === 'drums' ? 'drums' : s && s.family === 'bass' ? 'bass' : 'keys');
