@@ -150,7 +150,7 @@ export function initSong() {
 
     /* ---- drawing the arrangement ---- */
     const HEAD = () => (matchMedia('(max-width:899px)').matches ? 116 : 262);
-    const ROW = 78;
+    const ROW = () => (matchMedia('(max-width:899px)').matches ? 84 : 96); // track height, as in the CSS
     function render() {
       const beatsLen = Math.max(32 * 4, Math.ceil((Math.max(songBeats(), startAt) + 32) / 4) * 4);
       const W = beatsLen * ppb;
@@ -286,14 +286,14 @@ export function initSong() {
     function paintRegionTools() {
       const box = $('arr-region-tools'), on = sel && song.tracks.includes(sel.t) && sel.t.regions.includes(sel.r);
       if (!on) sel = null;
-      box.hidden = !on || playing; if (!on) return;
+      box.dataset.on = String(Boolean(on) && !playing); if (!on) return;
       const { t, r } = sel;
-      $('arr-sel-name').textContent = t.name + ' · bar ' + (Math.floor(r.start / 4) + 1) + ' · ' + fmtLen(r.len);
+      $('arr-sel-name').textContent = t.name + ' · bar ' + (Math.floor(r.start / 4) + 1);
       $('rg-edit').hidden = t.kind !== 'notes';
       const inside = startAt > r.start + 1e-6 && startAt < regionEnd(r) - 1e-6;
       $('rg-split').disabled = !inside; $('rg-split').title = inside ? '' : 'Put the playhead inside this block first (click the ruler)';
-      $('rg-mute').textContent = r.muted ? 'Unmute block' : 'Mute block';
-      for (const [id, v] of [['rg-fin', r.fin || 0], ['rg-fout', r.fout || 0]]) $(id).querySelectorAll('[data-f]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.f === v)));
+      $('rg-mute').textContent = r.muted ? 'Unmute' : 'Mute';
+      $('rg-fin').value = String(r.fin || 0); $('rg-fout').value = String(r.fout || 0);
     }
     $('rg-dup').addEventListener('click', () => { if (!sel) return; const c = JSON.parse(JSON.stringify(sel.r)); c.id = newId(); c.start = regionEnd(sel.r); sel.t.regions.push(c); sel = { t: sel.t, r: c }; commit(); revealBeat(c.start); });
     $('rg-del').addEventListener('click', () => delSel());
@@ -308,7 +308,7 @@ export function initSong() {
       r.len = cut; r.fout = 0;
       t.regions.push(right); sel = { t, r: right }; commit();
     });
-    for (const [id, key] of [['rg-fin', 'fin'], ['rg-fout', 'fout']]) $(id).querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { if (!sel) return; sel.r[key] = +b.dataset.f; commit(); }));
+    for (const [id, key] of [['rg-fin', 'fin'], ['rg-fout', 'fout']]) $(id).addEventListener('change', () => { if (!sel) return; sel.r[key] = +$(id).value; commit(); });
     $('rg-edit').addEventListener('click', () => sel && editNotes(sel.t, sel.r));
     function editNotes(t, r) {
       if (t.kind !== 'notes') return;
@@ -353,7 +353,7 @@ export function initSong() {
       const db = dx / ppb, { r, o, t } = drag;
       if (drag.mode === 'move') {
         r.start = Math.max(0, snapTo(o.start + db));
-        const to = Math.max(0, Math.min(song.tracks.length - 1, drag.ti + Math.round(dy / ROW))), tt = song.tracks[to];
+        const to = Math.max(0, Math.min(song.tracks.length - 1, drag.ti + Math.round(dy / ROW()))), tt = song.tracks[to];
         if (tt !== drag.t && tt.kind === t.kind && (t.kind === 'audio' || tt.role === t.role)) { drag.t.regions = drag.t.regions.filter(x => x !== r); tt.regions.push(r); drag.t = tt; sel = { t: tt, r }; }
       } else if (drag.mode === 'len') {
         r.len = Math.max(snap, snapTo(o.start + o.len + db) - o.start);
@@ -721,7 +721,11 @@ export function initSong() {
 
     /* ---- Song is its own place ---- */
     function onView(on) { if (on) { render(); paint(); } }
-    new ResizeObserver(() => { if (app.View?.is('song') && !drag) requestAnimationFrame(paintRegions); }).observe(scroller);
+    let lastHead = HEAD();
+    new ResizeObserver(() => {
+      if (!app.View?.is('song') || drag) return;
+      if (HEAD() !== lastHead) { lastHead = HEAD(); render(); } else requestAnimationFrame(paintRegions); // the layout changed (phone ↔ computer)
+    }).observe(scroller);
     paint(); boot();
 
     return {

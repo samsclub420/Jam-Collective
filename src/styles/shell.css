@@ -1194,3 +1194,92 @@ body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-reado
 .del-btn:hover{background:rgba(232,106,80,.14)}
 .arr-hb.del{display:grid !important;place-items:center;border:1px solid rgba(232,106,80,.45);color:#F08A73;margin-left:4px}
 .arr-hb.del:hover{background:rgba(232,106,80,.16)}
+/* Song toolbar: one tidy line, then the block's tools on their own line (always there, so nothing jumps) */
+.arr-tools{flex-wrap:nowrap;overflow:visible;min-height:0}
+.arr-tools .action,.arr-region-tools .action{white-space:nowrap;flex:none}
+.arr-region-tools{display:flex !important;flex-wrap:wrap;white-space:normal;min-height:46px;padding:6px 10px;border-color:var(--line)}
+.arr-region-tools[data-on="false"]>:not(.rg-hint){display:none}
+.arr-region-tools[data-on="true"]>.rg-hint{display:none}
+.arr-region-tools[data-on="true"]{border-color:var(--text)}
+.rg-hint{font-size:13px;color:var(--quiet)}
+/* the tracks fill the rest of the screen */
+.song-view .song-panel>.arr{flex:1 1 auto !important;min-height:260px;max-height:none}
+@media (max-width:899px){ .song-view .song-panel>.arr{min-height:320px} .arr-tools{flex-wrap:wrap} }
+.arr-sliders{grid-row:2 !important;grid-column:1;justify-self:end;align-self:center} .arr-sound{max-width:calc(100% - 150px)}
+
+/* ================= Song: slim controls, big tracks ================= */
+.song-view .song-panel{gap:8px}
+.song-head{gap:8px;min-height:0}
+.song-head .song-title{font-size:22px;padding:2px 0;max-width:340px}
+.song-head .action,.song-head .song-savebtn{min-height:32px;padding:0 12px;font-size:13px}
+.song-head .arr-hist{width:34px;padding:0}
+.song-deck{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:8px 12px;border-radius:16px}
+.song-transport{gap:8px}
+.song-round{width:34px;height:34px;font-size:13px}
+.song-round.big{width:42px;height:42px;font-size:16px}
+.song-recbtn{height:42px;padding:0 18px;font-size:14px;box-shadow:none}
+.song-clock{margin-left:6px;gap:1px}
+.song-clock b{font-size:22px}
+.song-clock small{font-size:11.5px;max-width:190px}
+.arr-tempo{margin-left:10px;gap:6px}
+.arr-tempo output{font-size:20px;min-width:36px}
+.song-round.small{width:28px;height:28px;font-size:13px}
+.song-recwith{border-top:0;padding-top:0;gap:8px;flex:1 1 auto}
+.song-recwith .song-src .action{min-height:30px;padding:0 11px;font-size:12.5px}
+.song-clickbtn{min-height:30px;padding:0 12px;font-size:12.5px}
+.song-input{font-size:12px}
+/* one thin line: add, the block's tools, snap and zoom */
+.arr-tools{gap:8px;min-height:38px;flex-wrap:nowrap}
+.arr-tools>.action{min-height:32px;padding:0 12px;font-size:13px}
+.arr-region-tools{flex:1 1 auto;min-width:0;min-height:36px;padding:2px 8px;gap:6px;flex-wrap:nowrap;overflow-x:auto;border-radius:12px}
+.arr-region-tools .action{min-height:28px;padding:0 9px;font-size:12px}
+.arr-region-tools>b{font-size:12px;white-space:nowrap}
+.rg-fade{gap:4px}
+.rg-sel{width:auto;padding:4px 8px;border-radius:999px;font-size:12px}
+.rg-hint{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arr-view{gap:6px;margin-left:0}
+.arr-view select{padding:4px 8px;font-size:12px}
+.song-status:empty,#song-status:empty{display:none}
+#song-status{margin:0;font-size:12.5px}
+/* taller tracks */
+.arr-grid{grid-auto-rows:96px}
+.arr-rg{top:5px;bottom:5px}
+.arr-rg-name{font-size:11px}
+@media (max-width:899px){
+  .song-deck{gap:8px}
+  .song-recwith{flex-basis:100%}
+  .arr-tools{flex-wrap:wrap}
+  .arr-region-tools{flex-basis:100%;order:3;flex-wrap:wrap}
+  .arr-grid{grid-auto-rows:84px}
+}
+@media (max-width:899px){
+  .song-view{padding:6px 10px 10px}
+  .song-view .song-panel{gap:6px}
+  .song-head{flex-wrap:nowrap;gap:6px}
+  .song-head .song-title{flex:1 1 auto;flex-basis:auto;font-size:18px;min-width:0}
+  .song-head .arr-hist{display:none}
+  .song-head .action,.song-head .song-savebtn{min-height:30px;padding:0 9px;font-size:12px;width:auto}
+  .song-deck{padding:6px 8px;gap:6px}
+  .song-transport{flex-wrap:nowrap;gap:6px}
+  .song-round{width:30px;height:30px}
+  .song-round.big{width:38px;height:38px}
+  .song-recbtn{height:38px;padding:0 12px;font-size:13px}
+  .song-clock b{font-size:18px}
+  .song-clock small{max-width:90px}
+  .arr-tempo{margin-left:auto}
+  .arr-tempo .eyebrow{display:none}
+  .arr-tempo output{font-size:17px;min-width:30px}
+  .song-recwith{gap:6px}
+  .song-recwith>.eyebrow{display:none}
+  .song-recwith .song-src .action{min-height:28px;padding:0 9px;font-size:12px}
+  .song-clickbtn{min-height:28px;padding:0 9px;font-size:12px;margin-left:auto}
+  .song-input{font-size:11px}
+  .arr-tools{gap:6px}
+  .arr-tools>.action{min-height:30px;padding:0 10px;font-size:12px}
+  .arr-view label .eyebrow{display:none}
+  .arr-view{margin-left:auto}
+  .arr-region-tools[data-on="false"]{display:none !important}
+  .arr-region-tools{flex-wrap:wrap;padding:4px 6px}
+  .arr-corner,.arr-ruler,.arr-marks{height:24px}
+}
+.song-head .action{white-space:nowrap}

@@ -203,15 +203,16 @@
       <div class="arr-tools">
         <button type="button" id="arr-add-loop" class="action primary">＋ Add a loop</button>
         <button type="button" id="arr-add-track" class="action">＋ Empty track</button>
-        <div class="arr-region-tools" id="arr-region-tools" hidden>
+        <div class="arr-region-tools" id="arr-region-tools" data-on="false">
+          <span class="rg-hint" id="rg-hint">Tap a block to edit it · drag to move · pull an edge to lengthen</span>
           <b id="arr-sel-name"></b>
           <button type="button" id="rg-edit" class="action">Edit notes</button>
           <button type="button" id="rg-dup" class="action">Duplicate</button>
-          <button type="button" id="rg-split" class="action">Split at playhead</button>
-          <span class="rg-fade"><span class="eyebrow">Fade in</span><div class="seg-btns" id="rg-fin" role="group"><button class="action" type="button" data-f="0">Off</button><button class="action" type="button" data-f="1">1 beat</button><button class="action" type="button" data-f="4">1 bar</button><button class="action" type="button" data-f="8">2 bars</button></div></span>
-          <span class="rg-fade"><span class="eyebrow">Fade out</span><div class="seg-btns" id="rg-fout" role="group"><button class="action" type="button" data-f="0">Off</button><button class="action" type="button" data-f="1">1 beat</button><button class="action" type="button" data-f="4">1 bar</button><button class="action" type="button" data-f="8">2 bars</button></div></span>
-          <button type="button" id="rg-mute" class="action">Mute block</button>
-          <button type="button" id="rg-del" class="action del-btn" title="Delete this block (Delete key) · ⌘Z brings it back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete block</button>
+          <button type="button" id="rg-split" class="action">Split</button>
+          <span class="rg-fade"><span class="eyebrow">Fade in</span><select id="rg-fin" class="rg-sel"><option value="0">Off</option><option value="1">1 beat</option><option value="4">1 bar</option><option value="8">2 bars</option></select></span>
+          <span class="rg-fade"><span class="eyebrow">Fade out</span><select id="rg-fout" class="rg-sel"><option value="0">Off</option><option value="1">1 beat</option><option value="4">1 bar</option><option value="8">2 bars</option></select></span>
+          <button type="button" id="rg-mute" class="action">Mute</button>
+          <button type="button" id="rg-del" class="action del-btn" title="Delete this block (Delete key) · ⌘Z brings it back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete</button>
         </div>
         <div class="arr-view">
           <label><span class="eyebrow">Snap</span><select id="arr-snap"><option value="4">Bar</option><option value="1">Beat</option><option value="0.25">1/16</option></select></label>
