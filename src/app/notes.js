@@ -234,7 +234,8 @@ export function initNotes() {
   // The playhead is always on screen: where it's playing, or (stopped) where Play will start. The view follows it.
   function placeHead(follow) {
     const ph = $('notes-ph'); if (!ph) return;
-    const p = ext ? (ext.position?.() ?? null) : app.looper.position(), idle = p == null, at = idle ? (range ? range.a : 0) : p;
+    const p0 = ext ? (ext.position?.() ?? null) : app.looper.position(), p = p0 == null ? null : p0 % beats; // a shorter track repeats: show where in it
+    const idle = p == null, at = idle ? (range ? range.a : 0) : p;
     ph.classList.toggle('idle', idle); ph.style.left = at * pxBeat + 'px';
     if (follow && !idle && !drag) {
       const x = at * pxBeat, L = scroller.scrollLeft, w = scroller.clientWidth - 64;
@@ -490,6 +491,24 @@ export function initNotes() {
     render();
   }));
   $('notes-done').addEventListener('click', () => { dialog.close(); closed(); });
+  // Track length: longer repeats the notes into the new bars, so you can change the copy; shorter cuts the end
+  function paintTBars() {
+    $('notes-tbars').hidden = Boolean(ext);
+    dialog.querySelectorAll('[data-tbars]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tbars * 4 === beats)));
+  }
+  dialog.querySelectorAll('[data-tbars]').forEach(b => b.addEventListener('click', () => {
+    if (ext || layerId == null) return;
+    const N = +b.dataset.tbars * 4, T = beats; if (N === T) return;
+    let next;
+    if (N > T) { const add = []; for (let o = T; o < N - 1e-6; o += T) for (const e of events) add.push({ ...e, b: +(e.b + o).toFixed(4) }); next = [...events, ...add]; }
+    else next = events.filter(e => e.b < N - 1e-6).map(e => (e.d !== undefined ? { ...e, d: Math.min(e.d, N - e.b) } : e));
+    if (!next.length) { info.textContent = 'There would be no notes left in ' + N / 4 + (N === 4 ? ' bar.' : ' bars.'); return; }
+    events = next;
+    events.sort((a, c) => a.b - c.b || a.n - c.n);
+    beats = N; app.looper.setLayerLength(layerId, N / 4);
+    pickOnly(null); commit(); measure(); render(); paintTBars();
+    info.textContent = N > T ? 'Now ' + N / 4 + ' bars: the notes repeat in the new bars, so you can change them.' : 'Now ' + N / 4 + (N === 4 ? ' bar.' : ' bars.');
+  }));
   // Change the instrument: every note keeps its time, length and pitch, just played by another sound
   function soundName(id) {
     if (role === 'drums') return (app.catalogs.drums.find(k => k.id === id) || {}).name || 'Drums';
@@ -522,7 +541,7 @@ export function initNotes() {
   function open(id) {
     const l = app.looper.layerById(id); if (!l || l.kind === 'audio') return;
     layerId = id; events = l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) }));
-    role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = app.looper.beats();
+    role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = (app.looper.barsOf?.(id) || app.looper.beats() / 4) * 4; // this track's own length
     title.textContent = l.name;
     show();
     if (app.looper.state() !== 'stopped') app.looper.audition(id, solo);
@@ -537,7 +556,7 @@ export function initNotes() {
     show();
   }
   function show() {
-    hist = []; fut = []; base = copy(events); paintHist(); sel = null; paintInst();
+    hist = []; fut = []; base = copy(events); paintHist(); sel = null; paintInst(); paintTBars();
     dialog.showModal();
     zoom = 1; range = null; picked = new Set(); rows = rowsFor(); measure(); render(); paintPlay();
     if (!raf) raf = requestAnimationFrame(frame);

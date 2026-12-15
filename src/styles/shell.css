@@ -1553,3 +1553,8 @@ body[data-view="song"] .beat-dots{display:none}
   #sing-done span{flex:1 1 100%}
 }
 @media (min-width:900px){ #sing-rec{min-height:42px;height:42px;padding:0 14px;font-size:13px;border-radius:21px} }
+
+/* note editor: this track's own length */
+.notes-tbars{display:inline-flex;align-items:center;gap:4px;margin-left:12px;font:600 12px/1 var(--sans);color:var(--quiet)}
+.notes-tbars[hidden]{display:none}
+.notes-tbars .action{min-height:26px;min-width:28px;padding:0 8px;font-size:12px}

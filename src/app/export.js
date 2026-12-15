@@ -44,9 +44,10 @@ export function initExport() {
         const rs = part.start + r * L;
         for (const tr of part.tracks) {
           const g = Number.isFinite(tr.vol) ? tr.vol : 1;
-          if (tr.kind === 'audio') { const b = part.buffers.get(tr.aid); if (b) Engine.bufferAt(b, rs, 0, false, false, g, tr.ch); continue; }
-          for (const e of tr.events) {
-            const at = rs + e.b * part.period;
+          const T = ([1, 2, 4, 8].includes(tr.bars) && tr.bars * 4 < part.beats ? tr.bars * 4 : part.beats) * part.period; // shorter tracks repeat
+          if (tr.kind === 'audio') { const b = part.buffers.get(tr.aid); if (b) for (let o = 0; o < L - 1e-6; o += T) Engine.bufferAt(b, rs + o, 0, false, false, g, tr.ch); continue; }
+          for (let o = 0; o < L - 1e-6; o += T) for (const e of tr.events) {
+            const at = rs + o + e.b * part.period;
             if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, at, g, tr.ch);
             else Engine.synthAt(e.k, e.n, 105, at, Math.max(0.05, (e.d ?? 0.5) * part.period), g, tr.ch);
           }

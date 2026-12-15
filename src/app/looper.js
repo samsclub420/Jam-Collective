@@ -14,6 +14,12 @@ export function initLooper() {
     const okEvent = e => e && Number.isFinite(e.b) && e.b >= 0 && ['drums', 'synth'].includes(e.r) && Number.isInteger(e.n);
     const stored = store.get('loop', {}) || {};
     let bars = [1, 2, 4, 8].includes(stored.bars) ? stored.bars : 2;
+    /* Lengths: each track has its own length in bars (l.bars) and repeats to fill the loop. The loop is as long as its
+     * longest track, or the length picked for the next recording (recBars) if that's longer. */
+    const okBars = n => [1, 2, 4, 8].includes(n);
+    let recBars = okBars(stored.recBars) ? stored.recBars : bars;
+    const lenOf = l => (okBars(l.bars) ? l.bars : bars) * 4; // a track's length in beats
+    const takeLen = () => recBars * 4;                        // the take being recorded
     let quant = [0, 2, 4].includes(stored.quant) ? stored.quant : 4; // hits snap to 1/(4*quant) notes; 0 = off
     let clickOn = stored.click !== false;
     // A layer is one take: { id, name, muted, events }. Each event keeps its own sound, so layers can mix kits and synths.
@@ -29,8 +35,8 @@ export function initLooper() {
     };
     // sid: the track's id shared with a partner in a room (local ids differ per device)
     const newSid = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    const makeLayer = (events, muted = false, vol = 1, mix) => ({ id: nextId++, sid: newSid(), name: nameFor(events), muted, solo: false, vol, events, mix: cleanMix(mix) });
-    const audioLayer = (aid, name, muted, sr, pcm, vol = 1, mix) => ({ id: nextId++, sid: newSid(), kind: 'audio', aid, name, muted, solo: false, vol, sr, pcm, events: [], mix: cleanMix(mix) });
+    const makeLayer = (events, muted = false, vol = 1, mix) => ({ id: nextId++, sid: newSid(), bars, name: nameFor(events), muted, solo: false, vol, events, mix: cleanMix(mix) });
+    const audioLayer = (aid, name, muted, sr, pcm, vol = 1, mix) => ({ id: nextId++, sid: newSid(), bars, kind: 'audio', aid, name, muted, solo: false, vol, sr, pcm, events: [], mix: cleanMix(mix) });
     const chOf = l => 'L' + l.id; // the track's channel strip in the engine
     function strip(l) { if (!l.stripped) { Engine.setStrip(chOf(l), l.mix); l.stripped = Boolean(Engine.ctx()); } }
     const volOf = l => Number.isFinite(l.vol) ? Math.max(0, Math.min(1, l.vol)) : 1;
@@ -42,10 +48,13 @@ export function initLooper() {
           : l && Array.isArray(l.events) ? makeLayer(l.events.filter(okEvent), Boolean(l.muted), volOf(l), l.mix) : null;
         if (x && l.solo === true) x.solo = true;
         if (x && typeof l.sid === 'string') x.sid = l.sid;
+        if (x) x.bars = okBars(l.bars) ? l.bars : bars;
         return x;
       })
       .filter(l => l && (l.kind === 'audio' || l.events.length)) : [];
     if (!layers.some(l => l.kind === 'audio')) audioBpm = null;
+    function fit() { bars = Math.max(recBars, ...layers.map(l => (okBars(l.bars) ? l.bars : 1))); }
+    fit();
     let arec = null, nudge = (+store.get('inputNudge', 0) || 0) / 1000;
     let takeClick = store.get('takeClick', false) === true;
     let state = 'stopped';           // stopped | count | record (first take) | play
@@ -62,7 +71,7 @@ export function initLooper() {
     const past = [], future = [];
     let replaying = false;
     const copyLayer = l => ({ ...l, events: l.events.map(e => ({ ...e })), mix: { ...l.mix }, live: null, stripped: false, src: l.src || l });
-    const snap = () => ({ bars, quant, audioBpm, layers: layers.map(copyLayer) });
+    const snap = () => ({ bars, recBars, quant, audioBpm, layers: layers.map(copyLayer) });
     let batching = 0;
     function remember() {
       if (replaying || batching) return;
@@ -73,7 +82,7 @@ export function initLooper() {
       replaying = true;
       for (const l of layers) stopAudio(l);
       Engine.panic('loop-notes');
-      bars = state.bars; quant = state.quant; audioBpm = state.audioBpm;
+      bars = state.bars; recBars = state.recBars || state.bars; quant = state.quant; audioBpm = state.audioBpm;
       layers = state.layers.map(c => {
         const l = copyLayer(c); l.src = c.src; l.buf = null; l.peaks = null;
         if (l.kind === 'audio') {
@@ -90,8 +99,8 @@ export function initLooper() {
     function redoStep() { if (!future.length || busy()) return false; const s = future.pop(); past.push(s); goTo(s); return true; }
     const persist = (changed = true) => {
       if (changed) { dirty = true; remember(); }
-      store.set('loop', { bars, quant, click: clickOn, audioBpm, saved, dirty,
-        layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', sid: l.sid, aid: l.aid, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr, mix: l.mix } : { sid: l.sid, muted: l.muted, solo: l.solo, vol: l.vol, events: l.events, mix: l.mix }) });
+      store.set('loop', { bars, recBars, quant, click: clickOn, audioBpm, saved, dirty,
+        layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', sid: l.sid, aid: l.aid, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr, mix: l.mix, bars: lenOf(l) / 4 } : { sid: l.sid, muted: l.muted, solo: l.solo, vol: l.vol, events: l.events, mix: l.mix, bars: lenOf(l) / 4 }) });
       app.library?.refresh();
       if (!applyingRemote) app.partner?.loopChanged?.(); // in a room: your partner gets the change
     };
@@ -157,9 +166,11 @@ export function initLooper() {
       const c = ctx(); if (!c || state === 'stopped' || !audible(l)) return;
       const from = Math.max(0, (c.currentTime + 0.005 - origin) / period), to = cursor, L = span(), B = base();
       if (to <= from) return;
-      for (let cyc = Math.floor(from / L); cyc * L < to; cyc++) for (const e of l.events) {
-        if (e.b < B - 1e-9 || e.b >= B + L - 1e-9) continue;
-        const abs = cyc * L + (e.b - B);
+      const T = lenOf(l);
+      for (let cyc = Math.floor(from / L); cyc * L < to; cyc++) for (let o = 0; o < len() - 1e-6; o += T) for (const e of l.events) {
+        const eb = e.b + o;
+        if (eb < B - 1e-9 || eb >= B + L - 1e-9) continue;
+        const abs = cyc * L + (eb - B);
         if (abs >= from && abs < to) fire(e, origin + abs * period, volOf(l), chOf(l));
       }
     }
@@ -198,13 +209,15 @@ export function initLooper() {
       }
       const pool = [];
       for (const l of layers) strip(l);
-      for (const l of layers) if (audible(l)) for (const e of l.events) pool.push([e, volOf(l), chOf(l)]);
-      if (overdub && take) for (const e of take) pool.push([e, 1]);
+      // a track shorter than the loop plays again after itself (o = where this copy starts)
+      for (const l of layers) if (audible(l)) { const T = lenOf(l); for (let o = 0; o < len() - 1e-6; o += T) for (const e of l.events) pool.push([e, volOf(l), chOf(l), o]); }
+      if (overdub && take) { const T = takeLen(); for (let o = 0; o < len() - 1e-6; o += T) for (const e of take) pool.push([e, 1, undefined, o]); }
       const from = Math.max(cursor, 0);
       for (let cyc = Math.floor(from / L); cyc * L < end; cyc++) {
-        for (const [e, g, ch] of pool) {
-          if (e.b < B - 1e-9 || e.b >= B + L - 1e-9) continue; // outside the section being looped
-          const abs = cyc * L + (e.b - B);
+        for (const [e, g, ch, o = 0] of pool) {
+          const eb = e.b + o;
+          if (eb < B - 1e-9 || eb >= B + L - 1e-9) continue; // outside the section being looped
+          const abs = cyc * L + (eb - B);
           if (abs < from || abs >= end) continue;
           if (e.at !== undefined && abs < e.at + 0.5) continue; // a hit you just played isn't echoed back instantly
           fire(e, origin + abs * period, g, ch);
@@ -265,11 +278,12 @@ export function initLooper() {
     }
     function halt() { clearInterval(timer); timer = 0; Engine.panic('loop'); layers.forEach(l => { l.live = null; }); }
     function finalize(now) {
-      for (const [, h] of held) h.e.d = Math.min(len(), Math.max(0.1, (now - h.t) / period));
+      for (const [, h] of held) h.e.d = Math.min(takeLen(), Math.max(0.1, (now - h.t) / period));
       held.clear();
       if (take && take.length) {
         for (const e of take) { delete e.at; if (e.r === 'synth' && e.d === undefined) e.d = 0.5; }
-        layers.push(makeLayer(take));
+        const l = makeLayer(take); l.bars = recBars; // it keeps the length it was recorded at
+        layers.push(l); fit();
       }
       take = null; persist();
     }
@@ -336,7 +350,7 @@ export function initLooper() {
       if (abs < -0.25) return;          // too early in the count-in
       if (quant) abs = Math.round(abs * quant) / quant;
       abs = Math.max(0, abs);
-      const L = len();
+      const L = takeLen();
       if (firstTake && abs > L) return;
       const e = { b: +(((abs % L) + L) % L).toFixed(4), r: ev.r, k: ev.k, n: ev.n, at: abs };
       take.push(e);
@@ -345,7 +359,7 @@ export function initLooper() {
     function noteOff(pad) {
       const h = held.get(pad); if (!h) return;
       held.delete(pad);
-      h.e.d = Math.min(len(), Math.max(0.1, (ctx().currentTime - h.t) / period));
+      h.e.d = Math.min(takeLen(), Math.max(0.1, (ctx().currentTime - h.t) / period));
     }
 
     function update() {
@@ -372,11 +386,12 @@ export function initLooper() {
       $('loop-redo').disabled = !future.length || busy();
       $('loop-clear').disabled = !has && !running;
       dialog.querySelectorAll('[data-bars]').forEach(b => {
-        b.setAttribute('aria-pressed', String(+b.dataset.bars === bars)); b.disabled = busy() || (!has && running);
+        b.setAttribute('aria-pressed', String(+b.dataset.bars === recBars)); b.disabled = busy();
+        b.title = has ? 'Record ' + b.dataset.bars + (b.dataset.bars === '1' ? ' bar' : ' bars') + ' next. Your tracks keep their own length.' : 'Loop length';
       });
       dialog.querySelectorAll('[data-quant]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.quant === quant)));
       dialog.querySelectorAll('[data-click]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.click === '1') === clickOn)));
-      $('loop-status').textContent = has ? (audioBpm ? 'Tempo is locked to your recorded audio.' : '')
+      $('loop-status').textContent = has ? 'Next recording: ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Each track keeps its own length and repeats to fill the ' + bars + '-bar loop.' + (audioBpm ? ' Tempo is locked to your recorded audio.' : '')
         : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. Or record your instrument with ● Audio.';
       $('studio-sum').textContent = has ? layers.length + (layers.length === 1 ? ' track' : ' tracks') + ' · ' + bars + (bars === 1 ? ' bar' : ' bars') + ' · ' + loopTempo() + ' BPM' : '';
       const conn = Input.connected(), ab = $('loop-audio'), ir = $('input-rec');
@@ -481,8 +496,22 @@ export function initLooper() {
     function grid(g, w, h, L) {
       for (let k = 0; k <= L; k++) { g.fillStyle = k % 4 === 0 ? '#ffffff26' : '#ffffff0e'; g.fillRect(Math.min(w - 1, Math.round(k / L * w)), 0, 1, h); }
     }
-    function paintLane(cv, kind, L, events, peaks) {
+    function paintLane(cv, kind, L, events, peaks, T = L) {
       const c = prep(cv); if (!c) return; const { g, w, h } = c;
+      if (T < L - 1e-6) { // a shorter track: its own length, then its repeats (fainter), with a mark where each starts
+        for (let o = 0; o < L - 1e-6; o += T) {
+          g.save(); g.globalAlpha = o ? 0.4 : 1;
+          g.beginPath(); g.rect(o / L * w, 0, T / L * w, h); g.clip();
+          g.translate(o / L * w, 0);
+          paintOne(g, w * T / L, h, kind, T, events, peaks);
+          g.restore();
+          if (o) { g.fillStyle = '#ffffff55'; g.fillRect(Math.round(o / L * w), 2, 2, h - 4); }
+        }
+        return;
+      }
+      paintOne(g, w, h, kind, L, events, peaks);
+    }
+    function paintOne(g, w, h, kind, L, events, peaks) {
       const col = KIND_COLOR[kind] || KIND_COLOR.drums;
       // the track as one clip across the loop: a tinted, rounded block
       g.fillStyle = col + '14'; g.strokeStyle = col + '40'; g.lineWidth = 1;
@@ -550,6 +579,7 @@ export function initLooper() {
         const n = l.events.length;
         head.querySelector('.lv-meta').textContent = kind === 'audio' ? 'Audio' + (l.pcm ? ' · ' + (l.pcm.length / (l.sr || 48000)).toFixed(1) + ' s' : '')
           : (kind === 'drums' ? 'Drums · ' + n + (n === 1 ? ' hit' : ' hits') : (l.events.some(e => /^(kalimba|housesub|reese|808)$/.test(e.k)) ? 'Bass · ' : 'Keys · ') + n + (n === 1 ? ' note' : ' notes'));
+        head.querySelector('.lv-meta').textContent += ' · ' + lenOf(l) / 4 + (lenOf(l) === 4 ? ' bar' : ' bars');
         head.querySelector('.lv-name').title = l.name;
         const m = head.querySelector('.lv-m'), so = head.querySelector('.lv-s'), x = head.querySelector('.lv-x');
         m.setAttribute('aria-pressed', String(l.muted)); m.setAttribute('aria-label', 'Mute ' + l.name); m.onclick = () => setMuted(l.id, !l.muted);
@@ -560,7 +590,7 @@ export function initLooper() {
         if (ed) { ed.setAttribute('aria-label', (kind === 'audio' ? 'Edit the audio of ' : 'Edit the notes of ') + l.name); ed.onclick = openEditor; }
         if (kind === 'audio' && l.pcm && !l.peaks) l.peaks = peaksOf(l.pcm);
         const ev = kind === 'audio' ? null : l.events.map(e => [e.b, e.n, e.d || 0]);
-        const cv = laneCanvas(c => paintLane(c, kind, L, ev, kind === 'audio' ? l.peaks : null));
+        const cv = laneCanvas(c => paintLane(c, kind, L, ev, kind === 'audio' ? l.peaks : null, lenOf(l)));
         cv.style.cursor = 'pointer'; cv.title = kind === 'audio' ? 'Edit audio' : 'Edit notes'; cv.addEventListener('click', openEditor);
         out.push(Object.assign(row(audible(l) ? '' : 'off', kind, head, cv), {}));
       });
@@ -600,7 +630,7 @@ export function initLooper() {
     }
     function paintAll() { paintRuler(); for (const { cv, paint } of lanes) paint(cv); drawView(); }
     function paintRecLane(cv) {
-      const c = prep(cv); if (!c) return; const { g, w, h } = c, L = len();
+      const c = prep(cv); if (!c) return; const { g, w, h } = c, L = take || arec ? takeLen() : len();
       grid(g, w, h, L);
       const now = ctx() ? ctx().currentTime : 0;
       if (arec) { // the part of the loop recorded so far
@@ -644,9 +674,10 @@ export function initLooper() {
     function startAudio(l, t) {
       const c = ctx(); if (!c || !l.pcm) return null;
       if (!l.buf) { l.buf = c.createBuffer(1, l.pcm.length, l.sr || c.sampleRate); l.buf.copyToChannel(l.pcm, 0); }
-      const offset = Math.max(0, loopBeat((t - origin) / period) * period);
+      const T = lenOf(l), pos = loopBeat((t - origin) / period), offset = Math.max(0, (pos % T) * period); // a shorter take repeats
       strip(l);
-      const v = range ? Engine.bufferAt(l.buf, t, offset, false, true, volOf(l), chOf(l), range.a * period, range.b * period)
+      const ra = range ? range.a % T : 0, rb = range ? ra + (range.b - range.a) : 0;
+      const v = range && rb <= T + 1e-6 ? Engine.bufferAt(l.buf, t, offset, false, true, volOf(l), chOf(l), ra * period, rb * period)
         : Engine.bufferAt(l.buf, t, offset, false, true, volOf(l), chOf(l));
       cuePartner(l, t, offset);
       return v;
@@ -677,12 +708,12 @@ export function initLooper() {
         if (!run(true)) return;
         state = 'count'; start = origin;
       } else {
-        const L = len(), nowBeat = (c.currentTime - origin) / period;
+        const L = takeLen(), nowBeat = (c.currentTime - origin) / period;
         start = state === 'count' ? origin : origin + Math.ceil(nowBeat / L) * L * period; // the next bar 1
       }
       const sing = singNext && Date.now() - singNext < 120000; singNext = 0; // a Sing take: your voice becomes notes, the audio isn't kept
-      arec = { sing, start, end: start + len() * period, lat: Math.max(0, Input.latency() + nudge), bpm: 60 / period, live: false,
-        tail: Math.min(0.5, len() * period / 2) }; // notes still ringing at the end carry over into bar 1
+      arec = { sing, bars: recBars, start, end: start + takeLen() * period, lat: Math.max(0, Input.latency() + nudge), bpm: 60 / period, live: false,
+        tail: Math.min(0.5, takeLen() * period / 2) }; // notes still ringing at the end carry over into bar 1
       $('room-notice').textContent = '';
       Input.capture(true);
       update();
@@ -696,13 +727,13 @@ export function initLooper() {
     function singToNotes(pcm, a) {
       const grid = quant ? 1 / quant : 0;
       let notes = toNotes(pcm, Engine.ctx().sampleRate, 60 / a.bpm, grid);
-      const L = len();
+      const L = (a.bars || recBars) * 4;
       notes = notes.filter(x => x.b >= 0 && x.b < L).map(x => ({ ...x, d: Math.min(x.d, L - x.b) }));
       if (!notes.length) { $('room-notice').textContent = 'No notes heard. Sing (or hum) clearly into the mic, one note at a time.'; update(); return; }
       const s = app.synthSound?.() || { id: 'strings' };
       const l = makeLayer(notes.map(x => ({ b: x.b, r: 'synth', k: s.id, n: x.n, d: +x.d.toFixed(4) })));
-      l.name = 'Sung line';
-      layers.push(l); persist(); update();
+      l.name = 'Sung line'; l.bars = a.bars || recBars;
+      layers.push(l); fit(); persist(); update();
       // which key it sounds like, so the pads (and your partner) can follow
       const k = keyOf(notes);
       app.singResult?.(l.id, notes.length, k);
@@ -742,7 +773,8 @@ export function initLooper() {
       const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const kind = app.record?.kind() || 'Audio', same = layers.filter(x => x.kind === 'audio' && x.name.startsWith(kind)).length;
       const l = audioLayer(aid, kind + ' ' + (same + 1), false, ctx().sampleRate, pcm);
-      layers.push(l); AudioStore.put(aid, pcm); persist();
+      l.bars = a.bars || recBars;
+      layers.push(l); fit(); AudioStore.put(aid, pcm); persist();
       app.partner?.audioShare(l); // the scheduler starts it within 25 ms, at the right spot in the loop
       update();
     }
@@ -890,58 +922,18 @@ export function initLooper() {
       else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
     });
     $('loop-clear').addEventListener('click', () => { if (!layers.length || confirm('Clear all ' + layers.length + ' tracks? This can’t be undone.')) clear(); });
-    dialog.querySelectorAll('[data-bars]').forEach(b => b.addEventListener('click', () => askBars(+b.dataset.bars)));
-    /* ---- Changing the length of a loop that has tracks: longer (repeat it, or add empty bars) or shorter (cut the end) ---- */
-    const barsDlg = $('bars-dialog');
-    let barsTo = 0;
-    function askBars(n) {
-      if (n === bars || busy()) return;
-      if (!layers.length) { bars = n; persist(); update(); return; }
-      barsTo = n;
-      const longer = n > bars, plural = x => x + (x === 1 ? ' bar' : ' bars');
-      const lost = !longer && layers.some(l => l.kind === 'audio' || l.events.some(e => e.b >= n * 4 - 1e-6));
-      if (!longer && !lost) { setLength(n, 'cut'); return; } // nothing past the new end: just shorten
-      $('bars-title').textContent = longer ? 'Make the loop ' + plural(n) : 'Shorten the loop to ' + plural(n);
-      $('bars-text').textContent = longer
-        ? 'Repeat: bars 1–' + bars + ' play again after themselves, and you can change the copy. Empty: bars ' + (bars + 1) + '–' + n + ' start silent, ready for a new part.'
-        : 'Everything after bar ' + n + ' is cut off: notes there and the end of recorded audio. ⌘Z brings it back.';
-      $('bars-repeat').hidden = !longer; $('bars-empty').hidden = !longer; $('bars-cut').hidden = longer;
-      $('bars-cut').textContent = 'Shorten to ' + plural(n);
-      barsDlg.showModal();
-    }
-    $('bars-repeat').addEventListener('click', () => { barsDlg.close(); setLength(barsTo, 'repeat'); });
-    $('bars-empty').addEventListener('click', () => { barsDlg.close(); setLength(barsTo, 'empty'); });
-    $('bars-cut').addEventListener('click', () => { barsDlg.close(); setLength(barsTo, 'cut'); });
-    $('bars-cancel').addEventListener('click', () => barsDlg.close());
-    barsDlg.querySelector('.close').addEventListener('click', () => barsDlg.close());
-    function setLength(n, how) {
-      if (![1, 2, 4, 8].includes(n) || busy()) return;
-      const oldL = len(), newL = n * 4, ratio = newL / oldL;
-      range = null; // a marked section no longer fits the new length
-      layers = layers.map(l => {
-        if (l.kind !== 'audio' || !l.pcm) return l;
-        const N = l.pcm.length, M = Math.round(N * ratio), pcm = new Float32Array(M);
-        if (how === 'repeat') for (let o = 0; o < M; o += N) pcm.set(l.pcm.subarray(0, Math.min(N, M - o)), o);
-        else pcm.set(l.pcm.subarray(0, Math.min(N, M))); // empty bars: silence after; shorter: the start of the take
-        stopAudio(l);
-        // a new copy of the track (undo keeps the old one) with a new take id, so sync and your partner get the new audio
-        const nl = { ...l, aid: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pcm, buf: null, peaks: null, live: null };
-        delete nl.src;
-        AudioStore.put(nl.aid, pcm); app.partner?.audioShare(nl);
-        return nl;
-      });
-      for (const l of layers) {
-        if (l.kind !== 'audio') {
-          let ev = l.events.map(e => ({ ...e }));
-          if (how === 'repeat') for (let k = 1; k < ratio; k++) for (const e of l.events) ev.push({ ...e, b: +(e.b + k * oldL).toFixed(4) });
-          if (how === 'cut') ev = ev.filter(e => e.b < newL - 1e-6).map(e => (e.d !== undefined ? { ...e, d: Math.min(e.d, newL - e.b) } : e));
-          l.events = ev.sort((a, b) => a.b - b.b);
-        }
-      }
-      layers = layers.filter(l => l.kind === 'audio' || l.events.length); // a track with nothing left goes
-      bars = n;
-      persist(); update();
-      $('room-notice').textContent = (how === 'repeat' ? 'Repeated to ' : how === 'empty' ? 'Added empty bars: now ' : 'Shortened to ') + n + (n === 1 ? ' bar' : ' bars') + '. ⌘Z undoes it.';
+    // Bars: how long the next recording is. Tracks you already have keep their own length (and repeat to fill the loop).
+    dialog.querySelectorAll('[data-bars]').forEach(b => b.addEventListener('click', () => {
+      const n = +b.dataset.bars; if (!okBars(n) || busy()) return;
+      recBars = n; fit(); persist(); update();
+    }));
+    // From the note editor: change one track's length. Longer repeats its notes into the new bars (ready to change); shorter cuts the end.
+    function setLayerBars(id, n) {
+      const l = layers.find(x => x.id === id); if (!l || l.kind === 'audio' || !okBars(n) || busy()) return;
+      const T = lenOf(l), N = n * 4;
+      if (N > T) { const add = []; for (let o = T; o < N - 1e-6; o += T) for (const e of l.events) add.push({ ...e, b: +(e.b + o).toFixed(4) }); l.events = [...l.events, ...add].sort((x, y) => x.b - y.b); }
+      else l.events = l.events.filter(e => e.b < N - 1e-6).map(e => (e.d !== undefined ? { ...e, d: Math.min(e.d, N - e.b) } : e));
+      l.bars = n; fit(); persist(); update();
     }
     dialog.querySelectorAll('[data-quant]').forEach(b => b.addEventListener('click', () => { quant = +b.dataset.quant; persist(); update(); }));
     dialog.querySelectorAll('[data-click]').forEach(b => b.addEventListener('click', () => { clickOn = b.dataset.click === '1'; persist(false); update(); }));
@@ -957,11 +949,11 @@ export function initLooper() {
           const pcm = l.pcm || await AudioStore.get(l.aid);
           if (!(pcm instanceof Float32Array) || !pcm.length) throw new Error('“' + l.name + '” hasn’t finished loading. Try again in a moment.');
           audio.set(l.aid, pcm);
-          tracks.push({ kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix }, sr: l.sr || ctx()?.sampleRate || 48000, len: pcm.length });
-        } else tracks.push({ kind: 'beat', name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix },
+          tracks.push({ kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix }, sr: l.sr || ctx()?.sampleRate || 48000, len: pcm.length, bars: lenOf(l) / 4 });
+        } else tracks.push({ kind: 'beat', name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix }, bars: lenOf(l) / 4,
           events: l.events.map(e => { const o = { b: e.b, r: e.r, k: e.k, n: e.n }; if (e.d !== undefined) o.d = e.d; return o; }) });
       }
-      return { loop: { bars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, tracks }, audio };
+      return { loop: { bars, recBars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, tracks }, audio };
     }
     // Replace the working loop with a saved one. Audio gets fresh ids, so the library copy and the working copy never share storage.
     function restore(loop, audio, from) {
@@ -990,8 +982,10 @@ export function initLooper() {
         }
         if (!l) continue;
         l.solo = Boolean(t.solo);
+        l.bars = okBars(t.bars) && t.bars <= bars ? t.bars : bars; // older loops: every track is the loop's length
         layers.push(l);
       }
+      recBars = okBars(loop.recBars) ? loop.recBars : bars; fit();
       if (layers.some(l => l.kind === 'audio')) audioBpm = Number(loop.audioBpm) > 0 ? Number(loop.audioBpm) : app.metro.tempo();
       saved = from ? { id: from.id, name: from.name } : null;
       dirty = false; persist(false); remember();
@@ -1037,7 +1031,9 @@ export function initLooper() {
         layers.push(l); persist(); update();
         return l.id;
       },
-      setBars(n) { if ([1, 2, 4, 8].includes(n) && !layers.length && state === 'stopped') { bars = n; persist(false); update(); } },
+      setBars(n) { if (okBars(n) && !busy()) { recBars = n; fit(); persist(false); update(); } },
+      setLayerLength(id, n) { const l = layers.find(x => x.id === id); if (l && okBars(n)) { l.bars = n; fit(); } }, // the note editor sets the notes itself
+      setLayerBars, barsOf: id => { const l = layers.find(x => x.id === id); return l ? lenOf(l) / 4 : bars; },
       addAudio(name, pcm, sr, vol = 1, afterId) {
         const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         const l = audioLayer(aid, String(name).slice(0, 60), false, sr, pcm, vol);
@@ -1085,9 +1081,9 @@ export function initLooper() {
       newLoop() { restore({ bars, quant, tracks: [] }, new Map(), null); },
       /* ---- a loop shared in a room ---- */
       sharedState() {
-        return { bars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, layers: layers.map(l => (l.kind === 'audio'
-          ? { sid: l.sid, kind: 'audio', aid: l.aid, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), sr: l.sr, mix: l.mix }
-          : { sid: l.sid, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), mix: l.mix, events: l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) })) })) };
+        return { bars, recBars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, layers: layers.map(l => (l.kind === 'audio'
+          ? { sid: l.sid, kind: 'audio', aid: l.aid, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), sr: l.sr, mix: l.mix, bars: lenOf(l) / 4 }
+          : { sid: l.sid, bars: lenOf(l) / 4, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), mix: l.mix, events: l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) })) })) };
       },
       // the partner's version of the loop, applied in place: playback carries on
       applyShared(s) {
@@ -1113,12 +1109,15 @@ export function initLooper() {
               if (!events.length) continue;
               if (!l || l.kind === 'audio') { l = makeLayer(events, false, vol, t.mix); l.sid = t.sid; } else l.events = events;
             }
+            l.bars = okBars(t.bars) ? t.bars : (okBars(s.bars) ? s.bars : bars);
             l.name = String(t.name || l.name).slice(0, 60); l.muted = Boolean(t.muted); l.solo = Boolean(t.solo); l.vol = vol;
             const mix = cleanMix(t.mix); if (JSON.stringify(mix) !== JSON.stringify(l.mix)) { l.mix = mix; l.stripped = false; }
             next.push(l);
           }
           for (const l of layers) if (!next.includes(l)) { stopAudio(l); Engine.dropStrip(chOf(l)); }
           layers = next;
+          if (okBars(s.recBars)) recBars = s.recBars;
+          fit();
           audioBpm = layers.some(l => l.kind === 'audio') && Number(s.audioBpm) > 0 ? Number(s.audioBpm) : null;
           if (!audioBpm && Number(s.bpm) > 0 && Math.abs(app.metro.tempo() - s.bpm) > 0.01) app.metro.set(Number(s.bpm));
           dirty = true; persist(false); update();

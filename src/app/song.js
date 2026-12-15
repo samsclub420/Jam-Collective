@@ -692,20 +692,22 @@ export function initSong() {
       let slow = false;
       for (let i = 0; i < rec0.tracks.length; i++) {
         const tr = rec0.tracks[i], name = tr.name || 'Track';
-        let r;
+        const T = [1, 2, 4, 8].includes(tr.bars) && tr.bars * 4 < L ? tr.bars * 4 : L; // a track shorter than its loop repeats
+        let r, more = [];
         if (tr.kind === 'audio') {
           const pcm = await LoopLibrary.getAudio(rec0.id, tr.aid).catch(() => null); if (!(pcm instanceof Float32Array)) continue;
           const aid = newAid(); pcms.set(aid, pcm); AudioStore.put(aid, pcm);
           if (Math.abs(tempoOf(rec0) - song.bpm) > 0.5) slow = true;
-          r = { id: newId(), start: at, len: L * 2, aid, sr: tr.sr || 48000, offset: 0, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
+          r = { id: newId(), start: at, len: T < L ? T : L * 2, aid, sr: tr.sr || 48000, offset: 0, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
+          if (T < L) for (let o = T; o < L * 2 - 1e-6; o += T) more.push({ ...r, id: newId(), start: at + o }); // one block per repeat
         } else {
           const ev = (tr.events || []).map(copyEv); if (!ev.length) continue;
-          r = { id: newId(), start: at, len: L * 2, loopLen: L, offset: 0, events: ev, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
+          r = { id: newId(), start: at, len: L * 2, loopLen: T, offset: 0, events: ev, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
         }
         const kind = tr.kind === 'audio' ? 'audio' : 'notes', role = kind === 'audio' ? 'synth' : (r.events[0].r === 'drums' ? 'drums' : 'synth');
         let t = song.tracks.find(x => x.name === name && x.kind === kind && (kind === 'audio' || x.role === role));
         if (!t) { t = { id: newId(), name, kind, role, sound: r.events?.[0]?.k || '', vol: 1, pan: tr.mix?.pan || 0, muted: false, solo: false, armed: false, mix: tr.mix ? { ...tr.mix } : {}, regions: [] }; song.tracks.push(t); }
-        t.regions.push(r); added.push({ t, r });
+        t.regions.push(r, ...more); added.push({ t, r });
       }
       if (!added.length) { say('That loop has nothing in it to add.', true); return false; }
       if (!song.markers.some(m => Math.abs(m.at - at) < 1e-6)) song.markers.push({ at, name: nextMark() });
