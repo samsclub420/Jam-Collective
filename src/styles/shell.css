@@ -1004,3 +1004,6 @@ body[data-instrument="drums"] .drawer-oct{display:none}
 .song-steps li::before{grid-row:span 2;margin:0}
 .song-hero-btns .action{min-height:44px;padding:0 20px}
 .song-recbtn{white-space:nowrap} @media (max-width:899px){ .song-recbtn{padding:0 16px} .song-clock{margin-left:2px} .song-round{width:38px;height:38px} }
+/* Song: no instrument panel unless you're recording with Keys & pads */
+.song-view>.drawer{display:none !important}
+@media (min-width:900px){ body[data-song-src="pads"] .song-view>.drawer{display:flex !important} }

@@ -427,6 +427,7 @@ export function initSong() {
       recBtn.textContent = rec ? '■ Stop recording' : '● Record';
       recBtn.setAttribute('aria-pressed', String(Boolean(rec)));
       panel.querySelectorAll('[data-src]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.src === src)); b.disabled = Boolean(rec); });
+      document.body.dataset.songSrc = src; // the instrument panel shows in Song only for Keys & pads
       $('song-click').setAttribute('aria-pressed', String(clickOn)); $('song-click').textContent = clickOn ? 'Click on' : 'Click off';
       paintInput();
       if (playing) $('song-part-bar').hidden = true;
