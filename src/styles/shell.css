@@ -1403,3 +1403,15 @@ body[data-instrument="synth"] .play-piano-wrap{display:block}
 .play-view .pad-label{overflow-wrap:break-word}
 .play-view .play-head{min-width:0;flex-wrap:wrap}
 @media (max-width:899px){ .play-view .pad[data-long="true"] .pad-label{font-size:12px} }
+/* note names on the piano keys, in bold above the computer key */
+.pk-note{pointer-events:none;font:700 12px/1 var(--sans);color:#3A352C}
+.pk-note.c{color:#8A6B3A}
+.pk.black .pk-note{position:absolute;left:0;right:0;bottom:24px;text-align:center;font-size:10px;color:#F3EFE6}
+.pk.white{flex-direction:column;align-items:center;justify-content:flex-end;gap:5px}
+.pk.white .pk-key{position:static}
+.drawer-keys .pk-note{font-size:10px}
+.drawer-keys .pk.black .pk-note{bottom:18px;font-size:8.5px}
+.play-piano .pk-note{font-size:16px}
+.play-piano .pk.black .pk-note{bottom:32px;font-size:12px}
+.pk.white.down .pk-note{color:#24130F}
+.pk-c{display:none}

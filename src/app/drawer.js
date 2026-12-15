@@ -78,7 +78,9 @@ export function initDrawer() {
       const pc = n % 12, b = document.createElement('button'); b.type = 'button';
       b.setAttribute('aria-label', 'Play ' + PITCH[pc] + (Math.floor(n / 12) - 1));
       if (BLACK.includes(pc)) { b.className = 'pk black'; b.style.left = 'calc(' + (w / W * 100) + '% - ' + half + '%)'; b.style.width = 2 * half + '%'; blacks.push(b); }
-      else { b.className = 'pk white'; if (pc === 0) { const c = document.createElement('span'); c.className = 'pk-c'; c.textContent = 'C' + (Math.floor(n / 12) - 1); b.append(c); } whites.push(b); w++; }
+      else { b.className = 'pk white'; whites.push(b); w++; }
+      // the note, in bold (C keys carry their octave so you always know where you are)
+      const nm = document.createElement('b'); nm.className = 'pk-note' + (pc === 0 ? ' c' : ''); nm.textContent = PITCH[pc] + (pc === 0 ? Math.floor(n / 12) - 1 : ''); b.append(nm);
       b.dataset.n = n;
       // the computer key that plays it: the home rows, then ⇧ with them for the octave above
       const off = n - base, letter = off < 18 ? TYPE_LABEL[off] : TYPE_LABEL[off - 12] && '⇧' + TYPE_LABEL[off - 12];
