@@ -4,6 +4,7 @@ import { Click } from '../audio/click.js';
 import { Engine } from '../audio/engine.js';
 import { Realtime } from '../net/realtime.js';
 import { Direct } from '../net/direct.js';
+import { Packs } from '../audio/packs.js';
 import { app } from './app.js';
 
 export function initPartner() {
@@ -62,6 +63,27 @@ export function initPartner() {
       const c = Engine.ctx();
       if (!r.buf && c) { r.buf = c.createBuffer(1, r.pcm.length, r.sr); r.buf.copyToChannel(r.pcm, 0); }
       return r.buf;
+    }
+    // Your own imported sounds only live on your device: a partner who needs one asks, and gets the file once
+    const soundAsked = new Map(), soundIn = new Map(), soundSent = new Set();
+    function askSound(id) {
+      if (!paired() || Date.now() - (soundAsked.get(id) || 0) < 15000) return;
+      soundAsked.set(id, Date.now());
+      send({ kind: 'sound-want', id });
+    }
+    async function sendSound(id) {
+      if (soundSent.has(id)) return; // already on its way
+      const x = await Packs.exportUser(id).catch(() => null); if (!x || !paired()) return;
+      soundSent.add(id);
+      const bytes = new Uint8Array(x.buf), CH = 96000, total = Math.ceil(bytes.length / CH);
+      if (total > 420) { soundSent.delete(id); return; }
+      let k = 0;
+      const next = () => {
+        if (!paired()) { soundSent.delete(id); return; }
+        send({ kind: 'sound', id, meta: k === 0 ? x.meta : undefined, idx: k, total, data: b64(bytes.subarray(k * CH, (k + 1) * CH)) });
+        if (++k < total) setTimeout(next, 35); else setTimeout(() => soundSent.delete(id), 20000);
+      };
+      next();
     }
     function askFor(aid) {
       const r = remoteAudio.get(aid);
@@ -201,6 +223,11 @@ export function initPartner() {
       $('room-sound').hidden = !need;
     }
     $('room-sound').addEventListener('click', () => Engine.unlock().then(paintSound));
+    // a sound someone used that this device didn't have: say it's coming (a stand-in plays meanwhile)
+    Packs.onDownload((id, name, step) => {
+      if (step === 'missing') { askSound(id); return; }
+      $('room-notice').textContent = step === 'start' ? 'Getting the ' + name + ' sound… you’ll hear a stand-in until it’s here.' : name + ' is ready on this device.';
+    });
     // Your partner saved the shared loop or song: you can keep your own copy, in your own library (and account)
     let offered = null;
     function offerSave(what, name) {
@@ -246,7 +273,8 @@ export function initPartner() {
             if (app.role === 'drums') app.flash(pad, 'remote');
             if (rec) app.looper.noteOn('p' + d.note, { r: 'drums', k: d.bank, n: pad }, ago);
           }
-        } else if (d.instrument === 'synth' && app.catalogs.synth.some(s => s.id === d.bank)) {
+        } else if (d.instrument === 'synth' && (app.catalogs.synth.some(s => s.id === d.bank) || /^pack:[A-Za-z0-9-]{1,70}$/.test(String(d.bank)))) {
+          // a sound this device doesn't have yet plays as a stand-in while it downloads (see Packs.load)
           if (d.action === 'on') {
             Engine.synthOn(d.bank, d.note, 105, true);
             const i = app.notes.indexOf(d.note); if (app.role === 'synth' && i >= 0) app.flash(i, 'remote');
@@ -322,6 +350,22 @@ export function initPartner() {
       }
       /* ---- the shared project: one loop and one song for both of you ---- */
       else if (d.kind === 'loop-state' && d.s) { app.looper.applyShared(d.s); if (typeof d.s.name === 'string' && d.s.name) app.library?.setRoomName(d.s.name); }
+      else if (d.kind === 'sound-want' && typeof d.id === 'string') sendSound(d.id);
+      else if (d.kind === 'sound' && typeof d.id === 'string' && /^user-/.test(d.id) && typeof d.data === 'string' && Number.isInteger(d.total) && d.total > 0 && d.total <= 420
+        && Number.isInteger(d.idx) && d.idx >= 0 && d.idx < d.total) {
+        let r = soundIn.get(d.id);
+        if (!r || r.total !== d.total) { r = { parts: new Array(d.total), got: 0, total: d.total, meta: null }; soundIn.set(d.id, r); }
+        if (d.meta && typeof d.meta === 'object') r.meta = d.meta;
+        if (!r.parts[d.idx]) { r.parts[d.idx] = unb64(d.data); r.got++; }
+        if (r.got === r.total) {
+          soundIn.delete(d.id);
+          const len = r.parts.reduce((a, x) => a + x.length, 0), all = new Uint8Array(len); let o = 0;
+          for (const x of r.parts) { all.set(x, o); o += x.length; }
+          Packs.importShared(d.id, r.meta, all.buffer)
+            .then(ok => { if (ok) $('room-notice').textContent = 'Your partner’s sound “' + (r.meta?.name || 'sound') + '” is ready on this device.'; })
+            .catch(() => { $('room-notice').textContent = 'Your partner’s sound couldn’t be played on this device.'; });
+        }
+      }
       else if (d.kind === 'saved' && typeof d.name === 'string' && (d.what === 'loop' || d.what === 'song')) offerSave(d.what, d.name.slice(0, 60));
       else if (d.kind === 'song-state' && d.s) app.song?.applyShared(d.s);
       else if (d.kind === 'loop-go' && Number.isFinite(d.at)) app.looper.joinAt(theirToOurs(d.at)); // their beat 1, on our clock
@@ -394,7 +438,7 @@ export function initPartner() {
       const prev = code;
       direct.stop(); Realtime.disconnect(); code = null; index = -1; count = 0; transport = null;
       Engine.panic('remote'); Click.stop();
-      remoteAudio.clear(); shared.clear(); asked.clear(); pendingPlay.clear(); theirs = null; skew = null; warnedVersion = false; app.looper.refresh();
+      remoteAudio.clear(); shared.clear(); asked.clear(); pendingPlay.clear(); soundIn.clear(); soundAsked.clear(); soundSent.clear(); theirs = null; skew = null; warnedVersion = false; app.looper.refresh();
       if (forget) { invite = null; store.set('roomOf', null); try { history.replaceState(null, '', location.pathname); } catch {} }
       else invite = prev || invite;
       status = message; render();

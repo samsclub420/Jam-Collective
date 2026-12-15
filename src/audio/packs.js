@@ -14,6 +14,7 @@ export const Packs = (() => {
   const handlers = [];
   let dbp, catalogP;
   const loading = new Map();
+  const getting = new Set(), gotHandlers = [], missing = new Set(); // sounds being downloaded because a partner, loop or song used them
   const fire = () => handlers.forEach(f => { try { f(); } catch (e) { console.error(e); } });
 
   const db = () => dbp || (dbp = new Promise((res, rej) => {
@@ -107,8 +108,19 @@ export const Packs = (() => {
     if (Engine.hasPack(id)) return Promise.resolve(true);
     if (loading.has(id)) return loading.get(id);
     const p = (async () => {
-      const meta = await tx('readonly', st => st.get(id));
-      if (!meta) return false;
+      let meta = await tx('readonly', st => st.get(id));
+      if (!meta) {
+        // Not on this device. If it's one of the app's own sounds, get it now (someone is playing it): it's kept from then on.
+        // Your own imported sounds only exist on the device that made them.
+        const known = (await catalog()).find(p => p.id === id);
+        if (!known) { // someone's own sound: only their device has it, so ask for it (see the room)
+          if (/^user-/.test(id) && !missing.has(id)) { missing.add(id); gotHandlers.forEach(f => f(id, null, 'missing')); }
+          return false;
+        }
+        getting.add(id); gotHandlers.forEach(f => f(id, known.name, 'start'));
+        try { meta = await install(id); } finally { getting.delete(id); }
+        gotHandlers.forEach(f => f(id, known.name, 'done'));
+      }
       const zones = [];
       for (const s of meta.samples) {
         const raw = await tx('readonly', (_, fs) => fs.get(id + '/' + s.file));
@@ -129,7 +141,26 @@ export const Packs = (() => {
     return p;
   }
   // A loop or a partner asked for a pack that isn't loaded: load it if it's here.
-  Engine.onMissingPack(id => { if (!loading.has(id)) load(id); });
+  Engine.onMissingPack(id => { if (!loading.has(id) && !missing.has(id)) load(id); });
 
-  return { catalog, installed, install, remove, importFile, rename, load, loaded: id => Engine.hasPack(id), onChange: f => handlers.push(f) };
+  // Your own sound, to send to a partner: its settings and the original file
+  async function exportUser(id) {
+    const meta = await tx('readonly', st => st.get(id));
+    if (!meta || meta.kind !== 'user') return null;
+    const buf = await tx('readonly', (_, fs) => fs.get(id + '/' + meta.samples[0].file));
+    return buf ? { meta: { name: meta.name, release: meta.release, gain: meta.gain, note: meta.samples[0].note }, buf } : null;
+  }
+  // A partner's own sound arrived: keep it here under the same id, so their loops and hits play it
+  async function importShared(id, m, buf) {
+    if (!/^user-[A-Za-z0-9-]{1,60}$/.test(id) || buf.byteLength > 40 * 1024 * 1024) return false;
+    await decode(buf.slice(0)); // it must be a sound
+    const meta = { id, name: String(m?.name || 'Partner’s sound').slice(0, 40), category: 'From your partner', kind: 'user',
+      release: Number.isFinite(m?.release) ? m.release : 0.25, gain: Number.isFinite(m?.gain) ? m.gain : 0.85,
+      samples: [{ note: Number.isFinite(m?.note) ? m.note : 60, file: 'sound' }], size: buf.byteLength, installedAt: Date.now() };
+    await tx('readwrite', (st, fs) => { fs.put(buf, id + '/sound'); st.put(meta); });
+    missing.delete(id); fire();
+    return load(id);
+  }
+
+  return { exportUser, importShared, wanted: id => missing.has(id), catalog, getting: id => getting.has(id), onDownload: f => gotHandlers.push(f), installed, install, remove, importFile, rename, load, loaded: id => Engine.hasPack(id), onChange: f => handlers.push(f) };
 })();
