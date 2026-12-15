@@ -120,6 +120,7 @@ export function initNotes() {
     else { app.looper.audition(solo ? layerId : null); app.looper.togglePlay(); started = true; }
     paintPlay();
   });
+  dialog.querySelectorAll('.notes-tools button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault())); // clicking doesn't leave focus on a button
   $('notes-solo').addEventListener('click', () => {
     solo = !solo; store.set('notesSolo', solo);
     if (app.looper.state() !== 'stopped') app.looper.audition(solo ? layerId : null);
@@ -201,6 +202,12 @@ export function initNotes() {
   }
   delBtn.addEventListener('click', del);
   dialog.addEventListener('keydown', ev => {
+    // Space plays or stops here too, and never re-presses the button you clicked last
+    if (ev.key === ' ' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.target.closest('select,input,textarea')) {
+      ev.preventDefault(); ev.stopPropagation();
+      if (!ev.repeat) { document.activeElement?.blur?.(); $('notes-play').click(); }
+      return;
+    }
     if ((ev.key === 'Backspace' || ev.key === 'Delete') && !ev.target.closest('select,input')) { ev.preventDefault(); del(); }
     if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); ev.stopPropagation(); (ev.shiftKey ? redo : undo)(); }
     else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); ev.stopPropagation(); redo(); }

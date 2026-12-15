@@ -427,12 +427,12 @@ export const Engine = (() => {
   function drumAt(kit, pad, velocity, at, gain = 1, ch) {
     if (!ctx || (ctx.state !== 'running' && !offline) || !(pad >= 0 && pad < 16)) return;
     if (pad === 4) for (const v of voices) if (v.bank === drumBank && v.note === 5 && v.born < at) release(v, 0.025, at);
-    const v = newVoice(pad, velocity, drumBank, at, inputOf(ch)); v.loop = true; v.gate.gain.value *= fader(gain);
+    const v = newVoice(pad, velocity, drumBank, at, inputOf(ch)); v.loop = true; v.ch = ch; v.gate.gain.value *= fader(gain);
     (KITS[kit] || acoustic)(v, pad);
   }
   function synthAt(preset, note, velocity, at, dur, gain = 1, ch) {
     if (!ctx || (ctx.state !== 'running' && !offline) || !Number.isInteger(note) || note < 0 || note > 127) return;
-    const v = newVoice(note, velocity, loopBank, at, inputOf(ch)); v.loop = true; v.release = 0.065; v.gate.gain.value *= fader(gain);
+    const v = newVoice(note, velocity, loopBank, at, inputOf(ch)); v.loop = true; v.ch = ch; v.release = 0.065; v.gate.gain.value *= fader(gain);
     synthVoice(preset, note, v); // a sampled voice sets its own release
     release(v, v.release, at + dur);
   }
@@ -464,6 +464,12 @@ export const Engine = (() => {
     }
   }
   // which: 'live' (your fingers), 'remote' (partner), 'loop' (looper), or everything.
+  // Silence just some loop notes: those on channels the test picks (upcoming = only notes that haven't started yet)
+  function hush(test, upcoming = false) {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const v of voices) if (v.loop && !v.keep && test(v.ch) && (!upcoming || v.born > now + 0.002)) release(v, 0.012);
+  }
   function panic(which) {
     if (!ctx) return;
     for (const v of voices) {
@@ -575,5 +581,5 @@ export const Engine = (() => {
   }
   const setPack = (id, pack) => { if (pack) packs.set(id, pack); else packs.delete(id); };
   return { render, setStrip, stripLevel, dropStrip, setMaster, masterLevel, setDelayTime, mixDefaults: () => ({ ...MIX }),
-    setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
+    setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, hush, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
 })();

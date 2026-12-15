@@ -122,6 +122,16 @@ export function initLooper() {
         if (i >= 0) app.flash(i, 'loop');
       }, (t - c.currentTime) * 1000);
     }
+    // Schedule one track's notes from now up to where the scheduler has already reached (after an edit or a solo switch)
+    function refill(l) {
+      const c = ctx(); if (!c || state === 'stopped' || !audible(l)) return;
+      const from = Math.max(0, (c.currentTime + 0.005 - origin) / period), to = cursor, L = len();
+      if (to <= from) return;
+      for (let cyc = Math.floor(from / L); cyc * L < to; cyc++) for (const e of l.events) {
+        const abs = cyc * L + e.b;
+        if (abs >= from && abs < to) fire(e, origin + abs * period, volOf(l), chOf(l));
+      }
+    }
     // Lookahead scheduler: 25 ms timer, 100 ms window, all times on the audio clock.
     function tick() {
       const c = ctx();
@@ -831,7 +841,8 @@ export function initLooper() {
       setLayerEvents(id, events) { // from the note editor
         const l = layers.find(x => x.id === id); if (!l || l.kind === 'audio') return;
         l.events = events.filter(okEvent); if (l.events.length) l.name = nameFor(l.events);
-        Engine.panic('loop-notes'); persist(); update();
+        if (state !== 'stopped') { const ch = chOf(l); Engine.hush(c => c === ch, true); refill(l); } // the rest of the loop plays on untouched
+        persist(); update();
       },
       removeLayerById: id => removeLayer(id),
       // From the take editor: swap a take's audio (it gets a new id, so sync uploads the new version), or add a new take.
@@ -869,7 +880,17 @@ export function initLooper() {
       },
       channelOf: l => chOf(l), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
       tempoLocked: () => Boolean(audioBpm || arec),
-      audition(id) { if (audition === id) return; audition = id; Engine.panic('loop-notes'); for (const l of layers) if (l.kind === 'audio' && !audible(l)) stopAudio(l); update(); },
+      audition(id) {
+        if (audition === id) return;
+        const was = new Set(layers.filter(audible).map(l => l.id));
+        audition = id;
+        // quiet only the tracks you stop hearing; tracks that start sounding come in at once
+        const off = new Set(layers.filter(l => was.has(l.id) && !audible(l)).map(chOf));
+        if (off.size) Engine.hush(c => off.has(c));
+        for (const l of layers) if (l.kind === 'audio' && !audible(l)) stopAudio(l);
+        if (state !== 'stopped') for (const l of layers) if (!was.has(l.id) && audible(l) && l.kind !== 'audio') refill(l);
+        update();
+      },
       position() { // where the loop is, in beats, or null when stopped
         const c = ctx(); if (!c || state === 'stopped') return null;
         const b = (c.currentTime - origin) / period; return b < 0 ? null : b % len();
