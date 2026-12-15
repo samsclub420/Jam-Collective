@@ -1,6 +1,11 @@
 /* ================= Audio engine ================= */
 export const Engine = (() => {
   const silence = 0.0001, maxVoices = 24, maxHold = 60;
+  // Recorded takes are levelled to near full scale and never stop, so they sit lower than hits and notes:
+  // otherwise a take alone fills the limiter and everything played over it is squashed underneath.
+  const TAKE_LEVEL = 0.45;
+  // Track faders (looper and mixer) feel like a mixing desk: 50% is about -12 dB, not -6.
+  const fader = g => { const x = Math.max(0, Math.min(1, Number.isFinite(g) ? g : 1)); return x * x; };
   let ctx, mix, level, clickBus, noise, noiseOffset = 0, resumePending, muted = false;
   const voices = new Set(), buses = new Map(), listeners = new Set();
   const drumBank = new Map(), synthBank = new Map(), remoteBank = new Map(), loopBank = new Map();
@@ -269,7 +274,7 @@ export const Engine = (() => {
     for (const c of p.zones) if (Math.abs(c.note - note) < Math.abs(z.note - note)) z = c;
     const src = ctx.createBufferSource(); src.buffer = z.buffer;
     const rate = 2 ** ((note - z.note) / 12); src.playbackRate.value = rate;
-    const amp = ctx.createGain(), peak = p.gain ?? 0.8;
+    const amp = ctx.createGain(), peak = (p.gain ?? 0.85) * 1.25; // recordings are mostly attack, so they sit a touch higher to match the synths
     amp.gain.setValueAtTime(silence, v.born); amp.gain.linearRampToValueAtTime(peak, v.born + 0.003);
     attach(v, src, [amp], v.born, z.buffer.duration / rate);
     v.release = p.release ?? 0.35;
@@ -336,12 +341,12 @@ export const Engine = (() => {
   function drumAt(kit, pad, velocity, at, gain = 1) {
     if (!ctx || ctx.state !== 'running' || !(pad >= 0 && pad < 16)) return;
     if (pad === 4) for (const v of voices) if (v.bank === drumBank && v.note === 5 && v.born < at) release(v, 0.025, at);
-    const v = newVoice(pad, velocity, drumBank, at); v.loop = true; v.gate.gain.value *= gain;
+    const v = newVoice(pad, velocity, drumBank, at); v.loop = true; v.gate.gain.value *= fader(gain);
     (kit === 'foundry' ? foundry : acoustic)(v, pad);
   }
   function synthAt(preset, note, velocity, at, dur, gain = 1) {
     if (!ctx || ctx.state !== 'running' || !Number.isInteger(note) || note < 0 || note > 127) return;
-    const v = newVoice(note, velocity, loopBank, at); v.loop = true; v.release = 0.065; v.gate.gain.value *= gain;
+    const v = newVoice(note, velocity, loopBank, at); v.loop = true; v.release = 0.065; v.gate.gain.value *= fader(gain);
     synthVoice(preset, note, v); // a sampled voice sets its own release
     release(v, v.release, at + dur);
   }
@@ -351,7 +356,7 @@ export const Engine = (() => {
     if (!ctx || ctx.state !== 'running') return null;
     if (loop) offset = ((offset % buffer.duration) + buffer.duration) % buffer.duration;
     else if (offset >= buffer.duration) return null;
-    const v = newVoice(-1, 127, remote ? remoteBank : loopBank, at); v.loop = !remote; v.keep = true; v.gate.gain.value = gain;
+    const v = newVoice(-1, 127, remote ? remoteBank : loopBank, at); v.loop = !remote; v.keep = true; v.scale = TAKE_LEVEL; v.gate.gain.value = fader(gain) * TAKE_LEVEL;
     const src = ctx.createBufferSource(); src.buffer = buffer;
     if (loop) { src.loop = true; src.loopStart = 0; src.loopEnd = buffer.duration; }
     attach(v, src, [], at, loop ? 86400 : buffer.duration - offset, offset);
@@ -359,7 +364,7 @@ export const Engine = (() => {
     return v;
   }
   const alive = v => Boolean(v) && voices.has(v) && v.stopAt === Infinity;
-  function setGain(v, g) { if (alive(v)) v.gate.gain.setTargetAtTime(g, ctx.currentTime, 0.03); }
+  function setGain(v, g) { if (alive(v)) v.gate.gain.setTargetAtTime(fader(g) * (v.scale || 1), ctx.currentTime, 0.03); }
   function stopVoice(v) { if (v && voices.has(v)) release(v, 0.03); }
   // Silence this device (it keeps working as a controller). Ramped, so it never clicks.
   function setMuted(m) {

@@ -116,6 +116,11 @@ export const Packs = (() => {
         zones.push({ note: s.note, buffer: slim(await decode(raw.slice(0))) });
       }
       if (!zones.length) return false;
+      // Bring the pack up to a proper level: one factor for the whole pack, so its notes keep their natural balance.
+      let peak = 0;
+      for (const z of zones) { const d = z.buffer.getChannelData(0); for (let i = 0; i < d.length; i++) { const x = Math.abs(d[i]); if (x > peak) peak = x; } }
+      const lift = peak > 0.001 ? Math.min(8, 0.95 / peak) : 1;
+      if (lift > 1.05 || lift < 0.95) for (const z of zones) { const d = z.buffer.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] *= lift; }
       Engine.setPack(id, { zones, release: meta.release, gain: meta.gain });
       fire();
       return true;
