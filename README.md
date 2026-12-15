@@ -84,9 +84,11 @@ Setup, once per Supabase project:
 3. Authentication → URL Configuration: Site URL `https://collective-jam-practice.vercel.app`; add
    `https://collective-jam-practice.vercel.app/**` and `http://localhost:5173/**` to Redirect URLs
    (and your Vercel preview domain if you test there).
-4. Authentication → Emails → Magic Link (and Confirm signup): add `{{ .Token }}` to the template, so the
-   email also carries a code. Type the code in the app when it runs from the Home Screen, where an email link
-   would open in Safari instead.
+4. Authentication → Emails → SMTP Settings: turn on custom SMTP (this project sends through Gmail with an
+   app password). Supabase only lets you edit the email templates with your own SMTP.
+5. Authentication → Emails → Magic link or OTP, and Confirm sign up: put `{{ .Token }}` in the subject and body,
+   so the email carries a code. The app asks for that code, which also works from the Home Screen, where an
+   email link would open in Safari instead.
 
 To test sync without Supabase in `npm run dev`, point the app at a local stand-in:
 `localStorage['cj-dev-supabase-url'] = 'http://localhost:54321'` (dev builds only).
