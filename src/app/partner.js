@@ -33,7 +33,8 @@ export function initPartner() {
       for (let i = 0; i < 8; i++) setTimeout(() => send({ kind: 'ping', p0: Date.now() }), 700 + i * 250);
       pingTimer = setInterval(() => { if (!paired()) { clearInterval(pingTimer); return; } bestRtt = Math.max(bestRtt, 1) * 1.5; send({ kind: 'ping', p0: Date.now() }); }, 30000);
     }
-    const lateBy = at => Number.isFinite(at) && skew !== null ? Date.now() - at - skew : 0;
+    // how long ago (ms) the partner played something stamped `at` on their clock: the measured clock difference when we have it
+    const lateBy = at => !Number.isFinite(at) ? 0 : offset !== null ? Date.now() - (at - offset) : skew !== null ? Date.now() - at - skew : 0;
     function loopInfo(info) {
       const j = JSON.stringify(info);
       if (j === lastInfo) return;
@@ -181,7 +182,7 @@ export function initPartner() {
         if (d.action === 'on' && lateBy(d.at) > 650) return; // a late hit sounds worse than a missed one
         if (Engine.state() !== 'running' || document.hidden) return;
         // Your partner's live hits can go into your loop. Time in transit is taken off, up to 0.3 s.
-        const rec = recordPartner && !d.loop;
+        const rec = recordPartner && !d.loop && !d.taken;
         const ago = Number.isFinite(d.at) ? Math.min(0.3, Math.max(0, (lateBy(d.at) + 50) / 1000)) : 0;
         if (d.instrument === 'drums' && d.action === 'on') {
           const pad = d.note - 36;
@@ -390,7 +391,9 @@ export function initPartner() {
       pcmOf: aid => remoteAudio.get(aid)?.pcm || null,
       note(action, instrument, bank, note, fromLoop) {
         if (!paired() || (instrument === 'drums' && action === 'off')) return; // partner drums play to the end
-        send({ kind: 'note', action, instrument, bank, note, seq: ++seq, at: Date.now(), loop: fromLoop ? 1 : undefined });
+        // taken: this hit is going into a take here, which reaches the shared loop on its own (so the other side doesn't record it twice)
+        send({ kind: 'note', action, instrument, bank, note, seq: ++seq, at: Date.now(), loop: fromLoop ? 1 : undefined,
+          taken: paired() && app.looper.capturing?.() ? 1 : undefined });
       },
       silence() { if (paired()) send({ kind: 'panic', seq: ++seq }); },
       audioShare, loopInfo,

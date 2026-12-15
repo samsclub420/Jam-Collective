@@ -1,3 +1,4 @@
+import { LoopSync } from '../net/loop-sync.js';
 import { $, store } from '../lib/dom.js';
 import { Engine } from '../audio/engine.js';
 import { Input } from '../audio/input.js';
@@ -1006,6 +1007,7 @@ export function initSong() {
       const x = JSON.parse(snapshot());
       const rec0 = { v: 2, kind: 'song', id: old ? old.id : newId(), name, createdAt: old ? old.createdAt : now, updatedAt: now, bars: 0, bpm: song.bpm, arr: x.tracks, markers: x.markers, tracks: flat };
       await LoopLibrary.put(rec0, audio);
+      LoopSync.kick(); // to the cloud, and on to your other devices
       song.id = rec0.id; song.name = name; dirty = false; persist();
       app.library?.reload(); say('Saved “' + name + '”.');
     }

@@ -963,6 +963,7 @@ export function initLooper() {
       },
       range: () => range,
       busy, snapshot, restore,
+      capturing: () => Boolean(take) && (state === 'record' || state === 'count' || overdub), // hits played now go into a take
       newLoop() { restore({ bars, quant, tracks: [] }, new Map(), null); },
       /* ---- a loop shared in a room ---- */
       sharedState() {

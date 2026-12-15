@@ -1,6 +1,7 @@
 import { api, ApiError } from './supabase.js';
 import { Auth } from './auth.js';
 import { LoopLibrary, toS16, fromS16 } from '../audio/loop-library.js';
+import { liveSync } from './live-sync.js';
 
 /* ================= Saved loops cloud sync: the device first, the cloud second =================
  * Loops are always saved on the device. Signed in, each change is then pushed to the `loops` table, with each
@@ -17,7 +18,9 @@ export const LoopSync = (() => {
   let recs = new Map();        // loop id -> sync record (see loop-library.js)
   const busy = new Set();      // loop ids being pushed or pulled right now
   const failed = new Map();    // loop id -> error message, until it next succeeds
-  let running = null, again = false, lastError = '', lastSynced = 0, timer;
+  let running = null, again = false, lastError = '', lastSynced = 0, timer, sent = 0;
+  // your other devices hear about a change the moment it's in the cloud, and fetch it
+  const live = liveSync({ onPoke: () => kick(100), onConnect: () => kick(100) });
 
   const fire = what => handlers.forEach(f => { try { f(what); } catch (e) { console.error(e); } });
   const iso = ms => new Date(ms).toISOString();
@@ -133,7 +136,7 @@ export const LoopSync = (() => {
         const gone = [...inCloud].filter(a => !aids.includes(a));
         if (gone.length) await removeFiles(token, gone.map(a => uid + '/' + loop.id + '/' + a)).catch(() => {});
         await LoopLibrary.syncMark({ id, uid, syncedAt: updatedAt, audio: aids });
-        failed.delete(loop.id);
+        failed.delete(loop.id); sent++;
       } catch (e) {
         failed.set(loop.id, e.message || 'Couldn’t upload it.');
         if (e instanceof ApiError && e.status === 0) throw e; // offline: stop here, try again later
@@ -144,6 +147,7 @@ export const LoopSync = (() => {
         headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
         json: { id: r.id, name: '', data: null, updated_at: iso(r.updatedAt), deleted_at: iso(r.updatedAt) } });
       if (rows && rows.length) {
+        sent++;
         const files = await api('/storage/v1/object/list/' + BUCKET, { method: 'POST', token, json: { prefix: uid + '/' + r.id + '/', limit: 1000, offset: 0 } }).catch(() => []);
         if (files && files.length) await removeFiles(token, files.map(f => uid + '/' + r.id + '/' + f.name)).catch(() => {});
       } else rejected = true; // changed on another device after this delete: that version comes back with the next pull
@@ -166,7 +170,9 @@ export const LoopSync = (() => {
           if (!token) { lastError = Auth.user() ? 'You’re offline. Loops will sync when you’re back.' : ''; break; }
           await loadRecs();
           await pull(u.id, token);
+          sent = 0;
           if (await push(u.id, token)) await pull(u.id, token);
+          if (sent) live.poke(); // tell your other devices
           lastError = failed.size ? 'Some loops didn’t sync. They’ll try again.' : '';
           lastSynced = Date.now();
         } catch (e) {
@@ -181,14 +187,19 @@ export const LoopSync = (() => {
     return running;
   }
   // After a change here: sync soon, once the burst of changes is over.
-  function kick(ms = 1200) { if (!Auth.user()) return; clearTimeout(timer); timer = setTimeout(run, ms); }
+  function kick(ms = 300) { if (!Auth.user()) return; clearTimeout(timer); timer = setTimeout(run, ms); }
 
-  Auth.onChange(u => { failed.clear(); lastError = ''; if (u) run(); fire('status'); });
-  addEventListener('online', () => kick(500));
+  Auth.onChange(u => { failed.clear(); lastError = ''; live.follow(u?.id || null); if (u) run(); fire('status'); });
+  live.follow(Auth.user()?.id || null);
+  addEventListener('online', () => { live.wake(); kick(500); });
+  // back on screen (a phone waking, a tab you switch to): reconnect and catch up
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { live.wake(); kick(200); } });
+  // and a slow check while on screen, in case a message was missed
+  setInterval(() => { if (!document.hidden) kick(0); }, 60000);
 
   return {
     run, kick, status, errorOf, loadRecs,
-    syncing: () => Boolean(running), lastError: () => lastError, lastSynced: () => lastSynced,
+    syncing: () => Boolean(running), live: () => live.connected(), lastError: () => lastError, lastSynced: () => lastSynced,
     onChange: f => handlers.push(f)
   };
 })();
