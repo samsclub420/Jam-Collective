@@ -808,7 +808,11 @@ export function initSong() {
         }
       }
     }
+    let usedChannels = new Set();
     function setupStrips(at0) {
+      // channels from blocks or tracks that no longer exist are taken down (only in the live context, not an export)
+      const now = new Set(); for (const t of song.tracks) { now.add(ch(t)); for (const r of t.regions) if (hasMix(r)) now.add(chOf(t, r)); }
+      if (Engine.ctx() && !(Engine.ctx() instanceof (window.OfflineAudioContext || Function))) { for (const id of usedChannels) if (!now.has(id)) Engine.dropStrip(id); usedChannels = now; }
       for (const t of song.tracks) {
         const pts = trackPts(t, at0);
         Engine.setStrip(ch(t), { ...t.mix, pan: t.pan }); Engine.automate(ch(t), pts);

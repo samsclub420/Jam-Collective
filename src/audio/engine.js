@@ -546,19 +546,11 @@ export const Engine = (() => {
       dry: g(1), wet: g(0), comp: ctx.createDynamicsCompressor(), makeup: g(1.7),
       pan: ctx.createStereoPanner ? ctx.createStereoPanner() : g(1), out: g(1), meter: ctx.createAnalyser(), rev: g(0), dly: g(0), m: { ...MIX } };
     s.comp.threshold.value = -26; s.comp.ratio.value = 4; s.comp.knee.value = 8; s.comp.attack.value = 0.006; s.comp.release.value = 0.16;
-    s.meter.fftSize = 256; s.warm.curve = warmCurve(0); s.warm.oversample = '2x';
+    s.meter.fftSize = 256; s.warm.curve = null; s.warm.oversample = 'none'; // no saturation work until Warmth is turned up
     s.input.connect(s.hp); s.hp.connect(s.low); s.low.connect(s.mid); s.mid.connect(s.high); s.high.connect(s.ds); s.ds.connect(s.warm); s.warm.connect(s.gIn);
     s.gIn.connect(s.gOut); // the gate slots in here when it's turned on
-    s.gOut.connect(s.dry); s.gOut.connect(s.comp); s.comp.connect(s.makeup); s.makeup.connect(s.wet);
-    // doubler: two slightly late, slowly wavering copies, one each side
-    s.dblOut = g(0);
-    for (const [ms, rate, side] of [[17, 0.27, -0.75], [26, 0.21, 0.75]]) {
-      const d = ctx.createDelay(0.1), lfo = ctx.createOscillator(), depth = g(0.0022), p = ctx.createStereoPanner ? ctx.createStereoPanner() : g(1);
-      d.delayTime.value = ms / 1000; lfo.frequency.value = rate; lfo.connect(depth); depth.connect(d.delayTime); lfo.start();
-      if (p.pan) p.pan.value = side;
-      s.gOut.connect(d); d.connect(p); p.connect(s.dblOut);
-    }
-    s.dblOut.connect(s.out);
+    s.gOut.connect(s.dry); s.comp.connect(s.makeup); s.makeup.connect(s.wet); // the compressor is fed only while it's on
+    s.dblOut = g(0); s.dblOut.connect(s.out); s.dblParts = null; // the doubler is built the first time it's turned up
     s.dry.connect(s.pan); s.wet.connect(s.pan); s.pan.connect(s.out);
     s.out.connect(mix); s.out.connect(s.meter); s.out.connect(s.rev); s.out.connect(s.dly);
     s.rev.connect(b.rvIn); s.dly.connect(b.dlIn);
@@ -581,7 +573,18 @@ export const Engine = (() => {
     const x = s.m = { ...MIX, ...s.m, ...m };
     to(s.hp.frequency, x.lowcut > 0 ? x.lowcut : 20);
     to(s.ds.gain, -Math.max(0, Math.min(1, x.deess)) * 12);
-    if (s.warmAt !== x.warmth) { s.warmAt = x.warmth; s.warm.curve = warmCurve(Math.max(0, Math.min(1, x.warmth))); }
+    if (s.warmAt !== x.warmth) { s.warmAt = x.warmth; const a = Math.max(0, Math.min(1, x.warmth)); s.warm.curve = a > 0 ? warmCurve(a) : null; s.warm.oversample = a > 0 ? '2x' : 'none'; }
+    if (Boolean(x.comp) !== Boolean(s.compOn)) { s.compOn = Boolean(x.comp); if (s.compOn) s.gOut.connect(s.comp); else { try { s.gOut.disconnect(s.comp); } catch {} } }
+    if (x.dbl > 0 && !s.dblParts) { // doubler: two slightly late, slowly wavering copies, one each side
+      s.dblParts = [];
+      for (const [ms, rate, side] of [[17, 0.27, -0.75], [26, 0.21, 0.75]]) {
+        const d = ctx.createDelay(0.1), lfo = ctx.createOscillator(), depth = ctx.createGain(), pn = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+        depth.gain.value = 0.0022; d.delayTime.value = ms / 1000; lfo.frequency.value = rate; lfo.connect(depth); depth.connect(d.delayTime); lfo.start();
+        if (pn.pan) pn.pan.value = side;
+        s.gOut.connect(d); d.connect(pn); pn.connect(s.dblOut); s.dblParts.push(d, lfo, depth, pn);
+      }
+    }
+    if (!(x.dbl > 0) && s.dblParts) { for (const n of s.dblParts) { try { n.stop?.(); } catch {} try { n.disconnect(); } catch {} } s.dblParts = null; } // switched off: stop the work
     to(s.dblOut.gain, Math.max(0, Math.min(1, x.dbl)) * 0.7);
     if (x.gate > 0 && !s.gate && gateReady.get(ctx)) { // switch the gate in
       try { s.gate = new AudioWorkletNode(ctx, 'cj-gate', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] }); s.gIn.disconnect(s.gOut); s.gIn.connect(s.gate); s.gate.connect(s.gOut); } catch { s.gate = null; }
