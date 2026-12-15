@@ -326,6 +326,7 @@ export function initPads() {
     enable();
   }
   const currentSound = () => selected[app.role];
+  const synthSound = () => selected.synth; // what Keys / Bass plays now (for notes made from your voice)
 
-  Object.assign(app, { familyOf, setPackSounds, selectSound, currentSound, catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
+  Object.assign(app, { familyOf, setPackSounds, selectSound, currentSound, synthSound, catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
 }

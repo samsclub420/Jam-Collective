@@ -115,3 +115,74 @@ export function process(pcm, sr, { semi = 0, tune = null } = {}) {
   return shift(pcm, sr, f0, f => Math.pow(2, (semi + corr[f]) / 12));
 }
 export const _test = { detect, HOP };
+
+/* ================= Voice to notes: sing a line, get it back as notes (pitch, start and length), not audio =================
+ * spb: seconds per beat. grid: the beat grid starts and lengths land on (0.25 = sixteenths, 0 = as sung).
+ * Returns [{ b, n, d }] in beats and MIDI note numbers.
+ */
+export function toNotes(pcm, sr, spb, grid = 0.25) {
+  const f0 = detect(pcm, sr), F = f0.length, fs = HOP / sr; // seconds per frame
+  // loudness per frame, to split a note sung twice on the same pitch
+  const rms = new Float32Array(F);
+  for (let f = 0; f < F; f++) { let s = 0; const a = f * HOP, b = Math.min(pcm.length, a + HOP); for (let i = a; i < b; i++) s += pcm[i] * pcm[i]; rms[f] = Math.sqrt(s / Math.max(1, b - a)); }
+  let loud = 0; for (let f = 0; f < F; f++) loud = Math.max(loud, rms[f]);
+  const floor = loud * 0.06; // quieter than this is breath or room noise
+  const m = new Float32Array(F); // MIDI pitch per frame, 0 = none
+  for (let f = 0; f < F; f++) m[f] = f0[f] > 0 && rms[f] > floor ? 69 + 12 * Math.log2(f0[f] / 440) : 0;
+  // smooth: the median of 5 voiced neighbours (irons out wobble and single octave slips)
+  const sm = new Float32Array(F);
+  for (let f = 0; f < F; f++) {
+    if (!m[f]) continue;
+    const w = []; for (let k = -2; k <= 2; k++) if (m[f + k]) w.push(m[f + k]);
+    w.sort((a, b) => a - b); sm[f] = w[w.length >> 1];
+  }
+  const notes = [];
+  let cur = null, gap = 0, jump = 0;
+  const close = endF => {
+    if (!cur) return;
+    const len = (endF - cur.f) * fs;
+    if (len >= 0.09) { // shorter is a consonant or a slide, not a note
+      const p = cur.ps.slice().sort((a, b) => a - b), mid = p[p.length >> 1];
+      notes.push({ t: cur.f * fs, len, n: Math.round(mid) });
+    }
+    cur = null;
+  };
+  for (let f = 0; f < F; f++) {
+    const v = sm[f];
+    if (!v) { if (cur && ++gap >= 3) close(f - gap + 1); continue; }
+    gap = 0;
+    if (!cur) { cur = { f, ps: [v], peak: rms[f] }; jump = 0; continue; }
+    const recent = cur.ps.slice(-8), centre = recent.reduce((a, b) => a + b, 0) / recent.length;
+    let d = v - centre; if (Math.abs(Math.abs(d) - 12) < 0.7) d = 0; // an octave slip, not a new note
+    const reattack = rms[f] > cur.peak * 0.2 && f > 2 && rms[f - 2] < cur.peak * 0.3 && rms[f] > rms[f - 2] * 2.2; // the same note, sung again
+    if (Math.abs(d) > 0.75 || reattack) {
+      if (reattack || ++jump >= 3) { const at = reattack ? f : f - jump + 1; close(at); cur = { f: at, ps: reattack ? [v] : sm.slice(at, f + 1).filter(Boolean), peak: rms[f] }; jump = 0; }
+      continue;
+    }
+    jump = 0; cur.ps.push(v); cur.peak = Math.max(cur.peak, rms[f]);
+  }
+  close(F);
+  // into beats, on the grid
+  const q = x => (grid ? Math.round(x / grid) * grid : +x.toFixed(3));
+  const out = [];
+  for (const x of notes) {
+    // a held note loses a little at each end (breath, the detector's window): lengths round up when they're close
+    const b = q(x.t / spb), d = Math.max(grid || 0.1, grid ? Math.ceil(x.len / spb / grid - 0.4) * grid : +(x.len / spb + 0.08).toFixed(3));
+    if (out.length && out[out.length - 1].b === b) continue; // two notes can't start on the same step of one line
+    out.push({ b, n: Math.max(24, Math.min(108, x.n)), d });
+  }
+  for (let i = 0; i < out.length - 1; i++) out[i].d = Math.min(out[i].d, Math.max(grid || 0.1, out[i + 1].b - out[i].b)); // a line: no overlaps
+  return out;
+}
+
+// The key a set of notes sounds like (Krumhansl–Kessler key profiles, weighted by how long each note is held)
+export function keyOf(notes) {
+  const h = new Array(12).fill(0);
+  for (const x of notes) h[((x.n % 12) + 12) % 12] += Math.max(0.1, x.d || 0.5);
+  if (h.every(v => !v)) return null;
+  const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], MIN = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  const corr = (p, k) => { const mh = h.reduce((a, b) => a + b) / 12, mp = p.reduce((a, b) => a + b) / 12; let s = 0, a = 0, b = 0; for (let i = 0; i < 12; i++) { const x = h[(i + k) % 12] - mh, y = p[i] - mp; s += x * y; a += x * x; b += y * y; } return s / Math.sqrt(a * b || 1); };
+  let best = null;
+  for (let k = 0; k < 12; k++) for (const [mode, p] of [['major', MAJ], ['minor', MIN]]) { const r = corr(p, k); if (!best || r > best.r) best = { key: k, mode, r }; }
+  return best;
+}

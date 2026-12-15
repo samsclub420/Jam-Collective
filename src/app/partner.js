@@ -156,7 +156,8 @@ export function initPartner() {
       if (direct.state() === 'connecting') return 'Through the server' + ms + ' · finding a direct link…';
       return 'Through the server' + ms + (direct.state() === 'failed' ? ' · no direct route between these networks' : '');
     }
-    function shareSettings() { if (index === 0) send({ kind: 'settings', instrument: app.role, tuning: { key: app.key, scale: app.scale, octave: app.octave } }); }
+    // The key and scale are the room's: either of you can change them and both follow. Octave and instrument stay your own.
+    function shareSettings() { send({ kind: 'settings', instrument: app.role, tuning: { key: app.key, scale: app.scale } }); }
     function sendRoomState() {
       shareSettings();
       send(transport || { kind: 'transport', mode: Click.mode(), bpm: app.metro.tempo(), start: 0 });
@@ -380,11 +381,12 @@ export function initPartner() {
       else if (d.kind === 'transport' && index === 1 && ['off', 'count', 'continuous'].includes(d.mode) && Number.isFinite(d.bpm)) {
         transport = d; app.metro.apply(d.mode, d.bpm, d.start ? d.start + (skew || 0) : undefined); // their start time, on our clock
       } else if (d.kind === 'request' && index === 0) lead(d.mode, d.bpm);
-      else if (d.kind === 'settings' && index === 1) {
+      else if (d.kind === 'settings') {
         const t = d.tuning || {};
-        if (Number.isInteger(t.key) && t.key >= 0 && t.key < 12 && app.scales.has(t.scale) && Number.isInteger(t.octave) && t.octave >= -2 && t.octave <= 8) {
-          app.releaseAll(); app.key = t.key; app.scale = t.scale; app.octave = t.octave;
+        if (Number.isInteger(t.key) && t.key >= 0 && t.key < 12 && app.scales.has(t.scale) && (t.key !== app.key || t.scale !== app.scale)) {
+          app.releaseAll(); app.key = t.key; app.scale = t.scale;
           $('key').value = String(app.key); $('scale').value = app.scale; app.updateOctaves(); app.renderPads(); app.save();
+          $('room-notice').textContent = 'Your partner changed the key: everyone’s in ' + ($('key').selectedOptions[0]?.textContent || '') + ' ' + ($('scale').selectedOptions[0]?.textContent || '') + '.';
         }
         if (suggest) { // the joiner takes the other instrument
           suggest = false;

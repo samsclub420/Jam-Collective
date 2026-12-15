@@ -3,6 +3,7 @@ import { AudioStore } from '../audio/audio-store.js';
 import { Click } from '../audio/click.js';
 import { Engine } from '../audio/engine.js';
 import { Input } from '../audio/input.js';
+import { toNotes, keyOf } from '../audio/pitch.js';
 import { app } from './app.js';
 
 export function initLooper() {
@@ -382,7 +383,11 @@ export function initLooper() {
       $('input-connect').textContent = conn ? 'Disconnect' : 'Connect';
       $('input-panel').hidden = !conn;
       ab.hidden = !conn;
-      ir.textContent = arec ? (arec.live ? '● Recording audio' : 'Waiting for bar 1…') : '● Audio';
+      ir.textContent = arec && !arec.sing ? (arec.live ? '● Recording audio' : 'Waiting for bar 1…') : '● Audio';
+      const sg = $('sing-rec');
+      sg.textContent = arec && arec.sing ? (arec.live ? '♪ Listening…' : 'Waiting for bar 1…') : '♪ Sing';
+      sg.setAttribute('aria-pressed', String(Boolean(arec && arec.sing)));
+      sg.title = arec && arec.sing ? 'Tap to cancel' : 'Sing or hum a line: it becomes notes (the recording isn’t kept)';
       ir.title = arec ? 'Tap to cancel the take' : conn ? 'Record one loop of audio from your input' : 'Connect an input, then record one loop of audio';
       $('lv-input-state').textContent = conn ? (Input.label() || 'Connected') : 'Not connected';
       ab.textContent = arec ? (arec.live ? '● Audio' : 'Wait…') : 'Rec audio';
@@ -675,17 +680,58 @@ export function initLooper() {
         const L = len(), nowBeat = (c.currentTime - origin) / period;
         start = state === 'count' ? origin : origin + Math.ceil(nowBeat / L) * L * period; // the next bar 1
       }
-      arec = { start, end: start + len() * period, lat: Math.max(0, Input.latency() + nudge), bpm: 60 / period, live: false,
+      const sing = singNext && Date.now() - singNext < 120000; singNext = 0; // a Sing take: your voice becomes notes, the audio isn't kept
+      arec = { sing, start, end: start + len() * period, lat: Math.max(0, Input.latency() + nudge), bpm: 60 / period, live: false,
         tail: Math.min(0.5, len() * period / 2) }; // notes still ringing at the end carry over into bar 1
       $('room-notice').textContent = '';
       Input.capture(true);
       update();
     }
+    // Sing: record one loop from the mic, like an audio take, then keep only the notes you sang (pitch, start, length)
+    let singNext = 0;
+    function recordSing() {
+      if (arec) { arec = null; Input.capture(false); update(); return; } // tap again to cancel
+      singNext = Date.now(); recordAudio();
+    }
+    function singToNotes(pcm, a) {
+      const grid = quant ? 1 / quant : 0;
+      let notes = toNotes(pcm, Engine.ctx().sampleRate, 60 / a.bpm, grid);
+      const L = len();
+      notes = notes.filter(x => x.b >= 0 && x.b < L).map(x => ({ ...x, d: Math.min(x.d, L - x.b) }));
+      if (!notes.length) { $('room-notice').textContent = 'No notes heard. Sing (or hum) clearly into the mic, one note at a time.'; update(); return; }
+      const s = app.synthSound?.() || { id: 'strings' };
+      const l = makeLayer(notes.map(x => ({ b: x.b, r: 'synth', k: s.id, n: x.n, d: +x.d.toFixed(4) })));
+      l.name = 'Sung line';
+      layers.push(l); persist(); update();
+      // which key it sounds like, so the pads (and your partner) can follow
+      const k = keyOf(notes);
+      app.singResult?.(l.id, notes.length, k);
+    }
+    // After a Sing take: what was heard, the key it sounds like, and one tap to edit it or play it on another instrument
+    let singLayer = null, singKey = null;
+    app.singResult = (id, count, k) => {
+      singLayer = id; singKey = k;
+      const keyName = k ? $('key').options[k.key]?.textContent + ' ' + k.mode : '';
+      $('sing-done-text').textContent = 'Heard ' + count + (count === 1 ? ' note' : ' notes') + (k ? ' · sounds like ' + keyName : '') + '.';
+      const scale = k && (k.mode === 'major' ? 'major' : 'aeolian');
+      $('sing-key').hidden = !k || (app.key === k.key && app.scale === scale);
+      $('sing-key').textContent = k ? 'Set key to ' + keyName : '';
+      $('sing-done').hidden = false;
+    };
+    $('sing-key').addEventListener('click', () => {
+      if (!singKey) return;
+      $('key').value = String(singKey.key); $('scale').value = singKey.mode === 'major' ? 'major' : 'aeolian';
+      $('key').dispatchEvent(new Event('change')); // the pads follow (and a partner in a room)
+      $('sing-key').hidden = true;
+    });
+    $('sing-edit').addEventListener('click', () => { $('sing-done').hidden = true; if (layers.some(l => l.id === singLayer)) app.notesEditor?.open(singLayer); });
+    $('sing-x').addEventListener('click', () => { $('sing-done').hidden = true; });
     function finishAudio() {
       const a = arec; arec = null;
       const all = Input.take(a.start + a.lat, a.end + a.lat + a.tail);
       Input.capture(false);
       if (!all) { $('room-notice').textContent = 'No audio came in. Check the input and try again.'; update(); return; }
+      if (a.sing) { singToNotes(all.slice(0, Math.round((a.end - a.start) * Engine.ctx().sampleRate)), a); return; }
       // Fold the half second after the loop's end back onto its start, fading out, so the seam is continuous.
       const N = Math.round((a.end - a.start) * Engine.ctx().sampleRate), pcm = all.slice(0, N), T = Math.min(all.length - N, N);
       for (let i = 0; i < T; i++) pcm[i] += all[N + i] * (1 - i / T);
@@ -824,6 +870,7 @@ export function initLooper() {
     $('input-boost').addEventListener('change', e => Input.setBoost(+e.target.value));
     $('input-nudge').addEventListener('change', e => { nudge = +e.target.value / 1000; store.set('inputNudge', +e.target.value); });
     $('input-rec').addEventListener('click', () => { app.enable(); recordAudio(); });
+    $('sing-rec').addEventListener('click', () => { app.enable(); recordSing(); });
     $('loop-audio').addEventListener('click', () => { app.enable(); recordAudio(); });
     $('lv-input').addEventListener('toggle', () => { if ($('lv-input').open && Input.connected() && !meterRaf) meter(); });
     $('lv-slower').addEventListener('click', () => app.metro.nudge(-5));
@@ -908,6 +955,7 @@ export function initLooper() {
       rec() { layers.length ? overdubToggle() : record(); },
       toggleLayer(n) { const l = layers[n]; if (l) setMuted(l.id, !l.muted); },
       recAudio: () => recordAudio(),
+      recSing: () => recordSing(),
       audioLayers: () => layers.filter(l => l.kind === 'audio' && l.pcm),
       refresh: () => update(),
       setLayerMuted: (id, m) => setMuted(id, m),

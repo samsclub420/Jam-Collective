@@ -20,6 +20,7 @@
 </head>
 <body class="stage" data-instrument="drums">
 <div class="count-in" id="count-in" hidden aria-live="assertive"></div>
+<div class="room-saved" id="sing-done" role="status" hidden><span id="sing-done-text"></span><button type="button" class="action" id="sing-key">Use this key</button><button type="button" class="action primary" id="sing-edit">Edit · instrument</button><button type="button" class="room-saved-x" id="sing-x" aria-label="Close">×</button></div>
 <div class="room-saved" id="room-saved" role="status" hidden><span id="room-saved-text"></span><button type="button" class="action primary" id="room-saved-yes">Save mine</button><button type="button" class="room-saved-x" id="room-saved-x" aria-label="Not now">×</button></div>
 <button type="button" class="room-sound" id="room-sound" hidden>🔈 Tap anywhere to hear the room<small>Your browser keeps sound off until you tap the page</small></button>
 <nav class="nav" id="nav" aria-label="Main">
@@ -38,6 +39,7 @@
     <button type="button" id="loop-main-rec" class="lv-big rec" aria-pressed="false">● Record</button>
     <button type="button" id="loop-main-play" class="lv-big play" aria-pressed="false">▶ Play</button>
     <button type="button" id="input-rec" class="lv-big audio" aria-pressed="false">● Audio</button>
+    <button type="button" id="sing-rec" class="lv-big audio" aria-pressed="false" title="Sing or hum a line: it becomes notes (the recording isn’t kept)">♪ Sing</button>
     <button type="button" id="loop-undo" class="lv-big" title="Undo (⌘Z)">↶ Undo</button>
     <button type="button" id="loop-redo" class="lv-big" title="Redo (⇧⌘Z)" disabled>↷ Redo</button>
     <div class="lv-pos" id="lv-pos" aria-live="off">—<small>Stopped</small></div>
