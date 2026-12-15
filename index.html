@@ -302,6 +302,28 @@
   <div class="form-actions picker-foot"><button type="button" id="picker-sounds" class="action">Manage sounds</button></div>
 </dialog>
 
+<dialog id="notes-dialog" class="notes-dialog" aria-labelledby="notes-title">
+  <div class="notes-top">
+    <div class="notes-name"><span class="eyebrow">Notes</span><h2 id="notes-title">Track</h2><small id="notes-info"></small></div>
+    <div class="notes-tools">
+      <div class="seg-btns" role="group" aria-label="Snap notes to">
+        <button class="action" type="button" data-snap="1" aria-pressed="false">1/4</button>
+        <button class="action" type="button" data-snap="0.5" aria-pressed="false">1/8</button>
+        <button class="action" type="button" data-snap="0.25" aria-pressed="true">1/16</button>
+        <button class="action" type="button" data-snap="0" aria-pressed="false">Free</button>
+      </div>
+      <button type="button" id="notes-del" class="action" disabled>Delete note</button>
+      <button type="button" id="notes-revert" class="action">Revert</button>
+      <button type="button" id="notes-done" class="action primary">Done</button>
+    </div>
+  </div>
+  <p class="note-small notes-help">Tap to add a note. Drag a note to move it; drag its right edge to make it longer. Select one and press Delete to remove it.</p>
+  <div class="notes-scroll" id="notes-scroll">
+    <div class="notes-keys" id="notes-keys"></div>
+    <div class="notes-grid" id="notes-grid"></div>
+  </div>
+</dialog>
+
 <dialog id="metronome-dialog" aria-labelledby="metronome-title">
   <div class="dialog-title"><h2 id="metronome-title">Metronome</h2><button class="close" type="button" aria-label="Close metronome">×</button></div>
   <div class="click-tempo">

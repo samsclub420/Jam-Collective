@@ -402,7 +402,7 @@ export function initLooper() {
       layers.forEach((l, i) => {
         const kind = l.kind || l.events[0].r, head = document.createElement('div'); head.className = 'lv-head';
         head.innerHTML = '<b></b><span class="lv-name"></span><div class="lv-ctrls"><button type="button" class="lv-m">M</button><button type="button" class="lv-s">S</button>'
-          + '<input type="range" min="0" max="100"><button type="button" class="lv-x">×</button></div>';
+          + '<input type="range" min="0" max="100">' + (kind === 'audio' ? '' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-x">×</button></div>';
         head.querySelector('b').textContent = i + 1;
         head.querySelector('.lv-name').textContent = l.name;
         head.querySelector('.lv-name').title = l.name + (kind === 'audio' && l.pcm ? ' · ' + (l.pcm.length / (l.sr || 48000)).toFixed(1) + ' s' : ' · ' + l.events.length + (l.events.length === 1 ? ' hit' : ' hits'));
@@ -413,9 +413,12 @@ export function initLooper() {
         vol.oninput = () => setVol(l.id, +vol.value / 100, false);
         vol.onchange = () => { setVol(l.id, +vol.value / 100, true); vol.blur(); };
         x.setAttribute('aria-label', 'Delete ' + l.name); x.onclick = () => removeLayer(l.id);
+        const ed = head.querySelector('.lv-e');
+        if (ed) { ed.setAttribute('aria-label', 'Edit the notes of ' + l.name); ed.onclick = () => app.notesEditor?.open(l.id); }
         if (kind === 'audio' && l.pcm && !l.peaks) l.peaks = peaksOf(l.pcm);
         const ev = kind === 'audio' ? null : l.events.map(e => [e.b, e.n, e.d || 0]);
         const cv = laneCanvas(c => paintLane(c, kind, L, ev, kind === 'audio' ? l.peaks : null));
+        if (kind !== 'audio') { cv.style.cursor = 'pointer'; cv.title = 'Edit notes'; cv.addEventListener('click', () => app.notesEditor?.open(l.id)); }
         out.push(Object.assign(row(audible(l) ? '' : 'off', kind, head, cv), {}));
       });
       if (take || arec) { // the take being recorded right now
@@ -757,6 +760,14 @@ export function initLooper() {
       audioLayers: () => layers.filter(l => l.kind === 'audio' && l.pcm),
       refresh: () => update(),
       setLayerMuted: (id, m) => setMuted(id, m),
+      layerById: id => layers.find(l => l.id === id),
+      beats: () => len(),
+      setLayerEvents(id, events) { // from the note editor
+        const l = layers.find(x => x.id === id); if (!l || l.kind === 'audio') return;
+        l.events = events.filter(okEvent); if (l.events.length) l.name = nameFor(l.events);
+        Engine.panic('loop-notes'); persist(); update();
+      },
+      removeLayerById: id => removeLayer(id),
       setLayerSolo: id => setSolo(id), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
       tempoLocked: () => Boolean(audioBpm || arec),
       busy, snapshot, restore,

@@ -1,0 +1,160 @@
+import { $ } from '../lib/dom.js';
+import { Engine } from '../audio/engine.js';
+import { app } from './app.js';
+
+/* ================= Note editor (piano roll) for one loop track =================
+ * Time runs left to right in beats (the loop is bars × 4 beats); pitch runs bottom to top.
+ * Drum tracks show one row per pad. Tap empty space to add a note (drag to set its length on Keys),
+ * drag a note to move it, drag its right edge to stretch it, Delete removes the selected note.
+ * Every change goes straight into the loop, so you hear it on the next pass.
+ */
+const PITCH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const BLACK = new Set([1, 3, 6, 8, 10]);
+
+export function initNotes() {
+  const dialog = $('notes-dialog'), scroller = $('notes-scroll'), keys = $('notes-keys'), grid = $('notes-grid');
+  const title = $('notes-title'), delBtn = $('notes-del'), info = $('notes-info');
+  let layerId = null, events = [], original = [], role = 'synth', sound = '', beats = 8, rows = [], sel = null;
+  let snap = 0.25, pxBeat = 72, rowH = 22, drag = null;
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const label = n => PITCH[n % 12] + (Math.floor(n / 12) - 1);
+  const q = x => snap ? Math.round(x / snap) * snap : Math.round(x * 100) / 100;
+  const rowOf = n => rows.indexOf(n);
+
+  function layout() {
+    const phone = matchMedia('(max-width:899px)').matches;
+    pxBeat = phone ? 52 : Math.max(56, Math.min(180, (scroller.clientWidth - 70) / beats)); // short loops fill the width
+    rowH = role === 'drums' ? (phone ? 34 : 30) : (phone ? 24 : 20);
+  }
+  function rowsFor() {
+    if (role === 'drums') return Array.from({ length: 16 }, (_, i) => 15 - i); // pad 16 at the top, the kick at the bottom
+    const ns = events.map(e => e.n);
+    const lo = Math.max(0, Math.min(48, ...ns.map(n => n - 7))), hi = Math.min(127, Math.max(84, ...ns.map(n => n + 7)));
+    return Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);
+  }
+  const drumNames = () => (app.catalogs.drums.find(k => k.id === sound) || app.catalogs.drums[0]).labels;
+
+  function render() {
+    layout();
+    const W = beats * pxBeat, H = rows.length * rowH;
+    grid.style.width = W + 'px'; grid.style.height = H + 'px';
+    grid.style.setProperty('--beat', pxBeat + 'px'); grid.style.setProperty('--row', rowH + 'px');
+    keys.style.height = H + 'px';
+    const names = role === 'drums' ? drumNames() : null;
+    keys.replaceChildren(...rows.map(n => {
+      const k = el('div', 'nk' + (role !== 'drums' && BLACK.has(n % 12) ? ' black' : '') + (role !== 'drums' && n % 12 === 0 ? ' c' : ''), role === 'drums' ? names[n] : label(n));
+      k.style.height = rowH + 'px';
+      return k;
+    }));
+    const shade = el('div', 'notes-rows');
+    if (role !== 'drums') rows.forEach((n, i) => { if (BLACK.has(n % 12)) { const r = el('i'); r.style.top = i * rowH + 'px'; r.style.height = rowH + 'px'; shade.append(r); } });
+    const bars = el('div', 'notes-bars');
+    for (let b = 0; b < beats; b += 4) { const t = el('span', null, String(b / 4 + 1)); t.style.left = b * pxBeat + 'px'; bars.append(t); }
+    const notes = events.map((e, i) => {
+      const d = role === 'drums' ? Math.max(snap || 0.25, 0.25) : (e.d ?? 0.5);
+      const r = rowOf(e.n); if (r < 0) return null;
+      const n = el('div', 'nn' + (sel === i ? ' sel' : ''));
+      n.dataset.i = i;
+      n.style.left = e.b * pxBeat + 'px'; n.style.top = r * rowH + 1 + 'px';
+      n.style.width = Math.max(8, d * pxBeat - 2) + 'px'; n.style.height = rowH - 2 + 'px';
+      if (role !== 'drums') n.append(el('i', 'nn-edge'));
+      return n;
+    }).filter(Boolean);
+    grid.replaceChildren(shade, bars, ...notes);
+    delBtn.disabled = sel == null;
+    info.textContent = events.length + (events.length === 1 ? ' note' : ' notes') + ' · ' + beats / 4 + (beats === 4 ? ' bar' : ' bars');
+  }
+
+  function hear(e) {
+    if (Engine.state() !== 'running') return;
+    if (role === 'drums') Engine.drumOn(e.k, e.n, 100);
+    else { Engine.synthOn(e.k, e.n, 100); setTimeout(() => Engine.synthOff(e.n), 220); }
+  }
+  function commit() { app.looper.setLayerEvents(layerId, events.map(e => ({ ...e }))); }
+
+  function at(ev) {
+    const r = grid.getBoundingClientRect();
+    return { x: (ev.clientX - r.left) / pxBeat, row: Math.floor((ev.clientY - r.top) / rowH) };
+  }
+  grid.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;
+    ev.preventDefault(); Engine.unlock();
+    const p = at(ev), hit = ev.target.closest('.nn');
+    if (hit) {
+      const i = +hit.dataset.i, e = events[i];
+      sel = i;
+      const edge = ev.target.classList.contains('nn-edge');
+      drag = { mode: edge ? 'size' : 'move', i, x0: p.x, row0: p.row, b0: e.b, n0: e.n, d0: e.d ?? 0.5, moved: false };
+    } else {
+      const n = rows[Math.max(0, Math.min(rows.length - 1, p.row))];
+      const b = Math.max(0, Math.min(beats - (snap || 0.25), snap ? Math.floor(p.x / snap) * snap : q(p.x)));
+      const e = { b: +b.toFixed(4), r: role, k: sound, n };
+      if (role !== 'drums') e.d = snap || 0.25;
+      events.push(e); sel = events.length - 1;
+      drag = { mode: role === 'drums' ? 'none' : 'size', i: sel, x0: p.x, row0: p.row, b0: e.b, n0: n, d0: e.d, moved: true, added: true };
+      hear(e);
+    }
+    grid.setPointerCapture(ev.pointerId);
+    render();
+  });
+  grid.addEventListener('pointermove', ev => {
+    if (!drag || drag.mode === 'none') return;
+    const p = at(ev), e = events[drag.i];
+    if (drag.mode === 'move') {
+      const d = role === 'drums' ? 0.25 : (e.d ?? 0.5);
+      const b = Math.max(0, Math.min(beats - Math.min(d, beats), q(drag.b0 + (p.x - drag.x0))));
+      const r = Math.max(0, Math.min(rows.length - 1, rowOf(drag.n0) + (p.row - drag.row0)));
+      const n = rows[r];
+      if (b !== e.b || n !== e.n) { drag.moved = true; if (n !== e.n) { e.n = n; hear(e); } e.b = +b.toFixed(4); render(); }
+    } else if (drag.mode === 'size') {
+      const end = Math.max(e.b + (snap || 0.05), Math.min(beats, q(p.x)));
+      const d = +(end - e.b).toFixed(4);
+      if (d !== e.d) { e.d = Math.max(0.05, d); drag.moved = true; render(); }
+    }
+  });
+  const end = () => { if (!drag) return; const changed = drag.moved; drag = null; if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = null; commit(); } render(); };
+  grid.addEventListener('pointerup', end);
+  grid.addEventListener('pointercancel', end);
+
+  function del() {
+    if (sel == null) return;
+    events.splice(sel, 1); sel = null;
+    if (!events.length) { info.textContent = 'An empty track is removed when you close the editor.'; }
+    commit(); render();
+  }
+  delBtn.addEventListener('click', del);
+  dialog.addEventListener('keydown', ev => {
+    if ((ev.key === 'Backspace' || ev.key === 'Delete') && !ev.target.closest('select,input')) { ev.preventDefault(); del(); }
+  });
+  dialog.querySelectorAll('[data-snap]').forEach(b => b.addEventListener('click', () => {
+    snap = +b.dataset.snap;
+    dialog.querySelectorAll('[data-snap]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  $('notes-revert').addEventListener('click', () => {
+    events = original.map(e => ({ ...e })); sel = null; rows = rowsFor(); commit(); render();
+  });
+  $('notes-done').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return; // reopened before this close event ran
+    if (layerId != null && !events.length) app.looper.removeLayerById(layerId);
+    layerId = null;
+  });
+
+  function open(id) {
+    const l = app.looper.layerById(id); if (!l || l.kind === 'audio') return;
+    layerId = id; events = l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) }));
+    original = events.map(e => ({ ...e }));
+    role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = app.looper.beats(); sel = null;
+    title.textContent = l.name;
+    dialog.showModal();
+    rows = rowsFor(); render();
+    // start at the notes: scroll so the lowest-pitched cluster is in view
+    if (events.length && role !== 'drums') {
+      const mid = events.reduce((s, e) => s + rowOf(e.n), 0) / events.length;
+      scroller.scrollTop = Math.max(0, mid * rowH - scroller.clientHeight / 2);
+    } else scroller.scrollTop = 0;
+    scroller.scrollLeft = 0;
+  }
+  new ResizeObserver(() => { if (dialog.open) render(); }).observe(scroller);
+  app.notesEditor = { open };
+}
