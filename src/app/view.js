@@ -1,4 +1,4 @@
-import { $, store } from '../lib/dom.js';
+import { $ } from '../lib/dom.js';
 import { app } from './app.js';
 
 export function initView() {
@@ -8,7 +8,8 @@ export function initView() {
   app.View = (() => {
     const VIEWS = ['song', 'looper', 'pads', 'record', 'sounds', 'mixer', 'projects'];
     const panes = { song: 'view-song', looper: 'loop-dialog', pads: 'view-play', record: 'view-record', sounds: 'view-sounds', mixer: 'view-mixer', projects: 'view-projects' };
-    const saved = store.get('view', 'pads');
+    // Opening the app always starts on Play. A reload in the same tab (sessionStorage survives it) stays where you were.
+    let saved = null; try { saved = sessionStorage.getItem('cj-view'); } catch {}
     let cur = VIEWS.includes(saved) ? saved : 'pads';
     const GROUP = { looper: 'looper', mixer: 'looper', record: 'looper', pads: 'pads', song: 'song', projects: 'projects', sounds: 'projects' };
     const MAIN = new Set(['looper', 'pads', 'song', 'projects', 'sounds']);
@@ -25,7 +26,7 @@ export function initView() {
         const on = b.dataset.go === GROUP[cur];
         b.setAttribute('aria-current', on ? 'page' : 'false');
       });
-      store.set('view', cur);
+      try { sessionStorage.setItem('cj-view', cur); } catch {}
       // the instrument drawer docks under whichever of Song or Studio is open
       const drawer = $('drawer');
       if (cur === 'song' && drawer.parentElement !== $('view-song')) $('view-song').append(drawer);
