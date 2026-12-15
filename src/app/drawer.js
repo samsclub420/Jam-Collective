@@ -29,8 +29,21 @@ export function initDrawer() {
   };
   let shownFor = '';
 
+  // the key's scale: which notes belong (all of them for "No scale")
+  const scaleSet = () => new Set((app.scales.get(app.scale)?.[1] || [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]).map(i => (i + app.key) % 12));
+  // Stay in key: a note outside the scale plays the nearest one in it (ties go down)
+  let stay = store.get('stayInKey', false) === true;
+  function snap(n) {
+    const pcs = scaleSet(); if (!stay || pcs.has(n % 12)) return n;
+    for (let d = 1; d < 12; d++) { if (pcs.has((n - d + 1200) % 12)) return n - d; if (pcs.has((n + d) % 12)) return n + d; }
+    return n;
+  }
+  $('stay-in-key').checked = stay;
+  $('stay-in-key').addEventListener('change', () => { stay = $('stay-in-key').checked; store.set('stayInKey', stay); shownFor = ''; playFor = ''; render(); renderPlay(); });
   function on(id, n, el) {
-    const s = app.currentSound(), role = app.role, k = s.id, key = 'drawer' + n;
+    const s = app.currentSound(), role = app.role, k = s.id;
+    if (role !== 'drums') n = snap(n);
+    const key = 'drawer' + n;
     if (held.has(id)) off(id);
     Engine.unlock();
     if (role === 'drums') Engine.drumOn(k, n, 105); else Engine.synthOn(k, n, 105);
@@ -55,7 +68,7 @@ export function initDrawer() {
   }
 
   function render() {
-    const s = app.currentSound(), fam = app.familyOf(s), key = s.id + '|' + app.role + '|' + app.octave;
+    const s = app.currentSound(), fam = app.familyOf(s), key = s.id + '|' + app.role + '|' + app.octave + '|' + app.key + '|' + app.scale + '|' + stay;
     name.textContent = s.name;
     sub.textContent = fam === 'drums' ? 'Drum kit · click a pad' : (fam === 'bass' ? 'Bass' : 'Keys') + ' · octave ' + app.octave + ' · click the keys';
     document.querySelectorAll('#drawer [data-fam]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.fam === fam)));
@@ -73,6 +86,8 @@ export function initDrawer() {
   function piano(container, cls, count) {
     const base = (app.octave + 2) * 12, whites = [], blacks = [];
     let w = 0, W = 0; for (let n = base; n < base + count; n++) if (!BLACK.includes(n % 12)) W++;
+    const pcs = scaleSet();
+    container.dataset.stay = String(stay);
     const half = 50 / W * 0.64; // a black key is about two-thirds of a white one, centred on the line between two whites
     for (let n = base; n < base + count; n++) {
       const pc = n % 12, b = document.createElement('button'); b.type = 'button';
@@ -82,6 +97,8 @@ export function initDrawer() {
       // the note, in bold (C keys carry their octave so you always know where you are)
       const nm = document.createElement('b'); nm.className = 'pk-note' + (pc === 0 ? ' c' : ''); nm.textContent = PITCH[pc] + (pc === 0 ? Math.floor(n / 12) - 1 : ''); b.append(nm);
       b.dataset.n = n;
+      if (!pcs.has(pc)) b.classList.add('out'); // outside the key's scale: dimmed
+      if (pc === app.key) b.classList.add('root'); // the key's home note
       // the computer key that plays it: the home rows, then ⇧ with them for the octave above
       const off = n - base, letter = off < 18 ? TYPE_LABEL[off] : TYPE_LABEL[off - 12] && '⇧' + TYPE_LABEL[off - 12];
       if (letter) { const t = document.createElement('i'); t.className = 'pk-key'; t.textContent = letter; b.append(t); }
@@ -94,7 +111,7 @@ export function initDrawer() {
   // Play's big piano, for Keys and Bass
   let playFor = '';
   function renderPlay() {
-    const s = app.currentSound(), key = s.id + '|' + app.role + '|' + app.octave;
+    const s = app.currentSound(), key = s.id + '|' + app.role + '|' + app.octave + '|' + app.key + '|' + app.scale + '|' + stay;
     if (app.role === 'drums' || key === playFor) return;
     playFor = key; piano($('play-piano'), 'play-piano', 30); // C to the F two and a half octaves up: everything the keys reach
   }

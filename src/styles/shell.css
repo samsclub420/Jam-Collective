@@ -1415,3 +1415,23 @@ body[data-instrument="synth"] .play-piano-wrap{display:block}
 .play-piano .pk.black .pk-note{bottom:32px;font-size:12px}
 .pk.white.down .pk-note{color:#24130F}
 .pk-c{display:none}
+
+/* ================= the key's scale on the piano ================= */
+.pk.white.out{background:#BDB7AA}
+.pk.white.out .pk-note{color:#6B655A}
+.pk.black.out{background:#0C0C0D}
+.pk.black.out .pk-note{color:rgba(243,239,230,.45)}
+[data-stay="true"] .pk.out{opacity:.55}
+.pk.root .pk-note{color:#8A6B3A}
+.pk.white.root{box-shadow:inset 0 -4px 0 #D9BC8C}
+.pk.black.root{box-shadow:inset 0 -3px 0 #D9BC8C}
+.pk.black.root .pk-note{color:#E9CFA2}
+.tuning-stay{display:flex;gap:10px;align-items:flex-start;margin:14px 0 4px;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.tuning-stay input{margin-top:3px;accent-color:var(--accent);width:18px;height:18px}
+.tuning-stay span{display:grid;gap:4px}
+.tuning-stay small{font-size:12px;color:var(--soft);line-height:1.45}
+/* phone: Keys and Bass play the 16 note pads (in key), not the piano */
+@media (max-width:899px){
+  body[data-instrument="synth"] .play-view #pads{display:grid}
+  body[data-instrument="synth"] .play-piano-wrap{display:none}
+}
