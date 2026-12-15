@@ -97,7 +97,26 @@
         <div class="lv-playhead" id="lv-playhead" hidden></div>
       </div>
     </div>
-    <details id="lv-input">
+    <div class="lv-side">
+    <details id="lv-library" class="lv-panel">
+      <summary>Saved loops <span id="lib-current">Not saved</span></summary>
+      <div class="lib">
+        <form class="lib-save" id="lib-save-form">
+          <input type="text" id="lib-name" maxlength="60" placeholder="Name this loop" aria-label="Loop name" autocomplete="off" enterkeyhint="done">
+          <button type="submit" id="lib-save" class="action">Save</button>
+        </form>
+        <div class="lib-actions">
+          <button type="button" id="lib-save-new" class="action">Save as new</button>
+          <button type="button" id="lib-new" class="action">New loop</button>
+          <button type="button" id="lib-import" class="action">Import…</button>
+          <input type="file" id="lib-file" hidden>
+        </div>
+        <p id="lib-status" class="lib-status" role="status"></p>
+        <ul id="lib-list" class="lib-list" aria-label="Saved loops"></ul>
+        <p class="note-small">Loops are saved in this browser on this device, with their audio. Export a loop to keep a copy or move it to another device.</p>
+      </div>
+    </details>
+    <details id="lv-input" class="lv-panel">
       <summary>Audio input <span id="lv-input-state">Not connected</span></summary>
       <div class="audio-in">
         <div class="mic-perm" id="mic-perm"><p class="note-small" id="mic-perm-text"></p>
@@ -146,6 +165,7 @@
         </div>
       </div>
     </details>
+    </div>
   </section>
 </main>
 

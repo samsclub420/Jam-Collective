@@ -24,9 +24,13 @@ export function initLooper() {
     const volOf = l => Number.isFinite(l.vol) ? Math.max(0, Math.min(1, l.vol)) : 1;
     let audioBpm = Number.isFinite(stored.audioBpm) && stored.audioBpm > 0 ? stored.audioBpm : null; // audio can't stretch, so it holds the tempo
     let layers = Array.isArray(stored.layers) ? stored.layers
-      .map(l => Array.isArray(l) ? makeLayer(l.filter(okEvent))
-        : l && l.kind === 'audio' && typeof l.aid === 'string' ? audioLayer(l.aid, String(l.name || 'Audio'), Boolean(l.muted), +l.sr || 0, null, volOf(l))
-        : l && Array.isArray(l.events) ? makeLayer(l.events.filter(okEvent), Boolean(l.muted), volOf(l)) : null)
+      .map(l => {
+        const x = Array.isArray(l) ? makeLayer(l.filter(okEvent))
+          : l && l.kind === 'audio' && typeof l.aid === 'string' ? audioLayer(l.aid, String(l.name || 'Audio'), Boolean(l.muted), +l.sr || 0, null, volOf(l))
+          : l && Array.isArray(l.events) ? makeLayer(l.events.filter(okEvent), Boolean(l.muted), volOf(l)) : null;
+        if (x && l.solo === true) x.solo = true;
+        return x;
+      })
       .filter(l => l && (l.kind === 'audio' || l.events.length)) : [];
     if (!layers.some(l => l.kind === 'audio')) audioBpm = null;
     let arec = null, nudge = (+store.get('inputNudge', 0) || 0) / 1000;
@@ -37,8 +41,15 @@ export function initLooper() {
     let origin = 0, period = 0.5, cursor = 0, timer = 0, raf = 0;
     const len = () => bars * 4;
     const ctx = () => Engine.ctx();
-    const persist = () => store.set('loop', { bars, quant, click: clickOn, audioBpm,
-      layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, vol: l.vol, sr: l.sr } : { muted: l.muted, vol: l.vol, events: l.events }) });
+    // Which saved loop this is a working copy of, and whether it has changed since it was saved or loaded.
+    let saved = stored.saved && typeof stored.saved.id === 'string' ? { id: stored.saved.id, name: String(stored.saved.name || '') } : null;
+    let dirty = stored.dirty === true;
+    const persist = (changed = true) => {
+      if (changed) dirty = true;
+      store.set('loop', { bars, quant, click: clickOn, audioBpm, saved, dirty,
+        layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr } : { muted: l.muted, solo: l.solo, vol: l.vol, events: l.events }) });
+      app.library?.refresh();
+    };
     const loopTempo = () => audioBpm || app.metro.tempo();
     // What you hear: not muted, and if anything is soloed, only the soloed tracks.
     const audible = l => !l.muted && (!layers.some(x => x.solo) || l.solo);
@@ -186,7 +197,7 @@ export function initLooper() {
       persist();
       if (!layers.length && !overdub) stop(); else update();
     }
-    function clear() { stop(); layers.forEach(dropAudio); layers = []; audioBpm = null; persist(); update(); }
+    function clear() { stop(); layers.forEach(dropAudio); layers = []; audioBpm = null; saved = null; persist(); update(); } // what you record next is a new loop
 
     function noteOn(pad, ev, ago = 0) {
       if (!take || !(state === 'record' || state === 'count' || overdub)) return;
@@ -270,6 +281,7 @@ export function initLooper() {
       const l = layers.find(x => x.id === id); if (!l) return;
       l.solo = !l.solo;
       Engine.panic('loop-notes');
+      persist();
       update(); // looping audio follows on the next scheduler tick
     }
     function setVol(id, v, save) {
@@ -678,8 +690,61 @@ export function initLooper() {
     $('loop-clear').addEventListener('click', () => { if (!layers.length || confirm('Clear all ' + layers.length + ' tracks? This can’t be undone.')) clear(); });
     dialog.querySelectorAll('[data-bars]').forEach(b => b.addEventListener('click', () => { bars = +b.dataset.bars; persist(); update(); }));
     dialog.querySelectorAll('[data-quant]').forEach(b => b.addEventListener('click', () => { quant = +b.dataset.quant; persist(); update(); }));
-    dialog.querySelectorAll('[data-click]').forEach(b => b.addEventListener('click', () => { clickOn = b.dataset.click === '1'; persist(); update(); }));
+    dialog.querySelectorAll('[data-click]').forEach(b => b.addEventListener('click', () => { clickOn = b.dataset.click === '1'; persist(false); update(); }));
     document.addEventListener('visibilitychange', () => { if (document.hidden && state !== 'stopped') stop(); });
+
+    /* ---- saved loops: copy the loop out to the library, and back in ---- */
+    const busy = () => state === 'record' || state === 'count' || overdub || Boolean(arec);
+    // Everything needed to rebuild this loop: tracks with mute, solo and volume, tempo, bars, snap, and each take's audio.
+    async function snapshot() {
+      const audio = new Map(), tracks = [];
+      for (const l of layers) {
+        if (l.kind === 'audio') {
+          const pcm = l.pcm || await AudioStore.get(l.aid);
+          if (!(pcm instanceof Float32Array) || !pcm.length) throw new Error('“' + l.name + '” hasn’t finished loading. Try again in a moment.');
+          audio.set(l.aid, pcm);
+          tracks.push({ kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), sr: l.sr || ctx()?.sampleRate || 48000, len: pcm.length });
+        } else tracks.push({ kind: 'beat', name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l),
+          events: l.events.map(e => { const o = { b: e.b, r: e.r, k: e.k, n: e.n }; if (e.d !== undefined) o.d = e.d; return o; }) });
+      }
+      return { loop: { bars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, tracks }, audio };
+    }
+    // Replace the working loop with a saved one. Audio gets fresh ids, so the library copy and the working copy never share storage.
+    function restore(loop, audio, from) {
+      stop();
+      layers.forEach(dropAudio); layers = [];
+      audioBpm = null; Engine.panic('loop');
+      bars = [1, 2, 4, 8].includes(loop.bars) ? loop.bars : 2;
+      quant = [0, 2, 4].includes(loop.quant) ? loop.quant : quant;
+      const hasAudio = loop.tracks.some(t => t && t.kind === 'audio' && audio.get(t.aid));
+      const bpm = Number(hasAudio && loop.audioBpm ? loop.audioBpm : loop.bpm);
+      if (Number.isFinite(bpm) && bpm > 0) app.metro.set(bpm); // also tells a linked partner the new tempo
+      for (const t of loop.tracks) {
+        if (!t) continue;
+        const vol = Number.isFinite(t.vol) ? Math.max(0, Math.min(1, t.vol)) : 1;
+        let l = null;
+        if (t.kind === 'audio') {
+          const pcm = audio.get(t.aid);
+          if (!(pcm instanceof Float32Array) || !pcm.length) continue;
+          const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+          l = audioLayer(aid, String(t.name || 'Audio').slice(0, 60), Boolean(t.muted), +t.sr || ctx()?.sampleRate || 48000, pcm, vol);
+          AudioStore.put(aid, pcm);
+        } else if (Array.isArray(t.events)) {
+          const events = t.events.filter(okEvent).map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}) }));
+          if (!events.length) continue;
+          l = makeLayer(events, Boolean(t.muted), vol);
+        }
+        if (!l) continue;
+        l.solo = Boolean(t.solo);
+        layers.push(l);
+      }
+      if (layers.some(l => l.kind === 'audio')) audioBpm = Number(loop.audioBpm) > 0 ? Number(loop.audioBpm) : app.metro.tempo();
+      saved = from ? { id: from.id, name: from.name } : null;
+      dirty = false; persist(false);
+      update(); // sends the new track list to a linked partner
+      for (const l of layers) if (l.kind === 'audio') app.partner?.audioShare(l); // and the audio, ready for when the loop plays
+      return layers.length;
+    }
     update();
     return {
       noteOn, noteOff, state: () => state, layers: () => layers,
@@ -691,6 +756,16 @@ export function initLooper() {
       refresh: () => update(),
       setLayerMuted: (id, m) => setMuted(id, m),
       tempoLocked: () => Boolean(audioBpm || arec),
+      busy, snapshot, restore,
+      newLoop() { restore({ bars, quant, tracks: [] }, new Map(), null); },
+      saved: () => saved, dirty: () => dirty && layers.length > 0,
+      markSaved(s) { saved = s ? { id: s.id, name: s.name } : null; dirty = false; persist(false); },
+      // The library changed a loop this one came from: follow a rename, or become unsaved if it was deleted.
+      libraryChanged(id, name) {
+        if (!saved || saved.id !== id) return;
+        if (name == null) { saved = null; dirty = true; } else saved.name = name;
+        persist(false);
+      },
       onView(v) {
         if (v !== 'looper') { cancelAnimationFrame(meterRaf); meterRaf = 0; return; }
         if (matchMedia('(min-width: 900px)').matches) $('lv-input').open = true; // a sidebar on wide screens

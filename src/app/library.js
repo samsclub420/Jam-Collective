@@ -1,0 +1,221 @@
+import { $ } from '../lib/dom.js';
+import { LoopLibrary, LOOP_VERSION, newId, encodeLoopFile, decodeLoopFile } from '../audio/loop-library.js';
+import { app } from './app.js';
+
+export function initLibrary() {
+  /* ---- Saved loops: save the working loop under a name, and load, rename, duplicate, export or delete saved ones ---- */
+  app.library = (() => {
+    const panel = $('lv-library'), nameIn = $('lib-name'), list = $('lib-list'), status = $('lib-status');
+    const looper = () => app.looper;
+    let loops = [], editing = null, working = false, shownFor;
+
+    function say(msg, err = false) { status.textContent = msg || ''; status.dataset.err = err ? '1' : '0'; }
+    const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    const when = t => {
+      const d = new Date(t), today = new Date();
+      return d.toDateString() === today.toDateString()
+        ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+        : d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+    };
+    const cleanName = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    function uniqueName(base) {
+      const taken = new Set(loops.map(l => l.name.toLowerCase()));
+      if (!taken.has(base.toLowerCase())) return base;
+      for (let i = 2; ; i++) if (!taken.has((base + ' ' + i).toLowerCase())) return base + ' ' + i;
+    }
+    // Ask before throwing away a loop that has changes nobody saved.
+    function okToReplace(what) {
+      const lp = looper();
+      if (!lp.dirty()) return true;
+      const s = lp.saved();
+      return confirm((s ? 'Your changes to “' + s.name + '” aren’t saved.' : 'The loop you’re working on isn’t saved.') + ' ' + what + ' anyway?');
+    }
+
+    /* The header line and the name field follow the working loop. Cheap: called on every looper change. */
+    function refresh() {
+      const lp = looper(); if (!lp) return;
+      const s = lp.saved(), dirty = lp.dirty(), has = lp.layers().length > 0;
+      const cur = $('lib-current');
+      cur.textContent = s ? s.name + (dirty ? ' · edited' : '') : has ? 'Not saved' : loops.length ? plural(loops.length, 'loop') : '';
+      cur.dataset.dirty = dirty ? '1' : '0';
+      const key = s ? s.id + '\n' + s.name : '';
+      if (key !== shownFor) { shownFor = key; nameIn.value = s ? s.name : ''; } // only when a different loop (or name) is on screen
+      $('lib-save').textContent = s ? (dirty ? 'Save' : 'Saved') : 'Save';
+      $('lib-save').disabled = working || !has || (s && !dirty && cleanName(nameIn.value) === s.name);
+      $('lib-save-new').hidden = !s;
+      $('lib-save-new').disabled = working || !has;
+      $('lib-new').disabled = working || (!has && !s);
+      list.querySelectorAll('li').forEach(li => li.setAttribute('aria-current', String(Boolean(s) && li.dataset.id === s.id)));
+    }
+
+    function render() {
+      const s = looper().saved();
+      if (!loops.length) {
+        const p = document.createElement('li'); p.className = 'lib-empty';
+        p.textContent = 'No saved loops yet. Record something, give it a name and tap Save.';
+        list.replaceChildren(p); refresh(); return;
+      }
+      list.replaceChildren(...loops.map(l => {
+        const li = document.createElement('li'); li.dataset.id = l.id;
+        li.setAttribute('aria-current', String(Boolean(s) && s.id === l.id));
+        const title = document.createElement('div'); title.className = 'lib-title';
+        if (editing === l.id) {
+          const inp = document.createElement('input');
+          inp.type = 'text'; inp.maxLength = 60; inp.value = l.name; inp.setAttribute('aria-label', 'New name for ' + l.name);
+          inp.enterKeyHint = 'done';
+          let done = false;
+          const finish = ok => { if (done) return; done = true; editing = null; if (ok) rename(l, inp.value); else render(); };
+          inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') finish(false); });
+          inp.addEventListener('blur', () => finish(true));
+          title.append(inp);
+          requestAnimationFrame(() => { inp.focus(); inp.select(); });
+        } else {
+          const b = document.createElement('b'); b.textContent = l.name; b.title = l.name;
+          title.append(b);
+        }
+        const audio = l.tracks.filter(t => t.kind === 'audio').length;
+        const meta = document.createElement('small');
+        meta.textContent = plural(l.tracks.length, 'track') + (audio ? ' (' + audio + ' audio)' : '') + ' · ' + plural(l.bars, 'bar')
+          + ' · ' + Math.round(l.audioBpm || l.bpm) + ' BPM · ' + when(l.updatedAt);
+        const btns = document.createElement('div'); btns.className = 'lib-btns';
+        const btn = (label, cls, aria, fn) => {
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'action ' + cls; b.textContent = label;
+          b.setAttribute('aria-label', aria + ' ' + l.name); b.disabled = working;
+          b.addEventListener('click', fn); btns.append(b);
+        };
+        btn('Load', 'lib-load', 'Load', () => load(l));
+        btn('Rename', 'lib-rename', 'Rename', () => { editing = l.id; render(); });
+        btn('Duplicate', 'lib-dup', 'Duplicate', () => duplicate(l));
+        btn('Export', 'lib-export', 'Export', () => exportLoop(l));
+        btn('Delete', 'lib-del', 'Delete', () => remove(l));
+        li.append(title, meta, btns);
+        return li;
+      }));
+      refresh();
+    }
+
+    async function reload() {
+      try { loops = await LoopLibrary.list(); }
+      catch (e) { loops = []; say('Saved loops aren’t available in this browser' + (e && e.name === 'InvalidStateError' ? ' in private browsing.' : '.'), true); }
+      render();
+    }
+    // Run one library action at a time, with its buttons disabled, and report failures in the panel.
+    async function act(f) {
+      if (working) return;
+      working = true; render();
+      try { await f(); }
+      catch (e) {
+        const full = e && (e.name === 'QuotaExceededError' || /quota|space/i.test(e.message || ''));
+        say(full ? 'This device is out of space for saved loops. Delete or export some loops, then try again.' : (e && e.message) || 'Something went wrong.', true);
+      }
+      finally { working = false; await reload(); }
+    }
+
+    function save(asNew) {
+      const lp = looper();
+      if (!lp.layers().length) return;
+      if (lp.busy()) { say('Finish recording first, then save.', true); return; }
+      const typed = cleanName(nameIn.value);
+      act(async () => {
+        const s = asNew ? null : lp.saved();
+        const { loop, audio } = await lp.snapshot();
+        const now = Date.now();
+        const prev = s ? loops.find(x => x.id === s.id) : null;
+        const from = lp.saved();
+        // Overwriting keeps the name you typed (or the old one). A new loop gets a name no other loop has.
+        const name = prev ? typed || prev.name
+          : uniqueName(asNew && from && (!typed || typed === from.name) ? from.name + ' copy' : typed || 'Loop ' + (loops.length + 1));
+        const rec = { v: LOOP_VERSION, id: prev ? prev.id : newId(), name, createdAt: prev ? prev.createdAt : now, updatedAt: now, ...loop };
+        await LoopLibrary.put(rec, audio);
+        lp.markSaved(rec);
+        nameIn.value = rec.name;
+        say(prev ? 'Saved “' + rec.name + '”.' : 'Saved “' + rec.name + '” to this device.');
+      });
+    }
+    function load(l) {
+      const lp = looper();
+      if (lp.busy()) { say('Finish recording first.', true); return; }
+      if (!okToReplace('Load “' + l.name + '”')) return;
+      act(async () => {
+        const rec = await LoopLibrary.get(l.id);
+        if (!rec) throw new Error('That loop is gone. It may have been deleted in another tab.');
+        const audio = await LoopLibrary.audioOf(rec);
+        lp.restore(rec, audio, rec);
+        say('Loaded “' + rec.name + '”. Tap Play.' + (app.partner?.paired() ? ' Your partner has it too.' : ''));
+      });
+    }
+    function newLoop() {
+      const lp = looper();
+      if (lp.busy()) { say('Finish recording first.', true); return; }
+      if (!okToReplace('Start a new loop')) return;
+      lp.newLoop();
+      say('New loop. Your saved loops are still here.');
+    }
+    function rename(l, value) {
+      const name = cleanName(value);
+      if (!name || name === l.name) { render(); return; }
+      act(async () => {
+        const rec = await LoopLibrary.rename(l.id, name);
+        if (rec) { looper().libraryChanged(l.id, rec.name); say('Renamed to “' + rec.name + '”.'); }
+      });
+    }
+    function duplicate(l) {
+      act(async () => {
+        const copy = await LoopLibrary.duplicate(l.id, uniqueName(l.name + ' copy'));
+        if (copy) say('Made “' + copy.name + '”.');
+      });
+    }
+    function remove(l) {
+      if (!confirm('Delete “' + l.name + '” from this device? This can’t be undone.')) return;
+      act(async () => {
+        await LoopLibrary.del(l.id);
+        looper().libraryChanged(l.id, null); // the loop on screen stays, as an unsaved loop
+        say('Deleted “' + l.name + '”.');
+      });
+    }
+
+    /* ---- Export and Import: one .jamloop file per loop, audio included ---- */
+    const fileName = n => (n.replace(/[\\/:*?"<>|]+/g, '').trim() || 'loop') + '.jamloop';
+    function exportLoop(l) {
+      act(async () => {
+        const rec = await LoopLibrary.get(l.id);
+        if (!rec) throw new Error('That loop is gone.');
+        const blob = encodeLoopFile(rec, await LoopLibrary.audioOf(rec));
+        const file = new File([blob], fileName(rec.name), { type: 'application/octet-stream' });
+        // Phones: the share sheet (Save to Files, AirDrop, Messages). Computers: a download.
+        if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: rec.name }); say('Exported “' + rec.name + '”.'); return; }
+          catch (e) { if (e && e.name === 'AbortError') return; } // cancelled; otherwise fall through to a download
+        }
+        const url = URL.createObjectURL(blob), a = document.createElement('a');
+        a.href = url; a.download = file.name; document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        say('Exported “' + file.name + '”.');
+      });
+    }
+    $('lib-import').addEventListener('click', () => { $('lib-file').value = ''; $('lib-file').click(); });
+    $('lib-file').addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0]; if (!f) return;
+      act(async () => {
+        if (f.size > 400 * 1024 * 1024) throw new Error('That file is too big to be a saved loop.');
+        const { loop, audio } = decodeLoopFile(await f.arrayBuffer());
+        const now = Date.now();
+        // A new id every time, so importing the same file twice gives two loops instead of overwriting one.
+        const rec = { ...loop, v: LOOP_VERSION, id: newId(), name: uniqueName(cleanName(loop.name) || cleanName(f.name.replace(/\.jamloop$/i, '')) || 'Imported loop'),
+          createdAt: Number.isFinite(loop.createdAt) ? loop.createdAt : now, updatedAt: now,
+          tracks: loop.tracks.filter(t => t && (t.kind === 'beat' ? Array.isArray(t.events) : t.kind === 'audio' && audio.has(t.aid))) };
+        if (!rec.tracks.length) throw new Error('That loop file has no tracks in it.');
+        await LoopLibrary.put(rec, audio);
+        say('Imported “' + rec.name + '”. Tap Load to play it.');
+      });
+    });
+
+    $('lib-save-form').addEventListener('submit', e => { e.preventDefault(); nameIn.blur(); save(false); });
+    nameIn.addEventListener('input', refresh);
+    $('lib-save-new').addEventListener('click', () => save(true));
+    $('lib-new').addEventListener('click', newLoop);
+    panel.addEventListener('toggle', () => { if (panel.open) reload(); });
+    reload();
+    return { refresh, reload };
+  })();
+}

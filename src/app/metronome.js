@@ -52,6 +52,7 @@ export function initMetronome() {
       tempo: () => tempo,
       toggle() { (Click.mode() === 'off' ? $('click-continuous') : $('click-off')).click(); },
       nudge(d) { setTempo(tempo + d); },
+      set(b) { setTempo(b); },
       apply(m, b, startAt) { setTempo(b, false); if (m === 'off') Click.stop(); else Click.start(m, b, startAt); }
     };
   })();
