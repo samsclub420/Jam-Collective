@@ -619,3 +619,6 @@ body[data-studio="song"] .studio-actions,body[data-studio="song"] .studio-sum{di
 @media (min-width:900px){ #loop-redo{display:inline-flex} }
 #loop-redo:disabled,#loop-undo:disabled{opacity:.3}
 @media (max-width:899px){ #loop-redo{display:none} body[data-view="looper"] #loop-redo{display:inline-flex;order:3} }
+/* note editor: fingers scroll the grid; notes themselves take the drag */
+.notes-scroll,.notes-grid{touch-action:pan-x pan-y}
+.nn{touch-action:none}

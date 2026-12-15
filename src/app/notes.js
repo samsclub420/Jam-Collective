@@ -65,10 +65,12 @@ export function initNotes() {
     info.textContent = events.length + (events.length === 1 ? ' note' : ' notes') + ' · ' + beats / 4 + (beats === 4 ? ' bar' : ' bars');
   }
 
+  // Play a note so you hear what you placed. Each preview stops the pitch it started (the note may have moved on since).
   function hear(e) {
     if (Engine.state() !== 'running') return;
-    if (role === 'drums') Engine.drumOn(e.k, e.n, 100);
-    else { Engine.synthOn(e.k, e.n, 100); setTimeout(() => Engine.synthOff(e.n), 220); }
+    if (role === 'drums') { Engine.drumOn(e.k, e.n, 100); return; }
+    const n = e.n;
+    Engine.synthOn(e.k, n, 100); setTimeout(() => Engine.synthOff(n), 220);
   }
   function commit() { app.looper.setLayerEvents(layerId, events.map(e => ({ ...e }))); }
 
@@ -76,10 +78,15 @@ export function initNotes() {
     const r = grid.getBoundingClientRect();
     return { x: (ev.clientX - r.left) / pxBeat, row: Math.floor((ev.clientY - r.top) / rowH) };
   }
+  // On a phone a finger on empty space scrolls; a quick tap there adds a note. A finger on a note moves it.
+  let tap = null;
   grid.addEventListener('pointerdown', ev => {
     if (ev.button !== 0) return;
-    ev.preventDefault(); Engine.unlock();
-    const p = at(ev), hit = ev.target.closest('.nn');
+    Engine.unlock();
+    const hit0 = ev.target.closest('.nn');
+    if (ev.pointerType === 'touch' && !hit0) { tap = { x: ev.clientX, y: ev.clientY, id: ev.pointerId }; return; }
+    ev.preventDefault();
+    const p = at(ev), hit = hit0;
     if (hit) {
       const i = +hit.dataset.i, e = events[i];
       sel = i;
@@ -112,9 +119,20 @@ export function initNotes() {
       if (d !== e.d) { e.d = Math.max(0.05, d); drag.moved = true; render(); }
     }
   });
-  const end = () => { if (!drag) return; const changed = drag.moved; drag = null; if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = null; commit(); } render(); };
-  grid.addEventListener('pointerup', end);
-  grid.addEventListener('pointercancel', end);
+  const end = () => { if (!drag) return; const changed = drag.moved; drag = null; Engine.panic('live'); if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = null; commit(); } render(); };
+  grid.addEventListener('pointerup', ev => {
+    if (tap && tap.id === ev.pointerId) { // a tap on empty space: add a note there
+      const moved = Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > 8; tap = null;
+      if (moved) return;
+      const p = at(ev), n = rows[Math.max(0, Math.min(rows.length - 1, p.row))];
+      const b = Math.max(0, Math.min(beats - (snap || 0.25), snap ? Math.floor(p.x / snap) * snap : q(p.x)));
+      const e = { b: +b.toFixed(4), r: role, k: sound, n }; if (role !== 'drums') e.d = snap || 0.25;
+      events.push(e); sel = null; hear(e); events.sort((a, c) => a.b - c.b || a.n - c.n); commit(); render();
+      return;
+    }
+    end();
+  });
+  grid.addEventListener('pointercancel', () => { tap = null; end(); }); // the browser took the touch to scroll
 
   function del() {
     if (sel == null) return;
@@ -136,6 +154,7 @@ export function initNotes() {
   $('notes-done').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     if (dialog.open) return; // reopened before this close event ran
+    Engine.panic('live');
     if (layerId != null && !events.length) app.looper.removeLayerById(layerId);
     layerId = null;
   });
