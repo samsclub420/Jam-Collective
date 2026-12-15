@@ -1466,3 +1466,32 @@ body[data-instrument="synth"] .play-piano-wrap{display:block}
 .newloop-dialog{width:min(440px,92vw)}
 .newloop-choices{display:grid;gap:8px;margin-top:14px}
 .newloop-choices .action{min-height:44px;justify-content:center}
+
+/* ================= Phone: give the tracks the room ================= */
+@media (max-width:899px){
+  /* the footer line goes; a message pops up briefly above the bottom bar instead */
+  .foot{display:none}
+  .foot:has(#room-notice:not(:empty)){display:block;position:fixed;left:12px;right:12px;bottom:calc(64px + env(safe-area-inset-bottom,0px) + 10px);z-index:30;margin:0;padding:9px 12px;border:1px solid var(--line-2);border-radius:12px;background:rgba(22,22,24,.96);box-shadow:0 8px 24px rgba(0,0,0,.45);pointer-events:none}
+  .foot:has(#room-notice:not(:empty)) > :not(#room-notice){display:none}
+  .foot #room-notice{margin:0;font-size:12.5px}
+  /* Make: name, Save and ＋ New on one line */
+  .studio-bar{flex-wrap:wrap;row-gap:6px;column-gap:6px}
+  .studio-bar .studio-name{flex:1 1 110px;min-width:0;font-size:20px;padding:2px 4px}
+  .studio-bar .studio-save{width:auto;min-height:32px;padding:0 12px;font-size:12.5px}
+  .studio-bar .studio-new{min-height:32px;padding:0 10px;font-size:12.5px}
+  .studio-actions>.action,.studio-actions>.more-menu>summary{min-height:32px}
+  /* Make: tempo, bars, snap and click in one slim row */
+  .looper-view .lv-top{padding:6px 8px;border-radius:12px}
+  .looper-view .lv-settings{display:flex !important;flex-wrap:nowrap;gap:12px;overflow-x:auto;align-items:center;scrollbar-width:none}
+  .looper-view .lv-settings::-webkit-scrollbar{display:none}
+  .looper-view .lv-field{display:flex;align-items:center;gap:5px;flex:none}
+  .looper-view .lv-field>span{font-size:9.5px;letter-spacing:.1em}
+  .looper-view .lv-field .action{min-height:28px;min-width:28px;padding:0 8px;font-size:12px}
+  .looper-view .tempo-stepper output{font-size:15px;min-width:30px}
+  #loop-status{display:none}
+}
+@media (max-width:899px){
+  /* iPhone's "Enable sound" still shows when it's needed */
+  .foot:has(#enable-sound:not([hidden])){display:flex;position:fixed;left:12px;right:12px;bottom:calc(64px + env(safe-area-inset-bottom,0px) + 10px);z-index:31;justify-content:center;padding:8px;border-radius:12px;background:rgba(22,22,24,.96);border:1px solid var(--line-2)}
+  .foot:has(#enable-sound:not([hidden])) > :not(#enable-sound){display:none}
+}

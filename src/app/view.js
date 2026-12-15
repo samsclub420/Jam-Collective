@@ -38,6 +38,10 @@ export function initView() {
       app.record?.onView(cur === 'record');
     }
     document.querySelectorAll('#nav [data-go]').forEach(b => b.addEventListener('click', () => show(b.dataset.go)));
+    // short messages at the bottom clear themselves after a few seconds (on a phone they pop up over the screen)
+    let noteTimer = 0;
+    new MutationObserver(() => { clearTimeout(noteTimer); if ($('room-notice').textContent) noteTimer = setTimeout(() => { $('room-notice').textContent = ''; }, 4500); })
+      .observe($('room-notice'), { childList: true, characterData: true, subtree: true });
     document.querySelectorAll('[data-lib]').forEach(b => b.addEventListener('click', () => show(b.dataset.lib)));
     document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => show(back)));
     $('open-mixer').addEventListener('click', () => show('mixer'));
