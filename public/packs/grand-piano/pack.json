@@ -1,0 +1,131 @@
+{
+ "v": 1,
+ "id": "grand-piano",
+ "name": "Grand Piano",
+ "category": "Keys",
+ "release": 0.45,
+ "gain": 0.85,
+ "credit": "Salamander Grand Piano by Alexander Holm, CC BY 3.0 (creativecommons.org/licenses/by/3.0)",
+ "samples": [
+  {
+   "note": 21,
+   "file": "A0.mp3"
+  },
+  {
+   "note": 24,
+   "file": "C1.mp3"
+  },
+  {
+   "note": 27,
+   "file": "Ds1.mp3"
+  },
+  {
+   "note": 30,
+   "file": "Fs1.mp3"
+  },
+  {
+   "note": 33,
+   "file": "A1.mp3"
+  },
+  {
+   "note": 36,
+   "file": "C2.mp3"
+  },
+  {
+   "note": 39,
+   "file": "Ds2.mp3"
+  },
+  {
+   "note": 42,
+   "file": "Fs2.mp3"
+  },
+  {
+   "note": 45,
+   "file": "A2.mp3"
+  },
+  {
+   "note": 48,
+   "file": "C3.mp3"
+  },
+  {
+   "note": 51,
+   "file": "Ds3.mp3"
+  },
+  {
+   "note": 54,
+   "file": "Fs3.mp3"
+  },
+  {
+   "note": 57,
+   "file": "A3.mp3"
+  },
+  {
+   "note": 60,
+   "file": "C4.mp3"
+  },
+  {
+   "note": 63,
+   "file": "Ds4.mp3"
+  },
+  {
+   "note": 66,
+   "file": "Fs4.mp3"
+  },
+  {
+   "note": 69,
+   "file": "A4.mp3"
+  },
+  {
+   "note": 72,
+   "file": "C5.mp3"
+  },
+  {
+   "note": 75,
+   "file": "Ds5.mp3"
+  },
+  {
+   "note": 78,
+   "file": "Fs5.mp3"
+  },
+  {
+   "note": 81,
+   "file": "A5.mp3"
+  },
+  {
+   "note": 84,
+   "file": "C6.mp3"
+  },
+  {
+   "note": 87,
+   "file": "Ds6.mp3"
+  },
+  {
+   "note": 90,
+   "file": "Fs6.mp3"
+  },
+  {
+   "note": 93,
+   "file": "A6.mp3"
+  },
+  {
+   "note": 96,
+   "file": "C7.mp3"
+  },
+  {
+   "note": 99,
+   "file": "Ds7.mp3"
+  },
+  {
+   "note": 102,
+   "file": "Fs7.mp3"
+  },
+  {
+   "note": 105,
+   "file": "A7.mp3"
+  },
+  {
+   "note": 108,
+   "file": "C8.mp3"
+  }
+ ]
+}

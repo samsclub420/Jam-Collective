@@ -40,6 +40,8 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     src/audio/engine.js        the sound engine: drum kits, synths, voices, looping audio
     src/audio/input.js         audio input: mic or interface, recording, boost, permission
     src/audio/audio-store.js   saved audio takes (IndexedDB)
+    src/audio/packs.js         instrument packs and your own sounds: download, store, decode (IndexedDB)
+    public/packs/              the pack catalog (index.json) and each pack's notes (grand-piano: Salamander, CC BY 3.0)
     src/audio/click.js         metronome clock
     src/net/realtime.js        Supabase Realtime connection
     src/net/supabase.js        Supabase over fetch (Auth, the loops table, Storage)
@@ -94,3 +96,10 @@ Setup, once per Supabase project:
 
 To test sync without Supabase in `npm run dev`, point the app at a local stand-in:
 `localStorage['cj-dev-supabase-url'] = 'http://localhost:54321'` (dev builds only).
+
+## Sounds
+
+Sampled instruments come in packs: `public/packs/<id>/pack.json` lists the recorded notes (MIDI note and file),
+and `public/packs/index.json` lists the packs the Sounds screen offers. A pack downloads once into IndexedDB and plays
+offline as the Keys sound `pack:<id>`; each key plays the nearest recording, pitched. Your own sounds (Import a sound)
+are stored the same way, as a one-note pack played at C4. Credit every pack's source in its `credit` field.

@@ -258,7 +258,24 @@ export const Engine = (() => {
     }
     return stringWaves;
   }
+  /* ---- Sampled instruments (installed packs and your own sounds): preset ids 'pack:<id>' ----
+   * Each pack is a set of recorded notes. A key plays the nearest recording, pitched by playback rate. */
+  const packs = new Map(); // id -> { zones: [{ note, buffer }], release, gain }
+  let onMissing = () => {};
+  function sampleVoice(id, note, v) {
+    const p = packs.get(id);
+    if (!p || !p.zones.length) { onMissing(id); synthVoice('strings', note, v); return; } // not loaded yet: play something, load it
+    let z = p.zones[0];
+    for (const c of p.zones) if (Math.abs(c.note - note) < Math.abs(z.note - note)) z = c;
+    const src = ctx.createBufferSource(); src.buffer = z.buffer;
+    const rate = 2 ** ((note - z.note) / 12); src.playbackRate.value = rate;
+    const amp = ctx.createGain(), peak = p.gain ?? 0.8;
+    amp.gain.setValueAtTime(silence, v.born); amp.gain.linearRampToValueAtTime(peak, v.born + 0.003);
+    attach(v, src, [amp], v.born, z.buffer.duration / rate);
+    v.release = p.release ?? 0.35;
+  }
   function synthVoice(preset, note, v) {
+    if (typeof preset === 'string' && preset.startsWith('pack:')) { sampleVoice(preset.slice(5), note, v); return; }
     const hz = 440 * 2 ** ((note - 69) / 12);
     const tone = (mult, peak, attack, decay, o) => {
       if (hz * mult < ctx.sampleRate * 0.47) oscillator(v, { hz: hz * mult, peak, attack, decay, ...o });
@@ -325,7 +342,7 @@ export const Engine = (() => {
   function synthAt(preset, note, velocity, at, dur, gain = 1) {
     if (!ctx || ctx.state !== 'running' || !Number.isInteger(note) || note < 0 || note > 127) return;
     const v = newVoice(note, velocity, loopBank, at); v.loop = true; v.release = 0.065; v.gate.gain.value *= gain;
-    synthVoice(preset, note, v);
+    synthVoice(preset, note, v); // a sampled voice sets its own release
     release(v, v.release, at + dur);
   }
   // Recorded audio (guitar, mic) on the loop clock. It counts as loop sound for stop and mute.
@@ -364,5 +381,6 @@ export const Engine = (() => {
       if (hit) release(v, 0.012);
     }
   }
-  return { prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
+  const setPack = (id, pack) => { if (pack) packs.set(id, pack); else packs.delete(id); };
+  return { setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
 })();

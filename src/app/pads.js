@@ -227,7 +227,7 @@ export function initPads() {
   function showInstrument() {
     document.body.dataset.instrument = app.role;
     for (const name of ['drums', 'synth']) $(name).setAttribute('aria-pressed', String(app.role === name));
-    $('preset-label').textContent = app.role === 'drums' ? 'Drum kit' : 'Synth sound';
+    $('preset-label').textContent = app.role === 'drums' ? 'Drum kit' : 'Instrument';
     const preset = $('preset');
     preset.replaceChildren(...catalogs[app.role].map(s => new Option(s.name, s.id)));
     preset.value = selected[app.role].id;
@@ -240,6 +240,7 @@ export function initPads() {
     const s = catalogs[app.role].find(x => x.id === e.target.value);
     if (!s || s === selected[app.role]) return;
     releaseAll(); selected[app.role] = s; renderPads(); save(); enable();
+    if (s.pack) app.packs?.load(s.pack);
   });
   for (const name of ['drums', 'synth']) $(name).addEventListener('click', () => {
     if (app.role !== name) { releaseAll(); app.role = name; showInstrument(); app.partner?.shareSettings(); }
@@ -268,5 +269,24 @@ export function initPads() {
   $('tune').addEventListener('click', () => { releaseAll(); tuning.showModal(); });
   tuning.querySelectorAll('button').forEach(b => b.addEventListener('click', () => tuning.close()));
 
-  Object.assign(app, { catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
+  /* ---- installed packs and your own sounds join the Synth list as 'pack:<id>' ---- */
+  const builtIn = catalogs.synth.slice();
+  function setPackSounds(list) {
+    catalogs.synth = [...builtIn, ...list.map(p => ({ id: 'pack:' + p.id, name: p.name, pack: p.id }))];
+    const want = selected.synth.id === builtIn[0].id && saved.synth ? saved.synth : selected.synth.id; // restore a pack picked last time
+    selected.synth = catalogs.synth.find(x => x.id === want) || catalogs.synth.find(x => x.id === selected.synth.id) || builtIn[0];
+    if (app.role === 'synth') showInstrument();
+    if (selected.synth.pack) app.packs?.load(selected.synth.pack);
+  }
+  function selectSound(role, id) {
+    const s = catalogs[role].find(x => x.id === id); if (!s) return;
+    releaseAll();
+    if (app.role !== role) { app.role = role; selected[role] = s; showInstrument(); app.partner?.shareSettings(); }
+    else { selected[role] = s; showInstrument(); }
+    if (s.pack) app.packs?.load(s.pack);
+    enable();
+  }
+  const currentSound = () => selected[app.role];
+
+  Object.assign(app, { setPackSounds, selectSound, currentSound, catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
 }

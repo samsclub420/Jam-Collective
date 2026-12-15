@@ -64,7 +64,7 @@
       <div class="play-tools">
         <div class="instrument-switch" role="group" aria-label="Drums or synth">
           <button id="drums" type="button" aria-pressed="true">Drums</button>
-          <button id="synth" type="button" aria-pressed="false">Synth</button>
+          <button id="synth" type="button" aria-pressed="false">Keys</button>
         </div>
         <div class="oct-shift" id="oct-shift" role="group" aria-label="Octave" hidden>
           <button type="button" class="rail-btn" id="oct-down" aria-label="Octave down">−</button>
@@ -172,9 +172,10 @@
   </section>
   <section id="view-sounds" class="view page-view" aria-labelledby="sounds-title" hidden>
     <div class="page-head"><span class="eyebrow">Library</span><h2 id="sounds-title">Sounds</h2></div>
-    <p class="page-lede">Every instrument on this device. Tap one to play it.</p>
+    <p class="page-lede">Instruments on this device play offline. Get more, or make one from your own recording.</p>
+    <p id="sounds-status" class="lib-status" role="status"></p>
     <div id="sounds-list" class="sounds-list"></div>
-    <p class="note-small">More instruments to download, and sounds made from your own recordings, are on the way.</p>
+    <input type="file" id="sound-file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.caf,.ogg,.flac" hidden>
   </section>
   <section id="view-mixer" class="view page-view" aria-labelledby="mixer-title" hidden>
     <div class="page-head"><span class="eyebrow">Loop</span><h2 id="mixer-title">Mixer</h2></div>
@@ -313,7 +314,7 @@
     <kbd>⇧ 1–9</kbd><span>Mute or unmute loop layer 1 to 9</span>
     <kbd>M</kbd><span>Metronome on or off</span>
     <kbd>↑ ↓</kbd><span>Tempo up or down by 5</span>
-    <kbd>T</kbd><span>Switch Drums and Synth</span>
+    <kbd>T</kbd><span>Switch Drums and Keys</span>
     <kbd>← →</kbd><span>Previous or next sound</span>
     <kbd>− =</kbd><span>Octave down or up (Synth)</span>
     <kbd>P</kbd><span>Switch between Play and Studio</span>

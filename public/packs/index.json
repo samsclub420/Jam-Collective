@@ -1,0 +1,13 @@
+{
+ "v": 1,
+ "packs": [
+  {
+   "id": "grand-piano",
+   "name": "Grand Piano",
+   "category": "Keys",
+   "size": 2012677,
+   "about": "A concert grand, recorded note by note. Plays offline once it is on this device.",
+   "credit": "Salamander Grand Piano by Alexander Holm, CC BY 3.0 (creativecommons.org/licenses/by/3.0)"
+  }
+ ]
+}

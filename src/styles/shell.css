@@ -291,3 +291,16 @@ body:not([data-view="pads"]) .layer-strip{display:none !important}
 @media (max-width:360px){ .instrument-switch button{padding:0 9px} .sound-picker select{font-size:26px} }
 @media (max-width:899px){ .pad[data-long="true"] .pad-label{font-size:clamp(11px,3.1vw,15px);letter-spacing:-.015em} .pad{padding:9px} }
 @media (max-width:899px){ #loop-main-rec,#loop-main-play{flex:0 0 44px !important} }
+
+/* ---- Sounds: get, remove, import ---- */
+.sound-item{cursor:default}
+.sound-go{background:transparent;cursor:pointer}
+.sound-go.get{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.sound-go:disabled{cursor:default;opacity:1;background:transparent;border-color:var(--line-2);color:var(--soft)}
+.sound-remove{flex:none;border:0;background:transparent;color:var(--quiet);font:500 12px/1 var(--sans);padding:8px 6px;cursor:pointer}
+@media (hover:hover){.sound-remove:hover{color:var(--warn)}}
+.sound-mark[data-role="pack"]{color:var(--accent);border-color:rgba(217,188,140,.35)}
+.sound-mark[data-role="user"]{color:#E2A27E}
+.sound-import{margin-top:12px;min-height:44px;padding:0 20px;border-radius:999px;border:1px dashed rgba(217,188,140,.55);background:transparent;color:var(--accent);font:600 13.5px/1 var(--sans)}
+#sounds-status{margin:0 0 6px}
+#sounds-status:empty{display:none}
