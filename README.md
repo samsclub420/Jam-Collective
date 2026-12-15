@@ -33,7 +33,8 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     public/                    icons and the web app manifest, served as they are
     src/main.js                starts everything, in order
     src/config.js              Supabase project and the app version (bump APP_BUILD on each release)
-    src/styles/                base, pads, controls, looper, dialogs, responsive (loaded in that order)
+    src/styles/                base, pads, controls, looper, dialogs, responsive, then shell.css: the studio
+                               look (graphite, ivory, champagne; Instrument Serif and Inter) and the layout
     src/lib/dom.js             $() and the localStorage helper
     src/lib/dialog-fallback.js dialogs for browsers without <dialog>
     src/audio/engine.js        the sound engine: drum kits, synths, voices, looping audio
@@ -51,7 +52,8 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     src/app/app.js             state the screen's parts share (instrument, key, scale, octave…)
     src/app/pads.js            pads, keyboard shortcuts, sounds and tuning
     src/app/metronome.js       metronome panel
-    src/app/view.js            Pads | Looper tabs
+    src/app/view.js            the five places: Studio, Play, Sounds, Mixer, Projects
+    src/app/places.js          the Sounds and Mixer screens
     src/app/looper.js          the looper and its screen
     src/app/fullscreen.js      full screen
     src/app/partner.js         Partner Jam

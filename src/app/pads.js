@@ -31,7 +31,7 @@ export function initPads() {
       { id: 'glass', name: 'Glass Chimes' }, { id: 'kalimba', name: 'Picked Bass' }
     ]
   };
-  const colors = ['#d5ec9b', '#a9c8f0', '#d7b7e8', '#f0b18d'];
+  const colors = ['#D9BC8C', '#9FB4C7', '#B9A6C9', '#E2A27E'];
   const KEYS = '1234qwerasdfzxcv'; // laptop keys follow the visual grid, top row first
   const number = i => String(i + 1).padStart(2, '0');
   const pitchLabel = n => pitches[n % 12] + (Math.floor(n / 12) - 2);

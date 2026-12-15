@@ -40,6 +40,8 @@ export function initLibrary() {
       const cur = $('lib-current');
       cur.textContent = s ? s.name + (dirty ? ' · edited' : '') : has ? 'Not saved' : loops.length ? plural(loops.length, 'loop') : '';
       cur.dataset.dirty = dirty ? '1' : '0';
+      $('proj-name').textContent = s ? s.name : has ? 'Untitled loop' : 'New loop';
+      $('proj-name').dataset.dirty = dirty ? '1' : '0';
       const key = s ? s.id + '\n' + s.name : '';
       if (key !== shownFor) { shownFor = key; nameIn.value = s ? s.name : ''; } // only when a different loop (or name) is on screen
       $('lib-save').textContent = s ? (dirty ? 'Save' : 'Saved') : 'Save';

@@ -7,7 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Jam Practice">
-<meta name="theme-color" content="#131514">
+<meta name="theme-color" content="#0C0C0D">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="/icon-180.png">
@@ -16,47 +19,65 @@
 <script type="module" src="/src/main.js"></script>
 </head>
 <body class="stage" data-instrument="drums">
+<nav class="nav" id="nav" aria-label="Main">
+  <span class="logo" aria-hidden="true">J</span>
+  <button type="button" class="nav-btn" data-go="looper" aria-label="Studio"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span>Studio</span></button>
+  <button type="button" class="nav-btn" data-go="pads" aria-label="Play"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v10M15 4v10"/></svg><span>Play</span></button>
+  <button type="button" class="nav-btn" data-go="sounds" aria-label="Sounds"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l10-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></svg><span>Sounds</span></button>
+  <button type="button" class="nav-btn" data-go="mixer" aria-label="Mixer"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16M4 14h4M10 8h4M16 16h4"/></svg><span>Mixer</span></button>
+  <button type="button" class="nav-btn" data-go="projects" aria-label="Projects"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6l2 2h8v12H4z"/></svg><span>Projects</span></button>
+</nav>
 <header class="bar">
-  <h1 class="brand" id="page-title"><i class="mark" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span>Practice</span></h1>
-  <div class="view-tabs" role="tablist" aria-label="Screen">
-    <button type="button" role="tab" id="tab-pads" aria-selected="true" aria-controls="pads">Pads</button>
-    <button type="button" role="tab" id="tab-looper" aria-selected="false" aria-controls="loop-dialog">Looper</button>
+  <div class="proj">
+    <span class="eyebrow">Project</span>
+    <h1 id="page-title"><span id="proj-name">Untitled loop</span></h1>
   </div>
-  <div class="sound-controls">
-    <div class="instrument-switch" role="group" aria-label="Drums Synth">
-      <button id="drums" type="button" aria-pressed="true">Drums</button>
-      <button id="synth" type="button" aria-pressed="false">Synth</button>
-    </div>
-    <button type="button" class="rail-btn" id="tune" aria-haspopup="dialog" hidden>Tune</button>
+  <div class="lv-transport">
+    <button type="button" id="loop-main-rec" class="lv-big rec" aria-pressed="false">● Record</button>
+    <button type="button" id="loop-main-play" class="lv-big play" aria-pressed="false">▶ Play</button>
+    <button type="button" id="input-rec" class="lv-big audio" aria-pressed="false">● Audio</button>
+    <button type="button" id="loop-undo" class="lv-big">↶ Undo</button>
+    <div class="lv-pos" id="lv-pos" aria-live="off">—<small>Stopped</small></div>
   </div>
-  <div class="sound-row">
-    <label class="sound-picker" for="preset">
-      <span id="preset-label">Drum kit</span>
-      <select id="preset"></select>
-    </label>
-    <div class="oct-shift" id="oct-shift" role="group" aria-label="Octave" hidden>
-      <button type="button" class="rail-btn" id="oct-down" aria-label="Octave down">−</button>
-      <span id="oct-label">Oct 3</span>
-      <button type="button" class="rail-btn" id="oct-up" aria-label="Octave up">+</button>
-    </div>
+  <div class="bar-tools">
+  <div class="click-transport">
+    <button class="rail-btn" id="metronome" type="button" data-mode="off" aria-haspopup="dialog" aria-label="Metronome, off">
+      <span id="click-beat" aria-hidden="true" hidden></span><span id="click-label">Metronome</span>
+    </button>
+    <button class="rail-btn" id="click-stop" type="button" aria-label="Stop metronome" hidden>Stop</button>
   </div>
-  <button type="button" class="rail-btn" id="keys-btn" aria-haspopup="dialog" title="Keyboard shortcuts (?)">Keys</button>
+  <button type="button" class="rail-btn" id="partner-room" aria-haspopup="dialog">Partner Jam</button>
+    <button type="button" class="rail-btn" id="keys-btn" aria-haspopup="dialog" title="Keyboard shortcuts (?)">Keys</button>
   <button type="button" class="rail-btn screen-btn" id="full-screen" aria-label="Full screen" title="Full screen" aria-pressed="false">
     <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"/></svg><span>Full screen</span>
   </button>
+  </div>
 </header>
 
 <main class="audience" aria-label="Practice instrument">
-  <div id="pads" class="pads" aria-label="Drum kit"></div>
+  <section id="view-play" class="view play-view" aria-label="Play">
+    <div class="play-head">
+      <div class="play-title">
+        <span class="eyebrow" id="preset-label">Drum kit</span>
+        <label class="sound-picker"><span class="sr-only">Sound</span><select id="preset"></select></label>
+      </div>
+      <div class="play-tools">
+        <div class="instrument-switch" role="group" aria-label="Drums or synth">
+          <button id="drums" type="button" aria-pressed="true">Drums</button>
+          <button id="synth" type="button" aria-pressed="false">Synth</button>
+        </div>
+        <div class="oct-shift" id="oct-shift" role="group" aria-label="Octave" hidden>
+          <button type="button" class="rail-btn" id="oct-down" aria-label="Octave down">−</button>
+          <span id="oct-label">Oct 3</span>
+          <button type="button" class="rail-btn" id="oct-up" aria-label="Octave up">+</button>
+        </div>
+        <button type="button" class="rail-btn" id="tune" aria-haspopup="dialog" hidden>Tune</button>
+      </div>
+    </div>
+    <div id="pads" class="pads" aria-label="Drum kit"></div>
+  </section>
   <section id="loop-dialog" class="looper-view" aria-label="Looper" hidden>
     <div class="lv-top">
-      <div class="lv-transport">
-        <button type="button" id="loop-main-rec" class="lv-big rec" aria-pressed="false">● Record</button>
-        <button type="button" id="loop-main-play" class="lv-big play" aria-pressed="false">▶ Play</button>
-        <button type="button" id="input-rec" class="lv-big audio" aria-pressed="false">● Audio</button>
-        <button type="button" id="loop-undo" class="lv-big">↶ Undo</button>
-        <div class="lv-pos" id="lv-pos" aria-live="off">—<small>Stopped</small></div>
-      </div>
       <div class="lv-settings">
         <div class="lv-field"><span>Tempo</span>
           <div class="tempo-stepper">
@@ -98,44 +119,6 @@
       </div>
     </div>
     <div class="lv-side">
-    <details id="lv-library" class="lv-panel">
-      <summary>Saved loops <span id="lib-current">Not saved</span></summary>
-      <div class="lib">
-        <form class="lib-save" id="lib-save-form">
-          <input type="text" id="lib-name" maxlength="60" placeholder="Name this loop" aria-label="Loop name" autocomplete="off" enterkeyhint="done">
-          <button type="submit" id="lib-save" class="action">Save</button>
-        </form>
-        <div class="lib-actions">
-          <button type="button" id="lib-save-new" class="action">Save as new</button>
-          <button type="button" id="lib-new" class="action">New loop</button>
-          <button type="button" id="lib-import" class="action">Import…</button>
-          <input type="file" id="lib-file" hidden>
-        </div>
-        <p id="lib-status" class="lib-status" role="status"></p>
-        <ul id="lib-list" class="lib-list" aria-label="Saved loops"></ul>
-        <div class="lib-account" id="lib-account" hidden>
-          <div id="acct-out">
-            <p class="note-small">Sign in to have your saved loops, with their audio, on all your devices. They stay on this device either way.</p>
-            <form class="lib-save" id="acct-form">
-              <input type="email" id="acct-email" placeholder="Your email" aria-label="Email" autocomplete="email" required enterkeyhint="send">
-              <button type="submit" id="acct-send" class="action">Email me a code</button>
-            </form>
-            <form class="lib-save" id="acct-code-form" hidden>
-              <input type="text" id="acct-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email" aria-label="Code from the email" enterkeyhint="go">
-              <button type="submit" id="acct-verify" class="action">Sign in</button>
-            </form>
-          </div>
-          <div id="acct-in" class="acct-in" hidden>
-            <p class="note-small"><span id="acct-who"></span><br><span id="acct-state"></span></p>
-            <div class="lib-actions">
-              <button type="button" id="acct-sync" class="action">Sync now</button>
-              <button type="button" id="acct-signout" class="action">Sign out</button>
-            </div>
-          </div>
-        </div>
-        <p class="note-small">Loops are saved in this browser on this device, with their audio. Sign in to sync them to your other devices, or Export a loop to keep a copy.</p>
-      </div>
-    </details>
     <details id="lv-input" class="lv-panel">
       <summary>Audio input <span id="lv-input-state">Not connected</span></summary>
       <div class="audio-in">
@@ -187,24 +170,68 @@
     </details>
     </div>
   </section>
+  <section id="view-sounds" class="view page-view" aria-labelledby="sounds-title" hidden>
+    <div class="page-head"><span class="eyebrow">Library</span><h2 id="sounds-title">Sounds</h2></div>
+    <p class="page-lede">Every instrument on this device. Tap one to play it.</p>
+    <div id="sounds-list" class="sounds-list"></div>
+    <p class="note-small">More instruments to download, and sounds made from your own recordings, are on the way.</p>
+  </section>
+  <section id="view-mixer" class="view page-view" aria-labelledby="mixer-title" hidden>
+    <div class="page-head"><span class="eyebrow">Loop</span><h2 id="mixer-title">Mixer</h2></div>
+    <div id="mixer-strips" class="mixer-strips"></div>
+  </section>
+  <section id="view-projects" class="view page-view" aria-labelledby="projects-title" hidden>
+    <div class="page-head"><span class="eyebrow">Saved on this device</span><h2 id="projects-title">Projects</h2></div>
+    <details id="lv-library" class="lv-panel" open>
+      <summary>Saved loops <span id="lib-current">Not saved</span></summary>
+      <div class="lib">
+        <form class="lib-save" id="lib-save-form">
+          <input type="text" id="lib-name" maxlength="60" placeholder="Name this loop" aria-label="Loop name" autocomplete="off" enterkeyhint="done">
+          <button type="submit" id="lib-save" class="action">Save</button>
+        </form>
+        <div class="lib-actions">
+          <button type="button" id="lib-save-new" class="action">Save as new</button>
+          <button type="button" id="lib-new" class="action">New loop</button>
+          <button type="button" id="lib-import" class="action">Import…</button>
+          <input type="file" id="lib-file" hidden>
+        </div>
+        <p id="lib-status" class="lib-status" role="status"></p>
+        <ul id="lib-list" class="lib-list" aria-label="Saved loops"></ul>
+        <div class="lib-account" id="lib-account" hidden>
+          <div id="acct-out">
+            <p class="note-small">Sign in to have your saved loops, with their audio, on all your devices. They stay on this device either way.</p>
+            <form class="lib-save" id="acct-form">
+              <input type="email" id="acct-email" placeholder="Your email" aria-label="Email" autocomplete="email" required enterkeyhint="send">
+              <button type="submit" id="acct-send" class="action">Email me a code</button>
+            </form>
+            <form class="lib-save" id="acct-code-form" hidden>
+              <input type="text" id="acct-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code from the email" aria-label="Code from the email" enterkeyhint="go">
+              <button type="submit" id="acct-verify" class="action">Sign in</button>
+            </form>
+          </div>
+          <div id="acct-in" class="acct-in" hidden>
+            <p class="note-small"><span id="acct-who"></span><br><span id="acct-state"></span></p>
+            <div class="lib-actions">
+              <button type="button" id="acct-sync" class="action">Sync now</button>
+              <button type="button" id="acct-signout" class="action">Sign out</button>
+            </div>
+          </div>
+        </div>
+        <p class="note-small">Loops are saved in this browser on this device, with their audio. Sign in to sync them to your other devices, or Export a loop to keep a copy.</p>
+      </div>
+    </details>
+  </section>
 </main>
 
 <div id="layer-strip" class="layer-strip" role="group" aria-label="Loop layers, tap to mute" hidden></div>
 
 <footer class="foot">
-  <div class="click-transport">
-    <button class="rail-btn" id="metronome" type="button" data-mode="off" aria-haspopup="dialog" aria-label="Metronome, off">
-      <span id="click-beat" aria-hidden="true" hidden></span><span id="click-label">Metronome</span>
-    </button>
-    <button class="rail-btn" id="click-stop" type="button" aria-label="Stop metronome" hidden>Stop</button>
-  </div>
   <div class="loop-transport">
     <button class="rail-btn" id="loop" type="button" data-state="off" aria-haspopup="dialog">Loop</button>
     <button class="rail-btn" id="loop-rec" type="button" aria-pressed="false" hidden>Rec</button>
     <button class="rail-btn" id="loop-play" type="button" hidden>Play</button>
     <button class="rail-btn" id="loop-audio" type="button" aria-pressed="false" hidden>Rec audio</button>
   </div>
-  <button type="button" class="rail-btn" id="partner-room" aria-haspopup="dialog">Partner Jam</button>
   <p id="play-hint">Sound plays on this phone.</p>
   <p class="notice" id="room-notice" role="status"></p>
   <button class="rail-btn" id="enable-sound" type="button" hidden>Enable sound</button>
@@ -289,7 +316,7 @@
     <kbd>T</kbd><span>Switch Drums and Synth</span>
     <kbd>← →</kbd><span>Previous or next sound</span>
     <kbd>− =</kbd><span>Octave down or up (Synth)</span>
-    <kbd>P</kbd><span>Switch between Pads and Looper</span>
+    <kbd>P</kbd><span>Switch between Play and Studio</span>
     <kbd>?</kbd><span>Show this list</span>
   </div>
 </dialog>

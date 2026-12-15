@@ -325,10 +325,11 @@ export function initLooper() {
       strip.replaceChildren(...mine, ...theirChips);
       strip.hidden = !mine.length && !theirChips.length;
       renderTracks();
+      if (app.View?.is('mixer')) app.mixer?.render();
     }
 
     /* ================= The Looper screen: tracks drawn on a timeline, with a playhead ================= */
-    const KIND_COLOR = { drums: '#d5ec9b', synth: '#d7b7e8', audio: '#f0b18d' };
+    const KIND_COLOR = { drums: '#D9BC8C', synth: '#B9A6C9', audio: '#E2A27E' };
     const lanes = []; // { canvas, paint } for redraws on resize
     function laneCanvas(paint) {
       const cv = document.createElement('canvas'); cv.className = 'lv-lane'; cv.setAttribute('aria-hidden', 'true');
@@ -457,11 +458,11 @@ export function initLooper() {
       const now = ctx() ? ctx().currentTime : 0;
       if (arec) { // the part of the loop recorded so far
         const a = Math.max(0, Math.min(1, (now - arec.start) / (arec.end - arec.start)));
-        g.fillStyle = '#f0a08d33'; g.fillRect(0, 0, a * w, h);
-        g.fillStyle = '#f0a08d'; g.fillRect(0, h / 2 - 1, a * w, 2);
+        g.fillStyle = '#E86A5033'; g.fillRect(0, 0, a * w, h);
+        g.fillStyle = '#E86A50'; g.fillRect(0, h / 2 - 1, a * w, 2);
         if (a > 0 && a < 1) { const lv = Math.min(1, Input.level()); g.fillRect(a * w - 2, h / 2 - lv * (h - 10) / 2, 3, Math.max(2, lv * (h - 10))); }
       } else if (take) {
-        g.fillStyle = '#f0a08d';
+        g.fillStyle = '#E86A50';
         for (const e of take) {
           const x = e.b / L * w, y = e.r === 'synth' ? h / 2 : 6 + (1 - e.n / 15) * (h - 12);
           g.beginPath(); g.arc(Math.max(4, Math.min(w - 4, x + 2)), y, 3.2, 0, 2 * Math.PI); g.fill();
@@ -755,6 +756,7 @@ export function initLooper() {
       audioLayers: () => layers.filter(l => l.kind === 'audio' && l.pcm),
       refresh: () => update(),
       setLayerMuted: (id, m) => setMuted(id, m),
+      setLayerSolo: id => setSolo(id), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
       tempoLocked: () => Boolean(audioBpm || arec),
       busy, snapshot, restore,
       newLoop() { restore({ bars, quant, tracks: [] }, new Map(), null); },

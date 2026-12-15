@@ -64,8 +64,7 @@ export function initAccount() {
   Auth.fromRedirect().then(u => {
     if (!u) return;
     say('Signed in as ' + u.email + '.');
-    app.View?.show('looper');
-    $('lv-library').open = true;
+    app.View?.show('projects');
   }).catch(err => say(err.message, true));
 
   show();

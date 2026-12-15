@@ -2,21 +2,28 @@ import { $, store } from '../lib/dom.js';
 import { app } from './app.js';
 
 export function initView() {
-  /* ---- Pads | Looper screens ---- */
+  /* ---- The five places: Studio (the loop), Play (the instrument), Sounds, Mixer, Projects ----
+   * Internal names stay 'looper' and 'pads' for Studio and Play, as the rest of the app knows them. */
   app.View = (() => {
-    let cur = store.get('view', 'pads') === 'looper' ? 'looper' : 'pads';
+    const VIEWS = ['looper', 'pads', 'sounds', 'mixer', 'projects'];
+    const panes = { looper: 'loop-dialog', pads: 'view-play', sounds: 'view-sounds', mixer: 'view-mixer', projects: 'view-projects' };
+    const saved = store.get('view', 'pads');
+    let cur = VIEWS.includes(saved) ? saved : 'pads';
     function show(v) {
-      cur = v === 'looper' ? 'looper' : 'pads';
+      cur = VIEWS.includes(v) ? v : 'pads';
       document.body.dataset.view = cur;
-      $('tab-pads').setAttribute('aria-selected', String(cur === 'pads'));
-      $('tab-looper').setAttribute('aria-selected', String(cur === 'looper'));
-      $('pads').hidden = cur !== 'pads';
-      $('loop-dialog').hidden = cur !== 'looper';
+      for (const k of VIEWS) $(panes[k]).hidden = k !== cur;
+      document.querySelectorAll('#nav [data-go]').forEach(b => {
+        const on = b.dataset.go === cur;
+        b.setAttribute('aria-current', on ? 'page' : 'false');
+      });
       store.set('view', cur);
       app.looper?.onView(cur);
+      if (cur === 'projects') $('lv-library').dispatchEvent(new Event('toggle')); // load and sync the library
+      if (cur === 'sounds') app.sounds?.render();
+      if (cur === 'mixer') app.mixer?.render();
     }
-    $('tab-pads').addEventListener('click', () => show('pads'));
-    $('tab-looper').addEventListener('click', () => show('looper'));
+    document.querySelectorAll('#nav [data-go]').forEach(b => b.addEventListener('click', () => show(b.dataset.go)));
     return { show, is: v => cur === v, current: () => cur };
   })();
 }
