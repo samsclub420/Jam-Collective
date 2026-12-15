@@ -60,6 +60,7 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     src/app/places.js          the Sounds and Mixer screens
     src/app/picker.js          the sound picker (tap the instrument name on Play)
     src/app/notes.js           the note editor (piano roll): Studio → a track's Notes button
+    src/app/takes.js           the audio take editor: Studio → an audio track's Edit button
     src/app/song.js            Song: saved loops arranged into sections and played in order (Studio → Song)
     src/app/looper.js          the looper and its screen
     src/app/fullscreen.js      full screen

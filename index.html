@@ -324,6 +324,33 @@
   </div>
 </dialog>
 
+<dialog id="take-dialog" class="take-dialog" aria-labelledby="take-title">
+  <div class="notes-top">
+    <div class="notes-name"><span class="eyebrow">Audio</span><h2 id="take-title">Take</h2><small id="take-info"></small></div>
+    <div class="notes-tools">
+      <button type="button" id="take-snap" class="action" aria-pressed="true">Snap</button>
+      <button type="button" id="take-revert" class="action">Revert</button>
+      <button type="button" id="take-done" class="action primary">Done</button>
+    </div>
+  </div>
+  <canvas id="take-wave" class="take-wave" aria-label="Waveform of the take. Drag to select part of it."></canvas>
+  <div class="take-actions">
+    <div class="take-group"><span class="eyebrow">Selection</span>
+      <button type="button" id="take-keep" class="action" disabled>Keep only this</button>
+      <button type="button" id="take-silence" class="action" disabled>Silence</button>
+      <button type="button" id="take-fadein" class="action" disabled>Fade in</button>
+      <button type="button" id="take-fadeout" class="action" disabled>Fade out</button>
+      <button type="button" id="take-split" class="action" disabled>Split to new track</button>
+      <button type="button" id="take-reverse" class="action">Reverse</button>
+    </div>
+    <div class="take-group"><span class="eyebrow">Timing</span>
+      <button type="button" id="take-earlier" class="action" aria-label="Move the take a 16th note earlier">‹ Earlier</button>
+      <button type="button" id="take-later" class="action" aria-label="Move the take a 16th note later">Later ›</button>
+    </div>
+  </div>
+  <p class="note-small notes-help">Changes play in the loop straight away. Reverse works on the selection, or on the whole take when nothing is selected.</p>
+</dialog>
+
 <dialog id="metronome-dialog" aria-labelledby="metronome-title">
   <div class="dialog-title"><h2 id="metronome-title">Metronome</h2><button class="close" type="button" aria-label="Close metronome">×</button></div>
   <div class="click-tempo">

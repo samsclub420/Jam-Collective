@@ -402,7 +402,7 @@ export function initLooper() {
       layers.forEach((l, i) => {
         const kind = l.kind || l.events[0].r, head = document.createElement('div'); head.className = 'lv-head';
         head.innerHTML = '<b></b><span class="lv-name"></span><div class="lv-ctrls"><button type="button" class="lv-m">M</button><button type="button" class="lv-s">S</button>'
-          + '<input type="range" min="0" max="100">' + (kind === 'audio' ? '' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-x">×</button></div>';
+          + '<input type="range" min="0" max="100">' + (kind === 'audio' ? '<button type="button" class="lv-e">Edit</button>' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-x">×</button></div>';
         head.querySelector('b').textContent = i + 1;
         head.querySelector('.lv-name').textContent = l.name;
         head.querySelector('.lv-name').title = l.name + (kind === 'audio' && l.pcm ? ' · ' + (l.pcm.length / (l.sr || 48000)).toFixed(1) + ' s' : ' · ' + l.events.length + (l.events.length === 1 ? ' hit' : ' hits'));
@@ -414,11 +414,12 @@ export function initLooper() {
         vol.onchange = () => { setVol(l.id, +vol.value / 100, true); vol.blur(); };
         x.setAttribute('aria-label', 'Delete ' + l.name); x.onclick = () => removeLayer(l.id);
         const ed = head.querySelector('.lv-e');
-        if (ed) { ed.setAttribute('aria-label', 'Edit the notes of ' + l.name); ed.onclick = () => app.notesEditor?.open(l.id); }
+        const openEditor = () => (kind === 'audio' ? app.takeEditor?.open(l.id) : app.notesEditor?.open(l.id));
+        if (ed) { ed.setAttribute('aria-label', (kind === 'audio' ? 'Edit the audio of ' : 'Edit the notes of ') + l.name); ed.onclick = openEditor; }
         if (kind === 'audio' && l.pcm && !l.peaks) l.peaks = peaksOf(l.pcm);
         const ev = kind === 'audio' ? null : l.events.map(e => [e.b, e.n, e.d || 0]);
         const cv = laneCanvas(c => paintLane(c, kind, L, ev, kind === 'audio' ? l.peaks : null));
-        if (kind !== 'audio') { cv.style.cursor = 'pointer'; cv.title = 'Edit notes'; cv.addEventListener('click', () => app.notesEditor?.open(l.id)); }
+        cv.style.cursor = 'pointer'; cv.title = kind === 'audio' ? 'Edit audio' : 'Edit notes'; cv.addEventListener('click', openEditor);
         out.push(Object.assign(row(audible(l) ? '' : 'off', kind, head, cv), {}));
       });
       if (take || arec) { // the take being recorded right now
@@ -768,6 +769,24 @@ export function initLooper() {
         Engine.panic('loop-notes'); persist(); update();
       },
       removeLayerById: id => removeLayer(id),
+      // From the take editor: swap a take's audio (it gets a new id, so sync uploads the new version), or add a new take.
+      replaceAudio(id, pcm) {
+        const l = layers.find(x => x.id === id); if (!l || l.kind !== 'audio') return;
+        const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        AudioStore.del(l.aid); app.partner?.audioStop(l.aid);
+        stopAudio(l); l.aid = aid; l.pcm = pcm; l.buf = null; l.peaks = null;
+        AudioStore.put(aid, pcm); app.partner?.audioShare(l);
+        persist(); update();
+      },
+      addAudio(name, pcm, sr, vol = 1, afterId) {
+        const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const l = audioLayer(aid, String(name).slice(0, 60), false, sr, pcm, vol);
+        const at = layers.findIndex(x => x.id === afterId);
+        layers.splice(at >= 0 ? at + 1 : layers.length, 0, l);
+        AudioStore.put(aid, pcm); app.partner?.audioShare(l);
+        persist(); update();
+        return l.id;
+      },
       setLayerSolo: id => setSolo(id), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
       tempoLocked: () => Boolean(audioBpm || arec),
       busy, snapshot, restore,
