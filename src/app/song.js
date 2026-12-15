@@ -25,7 +25,16 @@ export function initSong() {
     let startAt = 0, selPart = null, showInst = store.get('songShowInst', false) === true;
     const saved = store.get('song', {}) || {};
     const clean = list => (Array.isArray(list) ? list.filter(s => s && typeof s.loopId === 'string').map(s => ({
-      id: String(s.id || newId()), loopId: s.loopId, name: NAMES.includes(s.name) ? s.name : 'Verse', reps: Math.max(1, Math.min(16, s.reps | 0 || 1)) })) : []);
+      id: String(s.id || newId()), loopId: s.loopId, name: NAMES.includes(s.name) ? s.name : 'Verse', reps: Math.max(1, Math.min(16, s.reps | 0 || 1)),
+      ...(Array.isArray(s.mute) ? { mute: s.mute.filter(x => typeof x === 'string').slice(0, 64) } : {}) })) : []);
+    // Each instrument in a loop gets a key: its name, numbered when two share one ("Acoustic Kit 2")
+    const keysOf = r => { const seen = new Map(); return r.tracks.map(t => { const n = t.name || 'Track', k = (seen.get(n) || 0) + 1; seen.set(n, k); return k > 1 ? n + ' ' + k : n; }); };
+    // What a part plays: its own mutes (set in the part's tools), or, for older parts, the loop's mute/solo buttons
+    const loopMuted = r => { const solo = r.tracks.some(x => x.solo); const ks = keysOf(r); return ks.filter((k, i) => r.tracks[i].muted || (solo && !r.tracks[i].solo)); };
+    function partTracks(s, r) {
+      const ks = keysOf(r), off = new Set(Array.isArray(s.mute) ? s.mute : loopMuted(r));
+      return r.tracks.filter((x, i) => !off.has(ks[i]) && !rowMute.has(x.name));
+    }
     const cleanTracks = list => (Array.isArray(list) ? list.filter(t => t && (t.kind === 'audio' ? typeof t.aid === 'string' : t.kind === 'notes' && Array.isArray(t.events)))
       .map(t => ({ id: String(t.id || newId()), kind: t.kind, name: String(t.name || (t.kind === 'audio' ? 'Audio' : 'Notes')).slice(0, 60),
         start: Math.max(0, +t.start || 0), vol: Number.isFinite(t.vol) ? t.vol : 1, muted: t.muted === true,
@@ -100,7 +109,8 @@ export function initSong() {
       const blocks = layout.map(({ s, l, start, dur }, i) => {
         const b = el('button', 'song-block' + (i === selPart ? ' sel' : '') + (l ? '' : ' missing')); b.type = 'button'; b.dataset.i = i;
         b.style.left = start * pps + 'px'; b.style.width = Math.max(110, dur * pps) - 6 + 'px';
-        b.append(el('b', null, s.name), el('small', null, l ? l.name + (s.reps > 1 ? ' · ×' + s.reps : '') : 'Its loop was deleted'));
+        const nOff = l ? l.tracks.length - partTracks(s, l).length : 0;
+        b.append(el('b', null, s.name), el('small', null, l ? l.name + (s.reps > 1 ? ' · ×' + s.reps : '') + (nOff ? ' · ' + nOff + ' muted' : '') : 'Its loop was deleted'));
         b.setAttribute('aria-label', s.name + ', plays ' + (l ? l.name : 'a deleted loop') + ' ' + s.reps + ' times');
         b.addEventListener('click', ev => { ev.stopPropagation(); selPart = selPart === i ? null : i; render(); });
         return b;
@@ -146,6 +156,23 @@ export function initSong() {
       $('part-less').disabled = L.s.reps <= 1; $('part-more').disabled = L.s.reps >= 16;
       $('part-left').disabled = selPart === 0; $('part-right').disabled = selPart === sections.length - 1;
       $('part-edit').disabled = !L.l;
+      // the loop's instruments: tap to mute or unmute them in this part only
+      const box = $('part-inst'); box.hidden = !L.l;
+      if (L.l) {
+        const ks = keysOf(L.l), on = new Set(partTracks(L.s, L.l));
+        box.replaceChildren(el('span', 'eyebrow', 'In this part'), ...L.l.tracks.map((t, i) => {
+          const b = el('button', 'part-chip', ks[i]); b.type = 'button';
+          const kind = t.kind === 'audio' ? 'audio' : t.events?.[0]?.r === 'synth' ? 'keys' : 'drums'; b.dataset.kind = kind;
+          const playing = on.has(t); b.setAttribute('aria-pressed', String(playing));
+          b.title = playing ? 'Plays in this part. Tap to mute it here.' : 'Muted in this part. Tap to bring it in.';
+          b.addEventListener('click', () => {
+            const s = L.s, cur = new Set(Array.isArray(s.mute) ? s.mute : loopMuted(L.l));
+            if (cur.has(ks[i])) cur.delete(ks[i]); else cur.add(ks[i]);
+            s.mute = [...cur]; persist(); render();
+          });
+          return b;
+        }));
+      }
     }
     function instRow(row) {
       const off = rowMute.has(row.name);
@@ -160,7 +187,7 @@ export function initSong() {
       for (const { L, tr } of row.clips) {
         const c = el('canvas', 'song-clip inst-clip'); c.title = 'Edit “' + L.l.name + '” (' + L.s.name + ')';
         c.style.left = L.start * pps + 'px'; c.style.width = Math.max(4, L.dur * pps - 6) + 'px';
-        if (tr.muted) c.classList.add('muted');
+        if (!partTracks(L.s, L.l).includes(tr)) c.classList.add('muted');
         c.addEventListener('click', () => editLoop(L.l.id));
         requestAnimationFrame(() => paintInst(c, L, tr));
         el0.append(c);
@@ -275,7 +302,7 @@ export function initSong() {
         b.append(el('b', null, l.name), el('small', null, l.bars + (l.bars === 1 ? ' bar' : ' bars') + ' · ' + Math.round(tempoOf(l)) + ' BPM · ' + l.tracks.length + (l.tracks.length === 1 ? ' track' : ' tracks') + (audio ? ' (' + audio + ' audio)' : '')));
         b.addEventListener('click', () => {
           const at = selPart != null ? selPart + 1 : sections.length;
-          sections.splice(at, 0, { id: newId(), loopId: l.id, name: ORDER[Math.min(at, ORDER.length - 1)], reps: 2 });
+          sections.splice(at, 0, { id: newId(), loopId: l.id, name: ORDER[Math.min(at, ORDER.length - 1)], reps: 2, mute: loopMuted(l) });
           selPart = at; pickDlg.close(); persist(); render();
           say('Added “' + l.name + '”. Tap a part to rename it or change how many times it plays.');
         });
@@ -317,8 +344,7 @@ export function initSong() {
           if (pcm instanceof Float32Array && pcm.length) { const b = c.createBuffer(1, pcm.length, tr.sr || c.sampleRate); b.copyToChannel(pcm, 0); buffers.set(tr.aid, b); }
         }
         const period = 60 / tempoOf(r), beats = r.bars * 4, dur = beats * period * s.reps;
-        const solo = r.tracks.some(x => x.solo);
-        const trs = r.tracks.filter(x => !x.muted && (!solo || x.solo) && !rowMute.has(x.name)).map((x, i) => { const ch = 'S' + plan.length + ':' + i; Engine.setStrip(ch, x.mix || {}); return { ...x, ch }; });
+        const trs = partTracks(s, r).map((x, i) => { const ch = 'S' + plan.length + ':' + i; Engine.setStrip(ch, x.mix || {}); return { ...x, ch }; });
         plan.push({ sec: s, start: t, dur, rec: r, period, beats, buffers, tracks: trs });
         t += dur;
       }
@@ -554,7 +580,7 @@ export function initSong() {
     new ResizeObserver(() => { if (app.View?.is('song') && !playing && timeline.clientWidth !== lastW) { lastW = timeline.clientWidth; render(); } }).observe(timeline);
     paint(); paintSave();
     return { stop, open, onView, noteOn, noteOff, playing: () => playing, recording: () => Boolean(rec),
-      sections: () => sections.map(s => ({ ...s })), currentId: () => songId,
+      sections: () => sections.map(s => ({ ...s })), currentId: () => songId, partTracks,
       // for Export: the song tracks with their audio
       songTracks: () => tracks.filter(t => !t.muted).map(t => ({ ...t, pcm: t.kind === 'audio' ? pcms.get(t.aid) : null })),
       renamed(id, name) { if (id === songId) { songName = name; persist(false); } },

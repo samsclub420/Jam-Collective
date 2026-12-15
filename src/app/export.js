@@ -25,7 +25,8 @@ export function initExport() {
         if (pcm instanceof Float32Array && pcm.length) { const b = c.createBuffer(1, pcm.length, tr.sr || c.sampleRate); b.copyToChannel(pcm, 0); buffers.set(tr.aid, b); }
       }
       const solo = rec.tracks.some(x => x.solo);
-      const tracks = rec.tracks.filter(x => !x.muted && (!solo || x.solo)).map((x, i) => ({ ...x, ch: 'X' + si + ':' + i }));
+      const pick = it.sec ? app.song.partTracks(it.sec, rec) : rec.tracks.filter(x => !x.muted && (!solo || x.solo)); // a song part plays what you left on in it
+      const tracks = pick.map((x, i) => ({ ...x, ch: 'X' + si + ':' + i }));
       out.push({ start: t, period, beats, reps: it.reps, tracks, buffers, dur });
       t += dur;
     });
@@ -59,7 +60,7 @@ export function initExport() {
     const out = [];
     for (const s of app.song.sections()) {
       const rec = await LoopLibrary.get(s.loopId); if (!rec) continue;
-      out.push({ rec, audio: await LoopLibrary.audioOf(rec).catch(() => new Map()), reps: s.reps });
+      out.push({ rec, sec: s, audio: await LoopLibrary.audioOf(rec).catch(() => new Map()), reps: s.reps });
     }
     if (!out.length && !app.song.songTracks().length) throw new Error('The song is empty. Add sections or record in Studio → Song.');
     return out;
