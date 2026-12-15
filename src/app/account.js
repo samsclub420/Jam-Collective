@@ -32,10 +32,10 @@ export function initAccount() {
     try {
       await Auth.sendLink(email);
       sentTo = email;
-      say('Check ' + email + ' for a sign-in link. Open it on this device, or type the code from the email below.');
+      say('We emailed a sign-in code to ' + email + '. Type it below.');
     } catch (err) {
       say(err.status === 429 ? 'Too many emails asked for. Wait a few minutes, then try again.' : err.message, true);
-    } finally { $('acct-send').disabled = false; show(); }
+    } finally { $('acct-send').disabled = false; show(); if (sentTo) $('acct-code').focus(); }
   });
   $('acct-code-form').addEventListener('submit', async e => {
     e.preventDefault();
