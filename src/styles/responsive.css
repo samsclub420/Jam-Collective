@@ -1,0 +1,30 @@
+@media (max-width:950px){ .screen-btn span{display:none} .screen-btn{width:32px;padding:4px} }
+@media (max-width:700px){
+  .bar{padding-inline:6px;gap:5px}
+  .sound-picker{display:grid;gap:3px}
+  .sound-picker select{width:100%}
+  .instrument-switch button{padding-inline:8px}
+  .sound-controls{gap:4px}
+  .foot{gap:4px}
+  .pad{padding:8px}
+  .pad-number{top:8px;left:8px}
+  .pad-label{font-size:clamp(16px,4.45vw,23px)}
+}
+@media (max-width:580px){ .meter{display:none} }
+@media (max-width:460px){
+  .bar{flex-wrap:wrap;padding-block:4px}
+  .sound-picker{display:flex;gap:7px}
+  .sound-picker select{width:auto;flex:1}
+  .foot{flex-wrap:wrap;justify-content:center;gap:4px 6px}
+  #play-hint,.notice{flex-basis:100%;text-align:center}
+}
+@media (orientation:landscape) and (max-height:540px){
+  .bar{padding-block:2px 4px;min-height:42px}
+  .rail-btn,.sound-picker select{min-height:30px}
+  .pads{gap:4px}
+  .pad{padding:7px 11px 9px;border-radius:7px}
+  .pad-number{top:7px;left:11px}
+  .pad-label{font-size:clamp(16px,2.65vw,25px)}
+  .foot{min-height:19px;padding-block:2px}
+  .rail-btn{padding:3px 8px}
+}
