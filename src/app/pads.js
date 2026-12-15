@@ -162,19 +162,19 @@ export function initPads() {
   function shortcut(e) {
     if (e.shiftKey && /^Digit[1-9]$/.test(e.code)) { const n = +e.code.slice(5) - 1; return () => app.looper.toggleLayer(n); }
     switch (e.key) {
+      // settings and transport live on the keys around the edge; letters and numbers play
       case ' ': return () => app.looper.togglePlay();
-      case 'l': case 'L': return () => app.looper.rec();
-      case 'i': case 'I': return () => app.looper.recAudio();
-      case 'm': case 'M': return () => app.metro.toggle();
+      case 'Enter': return e.shiftKey ? () => app.looper.recAudio() : () => app.looper.rec();
+      case '`': return () => app.metro.toggle();
       case 'ArrowUp': return () => app.metro.nudge(5);
       case 'ArrowDown': return () => app.metro.nudge(-5);
       case 'Tab': return () => { const f = familyOf(selected[app.role]); $({ drums: 'bass', bass: 'synth', keys: 'drums' }[f]).click(); }; // Drums → Bass → Keys
       case 'ArrowRight': return () => stepPreset(1);
       case 'ArrowLeft': return () => stepPreset(-1);
-      case '-': case '_': case '[': return () => shiftOctave(-1);
-      case '=': case '+': case ']': return () => shiftOctave(1);
+      case '-': case '_': return () => shiftOctave(-1);
+      case '=': case '+': return () => shiftOctave(1);
       case '?': return () => $('keys-dialog').showModal();
-      case 'p': case 'P': return () => app.View.show(app.View.is('looper') ? 'pads' : 'looper');
+      case '\\': return () => app.View.show(app.View.is('looper') ? 'pads' : 'looper');
     }
     return null;
   }

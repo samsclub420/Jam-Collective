@@ -15,9 +15,15 @@ export function initDrawer() {
   const box = $('drawer-keys'), name = $('drawer-name'), sub = $('drawer-sub');
   const BLACK = [1, 3, 6, 8, 10], PITCH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
   const held = new Map(); // pointer id -> { key, n, role, k }
-  // Typing on the computer keyboard like a piano (Keys and Bass): A S D F… are the white keys, W E T Y U O P the black ones
-  const TYPE = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16, Quote: 17 };
-  const TYPE_LABEL = []; for (const [code, i] of Object.entries(TYPE)) TYPE_LABEL[i] = code === 'Semicolon' ? ';' : code === 'Quote' ? '’' : code.slice(3);
+  // Typing on the computer keyboard like a piano (Keys and Bass), three rows and every note on exactly one key:
+  //   low octave:  Z X C V B N M white, S D · G H J black
+  //   next octave: Q W E R T Y U white, 2 3 · 5 6 7 black
+  //   then:        I O P white (C D E), 9 0 black
+  // Settings live on the keys around the edge (Space, Enter, Tab, − =, arrows, ` and \), so a slip plays a note, nothing more.
+  const TYPE = { KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyV: 5, KeyG: 6, KeyB: 7, KeyH: 8, KeyN: 9, KeyJ: 10, KeyM: 11,
+    KeyQ: 12, Digit2: 13, KeyW: 14, Digit3: 15, KeyE: 16, KeyR: 17, Digit5: 18, KeyT: 19, Digit6: 20, KeyY: 21, Digit7: 22, KeyU: 23,
+    KeyI: 24, Digit9: 25, KeyO: 26, Digit0: 27, KeyP: 28 };
+  const TYPE_LABEL = []; for (const [code, i] of Object.entries(TYPE)) TYPE_LABEL[i] = code.replace(/^(Key|Digit)/, '');
   app.typing = {
     has: code => code in TYPE,
     on(code) { const n = (app.octave + 2) * 12 + TYPE[code]; if (n < 0 || n > 127) return; on('kb' + code, n, box.querySelector('[data-n="' + n + '"]')); },

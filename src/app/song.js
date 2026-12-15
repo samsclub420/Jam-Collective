@@ -974,7 +974,8 @@ export function initSong() {
       if (mod && k === 'd' && sel) { e.preventDefault(); e.stopImmediatePropagation(); $('rg-dup').click(); return; }
       if (mod && k === 's') { e.preventDefault(); e.stopImmediatePropagation(); if (!saveBtn.disabled) saveBtn.click(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); e.stopImmediatePropagation(); delSel(); return; }
-      if (e.key === ' ' && !mod) { e.preventDefault(); e.stopImmediatePropagation(); document.activeElement?.blur?.(); if (rec) stop(); else playBtn.click(); }
+      if (e.key === ' ' && !mod) { e.preventDefault(); e.stopImmediatePropagation(); document.activeElement?.blur?.(); if (rec) stop(); else playBtn.click(); return; }
+      if (e.key === 'Enter' && !mod && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); document.activeElement?.blur?.(); if (!recBtn.disabled) recBtn.click(); }
     }, true);
     // some browsers also "press" a focused button when Space comes back up: don't let that undo the Space you just pressed
     document.addEventListener('keyup', e => { if (e.key === ' ' && app.View?.is('song') && !document.querySelector('dialog[open]') && e.target.matches?.('button')) e.preventDefault(); }, true);
