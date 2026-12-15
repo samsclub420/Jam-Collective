@@ -522,6 +522,16 @@ export const Engine = (() => {
     return s;
   }
   const inputOf = ch => (ch != null && ctx ? strip(ch).input : undefined);
+  // A volume shape over time on a channel (fades, part volume): points [{ t, v }] on the audio clock,
+  // straight lines between them. Replaces any shape it had; picks up from where it is now.
+  function automate(id, pts) {
+    if (!ctx) return; const g = strip(id).input.gain, now = ctx.currentTime;
+    g.cancelScheduledValues(0);
+    if (!pts || !pts.length) { g.setValueAtTime(1, now); return; }
+    const at = t => { if (t <= pts[0].t) return pts[0].v; for (let i = 1; i < pts.length; i++) if (t <= pts[i].t) { const a = pts[i - 1], b = pts[i]; return b.t > a.t ? a.v + (b.v - a.v) * (t - a.t) / (b.t - a.t) : b.v; } return pts[pts.length - 1].v; };
+    g.setValueAtTime(at(now), now);
+    for (const p of pts) if (p.t > now) g.linearRampToValueAtTime(p.v, p.t);
+  }
   function setStrip(id, m) {
     if (!ctx) return; const s = strip(id), t = ctx.currentTime, to = (p, v) => p.setTargetAtTime(v, t, 0.03);
     const x = s.m = { ...MIX, ...s.m, ...m };
@@ -581,5 +591,5 @@ export const Engine = (() => {
   }
   const setPack = (id, pack) => { if (pack) packs.set(id, pack); else packs.delete(id); };
   return { render, setStrip, stripLevel, dropStrip, setMaster, masterLevel, setDelayTime, mixDefaults: () => ({ ...MIX }),
-    setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, hush, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
+    setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, hush, automate, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
 })();

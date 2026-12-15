@@ -27,7 +27,7 @@ export function initExport() {
       const solo = rec.tracks.some(x => x.solo);
       const pick = it.sec ? app.song.partTracks(it.sec, rec) : rec.tracks.filter(x => !x.muted && (!solo || x.solo)); // a song part plays what you left on in it
       const tracks = pick.map((x, i) => ({ ...x, ch: 'X' + si + ':' + i }));
-      out.push({ start: t, period, beats, reps: it.reps, tracks, buffers, dur });
+      out.push({ start: t, period, beats, reps: it.reps, tracks, buffers, dur, sec: it.sec });
       t += dur;
     });
     return { parts: out, length: t };
@@ -35,7 +35,10 @@ export function initExport() {
   function schedule(p) {
     if (p.parts[0]) Engine.setDelayTime(p.parts[0].period * 0.75);
     for (const part of p.parts) {
-      for (const tr of part.tracks) Engine.setStrip(tr.ch, tr.mix || {});
+      for (const tr of part.tracks) {
+        Engine.setStrip(tr.ch, tr.mix || {});
+        if (part.sec) Engine.automate(tr.ch, app.song.partEnv(part.sec, part.start, part.dur, tr.name)); // the song's part volume and fades
+      }
       const L = part.beats * part.period;
       for (let r = 0; r < part.reps; r++) {
         const rs = part.start + r * L;
@@ -111,6 +114,7 @@ export function initExport() {
         const c = Engine.ctx();
         for (const t of extra) {
           Engine.setStrip('XT' + t.id, {});
+          Engine.automate('XT' + t.id, app.song.trackEnv(t, 0.05 + t.start, app.song.trackDur(t.pcm ? { ...t, len: t.pcm.length } : t)));
           if (t.kind === 'audio' && t.pcm) { const b = c.createBuffer(1, t.pcm.length, t.sr || c.sampleRate); b.copyToChannel(t.pcm, 0); Engine.bufferAt(b, 0.05 + t.start, 0, false, false, t.vol, 'XT' + t.id); }
           else for (const e of t.events || []) {
             const at = 0.05 + t.start + e.t;

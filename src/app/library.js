@@ -65,8 +65,17 @@ export function initLibrary() {
       const lp = looper(); if (!lp.layers().length) { say('Nothing to save yet: record or add a track first.', true); return; }
       const typed = cleanName($('studio-name').value);
       nameIn.value = typed || (lp.saved()?.name ?? '');
-      save(false);
+      return save(false);
     }
+    // Studio's "Add to song": save the loop (if it has changes), then put it in the song as the next part
+    $('add-to-song').addEventListener('click', async () => {
+      const lp = looper();
+      if (!lp.layers().length) { say('Record something first, then add it to your song.', true); return; }
+      if (lp.busy()) return;
+      if (lp.dirty() || !lp.saved()) await quickSave();
+      const s = lp.saved(); if (!s || lp.dirty()) return;
+      if (await app.song.addPart(s.id)) app.View.show('song');
+    });
     $('studio-save').addEventListener('click', quickSave);
     $('studio-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('studio-name').blur(); quickSave(); } if (e.key === 'Escape') { $('studio-name').dataset.for = ''; $('studio-name').blur(); refresh(); } });
     $('studio-name').addEventListener('input', () => refresh());
@@ -170,7 +179,7 @@ export function initLibrary() {
       if (!lp.layers().length) return;
       if (lp.busy()) { say('Finish recording first, then save.', true); return; }
       const typed = cleanName(nameIn.value);
-      act(async () => {
+      return act(async () => {
         const s = asNew ? null : lp.saved();
         const { loop, audio } = await lp.snapshot();
         const now = Date.now();
