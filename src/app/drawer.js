@@ -67,7 +67,7 @@ export function initDrawer() {
   window.addEventListener('blur', () => { for (const id of [...held.keys()]) off(id); });
 
   /* ---- TEMPO and KEY readouts in the top bar: tap to change ---- */
-  const SHORT = { 'minor-pentatonic': 'minor pent.', 'major-pentatonic': 'major pent.', aeolian: 'minor', 'harmonic-minor': 'harm. minor' };
+  const SHORT = { 'minor-pentatonic': 'minor pent.', 'major-pentatonic': 'major pent.', aeolian: 'minor', 'harmonic-minor': 'harm. minor', chromatic: '· every note' };
   function readouts() {
     $('ro-tempo').querySelector('b').textContent = String(app.metro.tempo());
     const sc = SHORT[app.scale] || (app.scales.get(app.scale)?.[0] || '').toLowerCase();

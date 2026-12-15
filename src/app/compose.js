@@ -24,7 +24,8 @@ export function initCompose() {
   let added = []; // the tracks the last Generate added, replaced by the next one
 
   const rnd = () => Math.random(), chance = p => rnd() < p, pick = a => a[Math.floor(rnd() * a.length)];
-  const scaleSteps = () => app.scales.get(app.scale)[1];
+  // with no scale picked (every note), write in natural minor so chords and lines stay musical
+  const scaleSteps = () => (app.scale === 'chromatic' ? [0, 2, 3, 5, 7, 8, 10] : app.scales.get(app.scale)[1]);
   // MIDI note for a scale degree (0 = the key's root) at a base octave note
   const degree = (d, base) => { const s = scaleSteps(), n = s.length, o = Math.floor(d / n), i = ((d % n) + n) % n; return base + app.key + 12 * o + s[i]; };
   const sound = list => list.find(id => !id.startsWith('pack:') || app.catalogs.synth.some(s => s.id === id)) || list[list.length - 1];
