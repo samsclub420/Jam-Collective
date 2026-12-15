@@ -3,7 +3,7 @@
 A drum pad, synth and looper for your phone and computer, with Partner Jam to play together.
 Live at https://collective-jam-practice.vercel.app
 
-The whole app is `index.html`: no build step, no dependencies. All sound is made with the Web Audio API.
+All sound is made in the browser with the Web Audio API. No audio files, no frameworks.
 
 ## What's in it
 
@@ -16,22 +16,49 @@ The whole app is `index.html`: no build step, no dependencies. All sound is made
   Use it to jam with a friend, or to play pads on your phone into your computer's loop.
 - **Keyboard** — on a computer, `1234 / QWER / ASDF / ZXCV` play the pads. Press `?` for every shortcut.
 
-## Run it locally
+## Working on it
 
-Open `index.html` in a browser, or serve the folder so phones on your Wi-Fi can reach it:
+You need Node.js 18 or newer.
 
-    npx serve .
+    npm install        # once
+    npm run dev        # http://localhost:5173, also reachable from phones on your Wi-Fi
+    npm run build      # the finished site, in dist/
+    npm run preview    # serve dist/ to check the build
+
+The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on the live site.
+
+## Where things are
+
+    index.html                 the page: every button, panel and dialog
+    public/                    icons and the web app manifest, served as they are
+    src/main.js                starts everything, in order
+    src/config.js              Supabase project and the app version (bump APP_BUILD on each release)
+    src/styles/                base, pads, controls, looper, dialogs, responsive (loaded in that order)
+    src/lib/dom.js             $() and the localStorage helper
+    src/lib/dialog-fallback.js dialogs for browsers without <dialog>
+    src/audio/engine.js        the sound engine: drum kits, synths, voices, looping audio
+    src/audio/input.js         audio input: mic or interface, recording, boost, permission
+    src/audio/audio-store.js   saved audio takes (IndexedDB)
+    src/audio/click.js         metronome clock
+    src/net/realtime.js        Supabase Realtime connection
+    src/app/app.js             state the screen's parts share (instrument, key, scale, octave…)
+    src/app/pads.js            pads, keyboard shortcuts, sounds and tuning
+    src/app/metronome.js       metronome panel
+    src/app/view.js            Pads | Looper tabs
+    src/app/looper.js          the looper and its screen
+    src/app/fullscreen.js      full screen
+    src/app/partner.js         Partner Jam
+    src/app/shell.js           keyboard help and app start-up
+
+In the browser console, `jam` gives you the engine, input, metronome, connection and shared state.
 
 ## Deploy
 
-On Vercel it deploys as a static site with the settings in `vercel.json`:
-
-    npx vercel deploy --prod
-
-Or import this repository at vercel.com/new and every push to `main` goes live by itself.
+Vercel builds every push to `main` (settings in `vercel.json`: `npm run build`, output `dist/`).
+Pull requests get their own preview link.
 
 ## Partner Jam
 
 Partner Jam uses Supabase Realtime (broadcast and presence) to pass messages between devices.
-The project URL and the publishable key are near the top of the script in `index.html`.
-The publishable key is meant to be public; never put a secret key in this file.
+The project URL and publishable key are in `src/config.js`. The publishable key is meant to be public;
+never put a secret key in this project.
