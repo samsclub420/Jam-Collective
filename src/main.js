@@ -11,11 +11,14 @@ import { Engine } from './audio/engine.js';
 import { Input } from './audio/input.js';
 import { Click } from './audio/click.js';
 import { Realtime } from './net/realtime.js';
+import { Auth } from './net/auth.js';
+import { LoopSync } from './net/loop-sync.js';
 import { initPads } from './app/pads.js';
 import { initMetronome } from './app/metronome.js';
 import { initView } from './app/view.js';
 import { initLooper } from './app/looper.js';
 import { initLibrary } from './app/library.js';
+import { initAccount } from './app/account.js';
 import { initFullscreen } from './app/fullscreen.js';
 import { initPartner } from './app/partner.js';
 import { initShell } from './app/shell.js';
@@ -26,9 +29,10 @@ initMetronome();
 initView();
 initLooper();
 initLibrary();
+initAccount();
 initFullscreen();
 initPartner();
 initShell();
 
 // Handy from the browser console when something misbehaves.
-window.jam = { app, Engine, Input, Click, Realtime };
+window.jam = { app, Engine, Input, Click, Realtime, Auth, LoopSync };

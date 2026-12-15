@@ -119,3 +119,11 @@ body[data-view="looper"] .layer-strip{display:none !important}
 .lib-list .action{padding:5px 9px;min-height:30px;font-size:12px}
 .lib-list .lib-load{border-color:var(--accent);color:var(--accent)}
 .lib-list li.lib-empty{border:0;padding:4px 0;color:var(--quiet);font-size:13px}
+.lib-list .lib-sync{flex:none;font-size:11px;font-weight:600;color:var(--quiet);white-space:nowrap}
+.lib-list .lib-sync[data-state="synced"]{color:var(--accent)}
+.lib-list .lib-sync[data-state="failed"]{color:#efc09e}
+.lib-account{display:grid;gap:6px;padding-top:8px;border-top:1px solid var(--line)}
+.lib-account form+form{margin-top:6px}
+.acct-in .note-small{margin:0}
+#acct-who{color:var(--text);font-weight:600}
+#acct-state[data-err="1"]{color:#efc09e}

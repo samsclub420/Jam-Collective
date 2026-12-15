@@ -113,7 +113,27 @@
         </div>
         <p id="lib-status" class="lib-status" role="status"></p>
         <ul id="lib-list" class="lib-list" aria-label="Saved loops"></ul>
-        <p class="note-small">Loops are saved in this browser on this device, with their audio. Export a loop to keep a copy or move it to another device.</p>
+        <div class="lib-account" id="lib-account" hidden>
+          <div id="acct-out">
+            <p class="note-small">Sign in to have your saved loops, with their audio, on all your devices. They stay on this device either way.</p>
+            <form class="lib-save" id="acct-form">
+              <input type="email" id="acct-email" placeholder="Your email" aria-label="Email" autocomplete="email" required enterkeyhint="send">
+              <button type="submit" id="acct-send" class="action">Email me a link</button>
+            </form>
+            <form class="lib-save" id="acct-code-form" hidden>
+              <input type="text" id="acct-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Or type the code from the email" aria-label="Code from the email" enterkeyhint="go">
+              <button type="submit" id="acct-verify" class="action">Sign in</button>
+            </form>
+          </div>
+          <div id="acct-in" class="acct-in" hidden>
+            <p class="note-small"><span id="acct-who"></span><br><span id="acct-state"></span></p>
+            <div class="lib-actions">
+              <button type="button" id="acct-sync" class="action">Sync now</button>
+              <button type="button" id="acct-signout" class="action">Sign out</button>
+            </div>
+          </div>
+        </div>
+        <p class="note-small">Loops are saved in this browser on this device, with their audio. Sign in to sync them to your other devices, or Export a loop to keep a copy.</p>
       </div>
     </details>
     <details id="lv-input" class="lv-panel">

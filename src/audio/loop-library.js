@@ -2,6 +2,9 @@
  * Its own database, so the working loop's audio store (collective-jam / audio) is never touched by it.
  *   loops: one record per saved loop, keyed by id (see LOOP SHAPE below)
  *   audio: the PCM of each audio track, keyed "<loopId>:<aid>" (a Float32Array)
+ *   sync:  cloud sync bookkeeping, keyed by loop id (see src/audio/loop-sync.js):
+ *          { id, uid, syncedAt, audio: [aid…] }  the cloud copy matches the loop whose updatedAt is syncedAt
+ *          { id, uid, deleted: true, updatedAt }  a tombstone: the loop was deleted here, tell the cloud
  *
  * LOOP SHAPE (v: 1). id and updatedAt are there so a later cloud sync can match and order records.
  *   { v, id, name, createdAt, updatedAt, bars, quant, bpm, audioBpm,
@@ -16,23 +19,25 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID()
 export const LoopLibrary = (() => {
   let dbp;
   const db = () => dbp || (dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('collective-jam-loops', 1);
+    const r = indexedDB.open('collective-jam-loops', 2);
     r.onupgradeneeded = () => {
       const d = r.result;
       if (!d.objectStoreNames.contains('loops')) d.createObjectStore('loops', { keyPath: 'id' });
       if (!d.objectStoreNames.contains('audio')) d.createObjectStore('audio');
+      if (!d.objectStoreNames.contains('sync')) d.createObjectStore('sync', { keyPath: 'id' });
     };
-    r.onsuccess = () => res(r.result);
+    r.onblocked = () => console.warn('Saved loops: close other tabs of this app to finish updating.');
+    r.onsuccess = () => { const d = r.result; d.onversionchange = () => { d.close(); dbp = null; }; res(d); };
     r.onerror = () => { dbp = null; rej(r.error); };
   }));
-  // One transaction over both stores; resolves with f's return value once everything is written.
+  // One transaction over all stores; resolves with f's return value once everything is written.
   const tx = (mode, f) => db().then(d => new Promise((res, rej) => {
-    const t = d.transaction(['loops', 'audio'], mode);
+    const t = d.transaction(['loops', 'audio', 'sync'], mode);
     let out;
     t.oncomplete = () => res(out && 'result' in out ? out.result : out);
     t.onerror = () => rej(t.error);
     t.onabort = () => rej(t.error || new Error('Saving was cancelled. The device may be out of space.'));
-    out = f(t.objectStore('loops'), t.objectStore('audio'));
+    out = f(t.objectStore('loops'), t.objectStore('audio'), t.objectStore('sync'));
   }));
   const audioRange = id => IDBKeyRange.bound(id + ':', id + ':￿');
   let asked = false;
@@ -46,12 +51,14 @@ export const LoopLibrary = (() => {
   const get = id => tx('readonly', st => st.get(id));
   const getAudio = (id, aid) => tx('readonly', (_, au) => au.get(id + ':' + aid));
   // Write the loop and exactly the audio it names, replacing any audio it had before.
-  function put(loop, audio) {
+  // sync (optional): the sync record to store with it, in the same transaction (used when the loop came from the cloud).
+  function put(loop, audio, sync) {
     keep();
-    return tx('readwrite', (st, au) => {
+    return tx('readwrite', (st, au, sy) => {
       au.delete(audioRange(loop.id));
       for (const t of loop.tracks) if (t.kind === 'audio') au.put(audio.get(t.aid), loop.id + ':' + t.aid);
       st.put(loop);
+      if (sync) sy.put(sync);
     });
   }
   async function rename(id, name) {
@@ -76,8 +83,31 @@ export const LoopLibrary = (() => {
     await put(copy, audio);
     return copy;
   }
-  const del = id => tx('readwrite', (st, au) => { st.delete(id); au.delete(audioRange(id)); });
-  return { list, get, getAudio, audioOf, put, rename, duplicate, del };
+  // Delete a loop and its audio. uid: the signed-in account, if any. A loop that was synced (or is deleted while
+  // signed in) leaves a tombstone, so the delete reaches the account's other devices. quiet: the cloud already knows.
+  const del = (id, uid = null, quiet = false) => tx('readwrite', (st, au, sy) => {
+    st.delete(id); au.delete(audioRange(id));
+    if (quiet) { sy.delete(id); return; }
+    const r = sy.get(id);
+    r.onsuccess = () => {
+      const owner = r.result?.uid || uid;
+      if (owner) sy.put({ id, uid: owner, deleted: true, updatedAt: Date.now() }); else sy.delete(id);
+    };
+  });
+
+  /* ---- sync bookkeeping ---- */
+  const syncAll = () => tx('readonly', (_, __, sy) => sy.getAll()).then(a => a || []);
+  // Record that the cloud has this loop as it was at syncedAt. Skipped if the loop was deleted meanwhile (its tombstone stays).
+  const syncMark = rec => tx('readwrite', (st, _, sy) => {
+    const r = st.get(rec.id);
+    r.onsuccess = () => { if (r.result) sy.put(rec); };
+  });
+  // Drop a tombstone once the cloud has it, unless the loop was deleted again since.
+  const syncForget = (id, updatedAt) => tx('readwrite', (_, __, sy) => {
+    const r = sy.get(id);
+    r.onsuccess = () => { if (r.result && (updatedAt == null || r.result.updatedAt === updatedAt)) sy.delete(id); };
+  });
+  return { list, get, getAudio, audioOf, put, rename, duplicate, del, syncAll, syncMark, syncForget };
 })();
 
 /* ================= .jamloop files: one loop with its audio, for Export and Import =================
@@ -122,4 +152,16 @@ export function decodeLoopFile(buf) {
   }
   delete loop.fmt;
   return { loop, audio };
+}
+
+/* 16-bit PCM, the same samples a .jamloop file holds: half the size of Float32 for upload. */
+export function toS16(pcm) {
+  const i16 = new Int16Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) i16[i] = Math.max(-32768, Math.min(32767, Math.round(pcm[i] * 32767)));
+  return i16;
+}
+export function fromS16(buf) {
+  const i16 = new Int16Array(buf, 0, buf.byteLength >> 1), pcm = new Float32Array(i16.length);
+  for (let i = 0; i < i16.length; i++) pcm[i] = i16[i] / 32768;
+  return pcm;
 }

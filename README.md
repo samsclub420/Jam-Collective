@@ -41,6 +41,13 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     src/audio/audio-store.js   saved audio takes (IndexedDB)
     src/audio/click.js         metronome clock
     src/net/realtime.js        Supabase Realtime connection
+    src/net/supabase.js        Supabase over fetch (Auth, the loops table, Storage)
+    src/net/auth.js            sign in by email link or code; the session
+    src/net/loop-sync.js       saved loops cloud sync (push, pull, tombstones)
+    src/audio/loop-library.js  saved loops on this device (IndexedDB) and .jamloop files
+    src/app/library.js         the Saved loops panel
+    src/app/account.js         sign in / out in that panel, and when to sync
+    supabase/migrations/       database and storage setup, run once in the Supabase SQL Editor
     src/app/app.js             state the screen's parts share (instrument, key, scale, octave…)
     src/app/pads.js            pads, keyboard shortcuts, sounds and tuning
     src/app/metronome.js       metronome panel
@@ -62,3 +69,24 @@ Pull requests get their own preview link.
 Partner Jam uses Supabase Realtime (broadcast and presence) to pass messages between devices.
 The project URL and publishable key are in `src/config.js`. The publishable key is meant to be public;
 never put a secret key in this project.
+
+## Saved loops sync
+
+Saved loops always live on the device first (IndexedDB). Signed in, each loop is also kept in the
+`loops` table and its audio in the private `loop-audio` bucket (`<user_id>/<loop_id>/<aid>`, 16-bit PCM),
+and other devices pull the changes when the Saved loops panel opens. The newer change wins; deletes travel
+as tombstones (`deleted_at`). Row-level security limits every user to their own rows and files.
+
+Setup, once per Supabase project:
+
+1. SQL Editor → New query → paste `supabase/migrations/20261215120000_saved_loops_sync.sql` → Run.
+2. Authentication → Sign In / Providers → Email: enabled.
+3. Authentication → URL Configuration: Site URL `https://collective-jam-practice.vercel.app`; add
+   `https://collective-jam-practice.vercel.app/**` and `http://localhost:5173/**` to Redirect URLs
+   (and your Vercel preview domain if you test there).
+4. Authentication → Emails → Magic Link (and Confirm signup): add `{{ .Token }}` to the template, so the
+   email also carries a code. Type the code in the app when it runs from the Home Screen, where an email link
+   would open in Safari instead.
+
+To test sync without Supabase in `npm run dev`, point the app at a local stand-in:
+`localStorage['cj-dev-supabase-url'] = 'http://localhost:54321'` (dev builds only).

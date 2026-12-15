@@ -1,5 +1,7 @@
 import { $ } from '../lib/dom.js';
 import { LoopLibrary, LOOP_VERSION, newId, encodeLoopFile, decodeLoopFile } from '../audio/loop-library.js';
+import { LoopSync } from '../net/loop-sync.js';
+import { Auth } from '../net/auth.js';
 import { app } from './app.js';
 
 export function initLibrary() {
@@ -7,7 +9,7 @@ export function initLibrary() {
   app.library = (() => {
     const panel = $('lv-library'), nameIn = $('lib-name'), list = $('lib-list'), status = $('lib-status');
     const looper = () => app.looper;
-    let loops = [], editing = null, working = false, shownFor;
+    let loops = [], editing = null, working = false, shownFor, reloadAfterEdit = false;
 
     function say(msg, err = false) { status.textContent = msg || ''; status.dataset.err = err ? '1' : '0'; }
     const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
@@ -64,14 +66,18 @@ export function initLibrary() {
           inp.type = 'text'; inp.maxLength = 60; inp.value = l.name; inp.setAttribute('aria-label', 'New name for ' + l.name);
           inp.enterKeyHint = 'done';
           let done = false;
-          const finish = ok => { if (done) return; done = true; editing = null; if (ok) rename(l, inp.value); else render(); };
+          const finish = ok => {
+            if (done) return; done = true; editing = null;
+            if (ok) rename(l, inp.value); else if (reloadAfterEdit) { reloadAfterEdit = false; reload(); } else render();
+          };
           inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') finish(false); });
           inp.addEventListener('blur', () => finish(true));
           title.append(inp);
           requestAnimationFrame(() => { inp.focus(); inp.select(); });
         } else {
           const b = document.createElement('b'); b.textContent = l.name; b.title = l.name;
-          title.append(b);
+          const sy = document.createElement('span'); sy.className = 'lib-sync';
+          title.append(b, sy);
         }
         const audio = l.tracks.filter(t => t.kind === 'audio').length;
         const meta = document.createElement('small');
@@ -91,11 +97,24 @@ export function initLibrary() {
         li.append(title, meta, btns);
         return li;
       }));
+      badges();
       refresh();
+    }
+    // Each loop's cloud sync state, updated in place (so a rename in progress keeps its text field).
+    const SYNC_TEXT = { synced: 'Synced', waiting: 'Waiting to sync', syncing: 'Syncing…', failed: 'Sync failed' };
+    function badges() {
+      list.querySelectorAll('li[data-id] .lib-sync').forEach(el => {
+        const l = loops.find(x => x.id === el.closest('li').dataset.id);
+        const st = l ? LoopSync.status(l) : null;
+        el.hidden = !st; el.dataset.state = st || '';
+        el.textContent = st ? SYNC_TEXT[st] : '';
+        el.title = st === 'failed' ? LoopSync.errorOf(l.id) || 'It will try again.' : '';
+      });
     }
 
     async function reload() {
-      try { loops = await LoopLibrary.list(); }
+      if (editing) { reloadAfterEdit = true; return; }
+      try { loops = await LoopLibrary.list(); await LoopSync.loadRecs(); }
       catch (e) { loops = []; say('Saved loops aren’t available in this browser' + (e && e.name === 'InvalidStateError' ? ' in private browsing.' : '.'), true); }
       render();
     }
@@ -108,7 +127,7 @@ export function initLibrary() {
         const full = e && (e.name === 'QuotaExceededError' || /quota|space/i.test(e.message || ''));
         say(full ? 'This device is out of space for saved loops. Delete or export some loops, then try again.' : (e && e.message) || 'Something went wrong.', true);
       }
-      finally { working = false; await reload(); }
+      finally { working = false; await reload(); LoopSync.kick(); }
     }
 
     function save(asNew) {
@@ -126,11 +145,35 @@ export function initLibrary() {
         const name = prev ? typed || prev.name
           : uniqueName(asNew && from && (!typed || typed === from.name) ? from.name + ' copy' : typed || 'Loop ' + (loops.length + 1));
         const rec = { v: LOOP_VERSION, id: prev ? prev.id : newId(), name, createdAt: prev ? prev.createdAt : now, updatedAt: now, ...loop };
+        if (prev) await keepTakeIds(rec, audio);
         await LoopLibrary.put(rec, audio);
         lp.markSaved(rec);
         nameIn.value = rec.name;
         say(prev ? 'Saved “' + rec.name + '”.' : 'Saved “' + rec.name + '” to this device.');
       });
+    }
+    // Loading a loop gives its takes new ids in the looper. When a take is the same audio as before, save it under
+    // its old id again, so cloud sync knows it's already uploaded.
+    async function keepTakeIds(rec, audio) {
+      const old = await LoopLibrary.get(rec.id); if (!old) return;
+      const same = (a, b) => {
+        if (a.length !== b.length) return false;
+        const x = new Uint32Array(a.buffer, a.byteOffset, a.length), y = new Uint32Array(b.buffer, b.byteOffset, b.length);
+        for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+        return true;
+      };
+      const free = old.tracks.filter(t => t.kind === 'audio');
+      for (const t of rec.tracks) if (t.kind === 'audio') {
+        const pcm = audio.get(t.aid);
+        for (const o of free) {
+          if (o.len !== pcm.length || rec.tracks.some(x => x !== t && x.aid === o.aid)) continue;
+          const was = await LoopLibrary.getAudio(rec.id, o.aid);
+          if (was instanceof Float32Array && same(was, pcm)) {
+            audio.delete(t.aid); audio.set(o.aid, pcm); t.aid = o.aid;
+            free.splice(free.indexOf(o), 1); break;
+          }
+        }
+      }
     }
     function load(l) {
       const lp = looper();
@@ -153,7 +196,8 @@ export function initLibrary() {
     }
     function rename(l, value) {
       const name = cleanName(value);
-      if (!name || name === l.name) { render(); return; }
+      if (!name || name === l.name) { if (reloadAfterEdit) { reloadAfterEdit = false; reload(); } else render(); return; }
+      reloadAfterEdit = false;
       act(async () => {
         const rec = await LoopLibrary.rename(l.id, name);
         if (rec) { looper().libraryChanged(l.id, rec.name); say('Renamed to “' + rec.name + '”.'); }
@@ -166,9 +210,10 @@ export function initLibrary() {
       });
     }
     function remove(l) {
-      if (!confirm('Delete “' + l.name + '” from this device? This can’t be undone.')) return;
+      const u = Auth.user(), synced = LoopSync.status(l) != null;
+      if (!confirm('Delete “' + l.name + '” from this device' + (u && synced ? ' and your other signed-in devices' : '') + '? This can’t be undone.')) return;
       act(async () => {
-        await LoopLibrary.del(l.id);
+        await LoopLibrary.del(l.id, synced ? u.id : null);
         looper().libraryChanged(l.id, null); // the loop on screen stays, as an unsaved loop
         say('Deleted “' + l.name + '”.');
       });
@@ -214,8 +259,15 @@ export function initLibrary() {
     nameIn.addEventListener('input', refresh);
     $('lib-save-new').addEventListener('click', () => save(true));
     $('lib-new').addEventListener('click', newLoop);
-    panel.addEventListener('toggle', () => { if (panel.open) reload(); });
+    panel.addEventListener('toggle', () => { if (panel.open) { reload(); LoopSync.run(); } });
+    // Changes that came from the cloud.
+    LoopSync.onChange(what => {
+      if (what === 'status') { badges(); return; }
+      if (what && what.deleted) looper().libraryChanged(what.deleted, null);
+      if (what && what.renamed) looper().libraryChanged(what.renamed, what.name);
+      if (what === 'loops' && !working) reload();
+    });
     reload();
-    return { refresh, reload };
+    return { refresh, reload, say, uniqueName };
   })();
 }
