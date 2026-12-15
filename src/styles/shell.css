@@ -1283,3 +1283,19 @@ body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-reado
   .arr-corner,.arr-ruler,.arr-marks{height:24px}
 }
 .song-head .action{white-space:nowrap}
+/* block volume */
+.rg-vol{display:inline-flex;align-items:center;gap:5px}
+.rg-vol input{width:80px;accent-color:var(--accent)}
+.rg-vol b{min-width:34px;font:600 11.5px/1 var(--sans);color:var(--soft);font-variant-numeric:tabular-nums}
+/* the volume line over a track: only the line and its points catch clicks, so blocks still drag */
+.arr-auto{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:visible}
+.arr-auto-ref{stroke:rgba(243,239,230,.12);stroke-dasharray:3 4}
+.arr-auto-line{fill:none;stroke:#F3EFE6;stroke-width:2;pointer-events:none}
+.arr-auto-hit{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:copy}
+.arr-auto-pt{fill:var(--bg);stroke:#F3EFE6;stroke-width:2;pointer-events:all;cursor:grab}
+.arr-auto-pt:hover{fill:var(--accent)}
+.arr-auto-tip{fill:rgba(243,239,230,.6);font:600 11px var(--sans);pointer-events:none}
+.arr-lane.auto-on .arr-rg{opacity:.75}
+.arr-hb.auto{font-size:12px;color:var(--soft)}
+.arr-hb.auto.has{color:var(--accent);border-color:rgba(217,188,140,.5)}
+.arr-hb.auto[aria-pressed="true"]{background:var(--text);color:var(--bg)}

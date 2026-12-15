@@ -53,6 +53,7 @@ export function initSong() {
         id: String(t.id || newId()), name: String(t.name || 'Track').slice(0, 40), kind: t.kind, role: t.role === 'drums' ? 'drums' : 'synth', sound: String(t.sound || ''),
         vol: Number.isFinite(t.vol) ? t.vol : 1, pan: Number.isFinite(t.pan) ? t.pan : 0, muted: t.muted === true, solo: t.solo === true, armed: t.armed === true,
         mix: t.mix && typeof t.mix === 'object' ? { ...t.mix } : {},
+        auto: (Array.isArray(t.auto) ? t.auto : []).filter(p => p && Number.isFinite(p.at) && Number.isFinite(p.v)).map(p => ({ at: Math.max(0, p.at), v: Math.max(0, Math.min(1.25, p.v)) })).sort((a, b) => a.at - b.at),
         regions: (Array.isArray(t.regions) ? t.regions : []).filter(r => r && Number.isFinite(r.start) && r.len > 0).map(r => ({
           id: String(r.id || newId()), start: Math.max(0, r.start), len: r.len, fin: +r.fin || 0, fout: +r.fout || 0, muted: r.muted === true, gain: Number.isFinite(r.gain) ? r.gain : 1, offset: +r.offset || 0,
           ...(t.kind === 'notes' ? { loopLen: r.loopLen > 0 ? r.loopLen : r.len, events: (r.events || []).filter(e => e && Number.isFinite(e.b) && Number.isInteger(e.n)).map(copyEv) }
@@ -216,6 +217,7 @@ export function initSong() {
       const btns = el('div', 'arr-hbtns');
       const tb = (txt, label, on, fn, cls = '') => { const b = el('button', 'arr-hb ' + cls, txt); b.type = 'button'; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', label); b.title = label; b.addEventListener('click', fn); btns.append(b); };
       tb('●', 'Record onto this track', t.armed, () => { const on = !t.armed; song.tracks.forEach(x => { x.armed = false; }); t.armed = on; if (on) { src = t.kind === 'audio' ? 'audio' : 'pads'; store.set('songSrc', src); } persist(); render(); paint(); }, 'arm');
+      tb('〰', 'Volume line: shape this track’s volume over time', autoShown.has(t.id), () => { if (autoShown.has(t.id)) autoShown.delete(t.id); else autoShown.add(t.id); render(); }, 'auto' + (t.auto?.length ? ' has' : ''));
       tb('M', 'Mute this track', t.muted, () => { t.muted = !t.muted; commit(); });
       tb('S', 'Solo this track', t.solo, () => { t.solo = !t.solo; commit(); });
       tb('', 'Delete this track', false, () => { if (!t.regions.length || confirm('Delete the track “' + t.name + '” and all its blocks? ⌘Z brings it back.')) { song.tracks.splice(ti, 1); sel = null; commit(); } }, 'del');
@@ -232,19 +234,21 @@ export function initSong() {
       return h;
     }
     function trackLane(t, ti) {
-      const lane = el('div', 'arr-lane' + (audibleTrack(t) ? '' : ' off')); lane.dataset.ti = ti;
+      const lane = el('div', 'arr-lane' + (audibleTrack(t) ? '' : ' off') + (autoShown.has(t.id) ? ' auto-on' : '')); lane.dataset.ti = ti;
+      if (autoShown.has(t.id)) requestAnimationFrame(() => drawAuto(lane, t));
       for (const r of t.regions) {
         const b = el('div', 'arr-rg' + (sel && sel.r === r ? ' sel' : '') + (r.muted ? ' muted' : ''));
         b.dataset.rid = r.id; b.style.left = r.start * ppb + 'px'; b.style.width = Math.max(6, r.len * ppb - 2) + 'px';
         b.style.setProperty('--c', COLORS[kindOf(t)]);
         b.style.setProperty('--fi', Math.min(r.fin || 0, r.len / 2) * ppb + 'px'); b.style.setProperty('--fo', Math.min(r.fout || 0, r.len / 2) * ppb + 'px');
         const cv = el('canvas', 'arr-rg-cv'); cv.setAttribute('aria-hidden', 'true');
-        b.append(cv, el('span', 'arr-rg-name', t.name), el('i', 'arr-rg-edge l'), el('i', 'arr-rg-edge r'));
+        b.append(cv, el('span', 'arr-rg-name', blockLabel(t, r)), el('i', 'arr-rg-edge l'), el('i', 'arr-rg-edge r'));
         b.title = 'Drag to move · drag an edge to make it longer or shorter · ⌥-drag to copy' + (t.kind === 'notes' ? ' · double-click to edit its notes' : '');
         lane.append(b);
       }
       return lane;
     }
+    const blockLabel = (t, r) => t.name + (Math.abs((r.gain ?? 1) - 1) > 0.004 ? ' · ' + Math.round(Math.sqrt(r.gain) * 100) + '%' : '');
     // what's in each block: notes as little bars, audio as a waveform, with the repeats marked
     const peakCache = new Map();
     function peaks(aid) {
@@ -281,6 +285,71 @@ export function initSong() {
       }
     }
 
+    /* ---- the volume line: click it to add a point, drag points, double-click one to remove it ---- */
+    const autoShown = new Set();
+    const AUTO_MAX = 1.25, PAD = 10;
+    function drawAuto(lane, t) {
+      const h = lane.clientHeight, w = lane.clientWidth; if (!h) return;
+      const y = v => PAD + (1 - v / AUTO_MAX) * (h - 2 * PAD);
+      const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('class', 'arr-auto'); svg.setAttribute('width', w); svg.setAttribute('height', h);
+      const a = t.auto || [];
+      const line = document.createElementNS(NS, 'polyline');
+      const pts = a.length ? [[0, y(a[0].v)], ...a.map(p => [p.at * ppb, y(p.v)]), [w, y(a[a.length - 1].v)]] : [[0, y(1)], [w, y(1)]];
+      line.setAttribute('points', pts.map(p => p.join(',')).join(' ')); line.setAttribute('class', 'arr-auto-line');
+      const hit = document.createElementNS(NS, 'polyline'); hit.setAttribute('points', line.getAttribute('points')); hit.setAttribute('class', 'arr-auto-hit');
+      const ref = document.createElementNS(NS, 'line'); ref.setAttribute('x1', 0); ref.setAttribute('x2', w); ref.setAttribute('y1', y(1)); ref.setAttribute('y2', y(1)); ref.setAttribute('class', 'arr-auto-ref');
+      svg.append(ref, hit, line);
+      a.forEach((p, i) => {
+        const c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', p.at * ppb); c.setAttribute('cy', y(p.v)); c.setAttribute('r', 5.5); c.setAttribute('class', 'arr-auto-pt'); c.dataset.i = i;
+        const tip = document.createElementNS(NS, 'title'); tip.textContent = Math.round(p.v * 100) + '% at bar ' + barBeat(p.at) + ' · drag to change · double-click to remove'; c.append(tip);
+        svg.append(c);
+      });
+      if (!a.length) { const tx = document.createElementNS(NS, 'text'); tx.setAttribute('x', 8); tx.setAttribute('y', y(1) + 16); tx.setAttribute('x', 12); tx.setAttribute('class', 'arr-auto-tip'); tx.textContent = 'Click the line to add a point, then drag it up or down'; svg.append(tx); }
+      svg.dataset.ti = song.tracks.indexOf(t);
+      lane.querySelector('.arr-auto')?.remove(); lane.append(svg);
+    }
+    let autoDrag = null;
+    function autoPoint(ev, svg) {
+      const r = svg.getBoundingClientRect(), h = r.height;
+      const g = Math.min(snap, 1), x = (ev.clientX - r.left) / ppb; // volume points sit on beats at least (⌥ for anywhere)
+      const at = Math.max(0, ev.altKey ? x : Math.round(x / g) * g);
+      const v = Math.max(0, Math.min(AUTO_MAX, (1 - (ev.clientY - r.top - PAD) / (h - 2 * PAD)) * AUTO_MAX));
+      return { at, v: Math.abs(v - 1) < 0.04 ? 1 : +v.toFixed(3) }; // a little pull towards 100%
+    }
+    grid.addEventListener('pointerdown', ev => {
+      const svg = ev.target.closest('.arr-auto'); if (!svg || ev.button !== 0) return;
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      const t = song.tracks[+svg.dataset.ti]; if (!t) return;
+      let i;
+      if (ev.target.classList.contains('arr-auto-pt')) i = +ev.target.dataset.i;
+      else { // a new point on the line, at the line's level there
+        const p = autoPoint(ev, svg); p.v = +autoAt(t, p.at).toFixed(3);
+        t.auto = [...(t.auto || []).filter(x => Math.abs(x.at - p.at) > 1e-6), p].sort((a, b) => a.at - b.at); i = t.auto.indexOf(p);
+      }
+      autoDrag = { t, p: t.auto[i], svg, moved: false };
+      try { svg.setPointerCapture(ev.pointerId); } catch {}
+      drawAuto(svg.parentElement, t);
+    }, true);
+    grid.addEventListener('pointermove', ev => {
+      if (!autoDrag) return; ev.stopImmediatePropagation();
+      const lane = grid.querySelector('.arr-lane[data-ti="' + song.tracks.indexOf(autoDrag.t) + '"]'), svg = lane?.querySelector('.arr-auto'); if (!svg) return;
+      const q = autoPoint(ev, svg); autoDrag.p.at = q.at; autoDrag.p.v = q.v; autoDrag.moved = true;
+      autoDrag.t.auto.sort((a, b) => a.at - b.at);
+      drawAuto(lane, autoDrag.t);
+      pos.textContent = 'Volume ' + Math.round(q.v * 100) + '% at ' + barBeat(q.at);
+      if (playing) Engine.automate(ch(autoDrag.t), trackPts(autoDrag.t, origin));
+    }, true);
+    const endAuto = ev => { if (!autoDrag) return; ev?.stopImmediatePropagation?.(); autoDrag = null; commit(); };
+    grid.addEventListener('pointerup', endAuto, true);
+    grid.addEventListener('pointercancel', endAuto, true);
+    grid.addEventListener('dblclick', ev => {
+      if (!ev.target.classList?.contains('arr-auto-pt')) return;
+      ev.stopImmediatePropagation();
+      const svg = ev.target.closest('.arr-auto'), t = song.tracks[+svg.dataset.ti];
+      t.auto.splice(+ev.target.dataset.i, 1); commit();
+    }, true);
+
     /* ---- the block you tapped: its tools ---- */
     const fmtLen = b => (b % 4 === 0 ? b / 4 + (b === 4 ? ' bar' : ' bars') : +b.toFixed(2) + ' beats');
     function paintRegionTools() {
@@ -294,6 +363,7 @@ export function initSong() {
       $('rg-split').disabled = !inside; $('rg-split').title = inside ? '' : 'Put the playhead inside this block first (click the ruler)';
       $('rg-mute').textContent = r.muted ? 'Unmute' : 'Mute';
       $('rg-fin').value = String(r.fin || 0); $('rg-fout').value = String(r.fout || 0);
+      const gv = Math.sqrt(r.gain ?? 1); if (document.activeElement !== $('rg-vol')) $('rg-vol').value = String(gv); $('rg-vol-n').textContent = Math.round(gv * 100) + '%';
     }
     $('rg-dup').addEventListener('click', () => { if (!sel) return; const c = JSON.parse(JSON.stringify(sel.r)); c.id = newId(); c.start = regionEnd(sel.r); sel.t.regions.push(c); sel = { t: sel.t, r: c }; commit(); revealBeat(c.start); });
     $('rg-del').addEventListener('click', () => delSel());
@@ -310,6 +380,9 @@ export function initSong() {
     });
     for (const [id, key] of [['rg-fin', 'fin'], ['rg-fout', 'fout']]) $(id).addEventListener('change', () => { if (!sel) return; sel.r[key] = +$(id).value; commit(); });
     $('rg-edit').addEventListener('click', () => sel && editNotes(sel.t, sel.r));
+    $('rg-vol').addEventListener('input', () => { if (!sel) return; const v = +$('rg-vol').value; sel.r.gain = fad(v); $('rg-vol-n').textContent = Math.round(v * 100) + '%'; const box = grid.querySelector('[data-rid="' + sel.r.id + '"] .arr-rg-name'); if (box) box.textContent = blockLabel(sel.t, sel.r); });
+    $('rg-vol').addEventListener('change', () => commit());
+    $('rg-vol').addEventListener('dblclick', () => { if (sel) { sel.r.gain = 1; commit(); } });
     function editNotes(t, r) {
       if (t.kind !== 'notes') return;
       app.notesEditor.openWith({
@@ -475,16 +548,34 @@ export function initSong() {
       return b;
     }
     // a track's volume over time: its level, with each block's fades
-    function trackPts(t, at0) {
-      const s = spb(), V = t.vol ?? 1, pts = [{ t: at0 - 1, v: V }];
-      for (const r of [...t.regions].sort((a, b) => a.start - b.start)) {
-        if (r.muted) continue;
-        const A = at0 + r.start * s, B = at0 + regionEnd(r) * s, F = Math.min(r.fin || 0, r.len / 2) * s, O = Math.min(r.fout || 0, r.len / 2) * s;
-        if (F) pts.push({ t: A - 0.002, v: V }, { t: A, v: 0 }, { t: A + F, v: V });
-        if (O) pts.push({ t: B - O, v: V }, { t: B, v: 0 }, { t: B + 0.003, v: V });
+    // the volume line at a beat (fader position, 1 = as is)
+    function autoAt(t, b) {
+      const a = t.auto || []; if (!a.length) return 1;
+      if (b <= a[0].at) return a[0].v;
+      for (let i = 1; i < a.length; i++) if (b <= a[i].at) { const p = a[i - 1], q = a[i]; return q.at > p.at ? p.v + (q.v - p.v) * (b - p.at) / (q.at - p.at) : q.v; }
+      return a[a.length - 1].v;
+    }
+    function fadeAt(t, b) { // block fades: 0 at a fade's silent end, 1 elsewhere
+      let m = 1;
+      for (const r of t.regions) {
+        if (r.muted || b < r.start || b > regionEnd(r)) continue;
+        const F = Math.min(r.fin || 0, r.len / 2), O = Math.min(r.fout || 0, r.len / 2);
+        if (F && b < r.start + F) m = Math.min(m, (b - r.start) / F);
+        if (O && b > regionEnd(r) - O) m = Math.min(m, (regionEnd(r) - b) / O);
       }
-      pts.sort((a, b) => a.t - b.t);
-      return pts.filter((p, i) => i === 0 || p.t > pts[i - 1].t);
+      return Math.max(0, m);
+    }
+    function trackPts(t, at0) {
+      const s = spb(), e = 0.004, beats = new Set([0]);
+      for (const r of t.regions) {
+        if (r.muted) continue;
+        const F = Math.min(r.fin || 0, r.len / 2), O = Math.min(r.fout || 0, r.len / 2);
+        if (F) [r.start - e, r.start, r.start + F].forEach(x => beats.add(x));
+        if (O) [regionEnd(r) - O, regionEnd(r), regionEnd(r) + e].forEach(x => beats.add(x));
+      }
+      for (const p of t.auto || []) beats.add(p.at);
+      const V = t.vol ?? 1;
+      return [...beats].filter(b => b >= 0).sort((a, b) => a - b).map(b => ({ t: at0 + b * s, v: V * fad(autoAt(t, b)) * fadeAt(t, b) }));
     }
     // everything between two song times (seconds), on a clock where the song starts at at0
     function schedule(from, to, at0, startedAt) {
