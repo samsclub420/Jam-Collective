@@ -185,8 +185,8 @@ export function initPads() {
   document.addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input,select,dialog')) return;
     if (e.target.closest?.('.pad') && (e.key === ' ' || e.key === 'Enter')) return; // a focused pad plays itself
-    if (app.role === 'synth' && !e.shiftKey && app.typing?.has(e.code)) { // Keys and Bass: the keyboard is a piano (− and = change octave)
-      e.preventDefault(); if (!e.repeat) { Engine.unlock(); app.typing.on(e.code); } return;
+    if (app.role === 'synth' && app.typing?.has(e.code)) { // Keys and Bass: the keyboard is a piano; hold ⇧ for an octave up (− and = move everything)
+      e.preventDefault(); if (!e.repeat) { Engine.unlock(); app.typing.on(e.code, e.shiftKey); } return;
     }
     const k = app.role === 'drums' ? KEYS.indexOf(e.key.toLowerCase()) : -1; // Drums: the 4×4 pads
     if (k >= 0 && !e.shiftKey) {

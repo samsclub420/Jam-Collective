@@ -24,7 +24,7 @@ export function initDrawer() {
   const TYPE_LABEL = []; for (const [code, i] of Object.entries(TYPE)) TYPE_LABEL[i] = code === 'Semicolon' ? ';' : code === 'Quote' ? "'" : code.replace(/^(Key|Digit)/, '');
   app.typing = {
     has: code => code in TYPE,
-    on(code) { const n = (app.octave + 2) * 12 + TYPE[code]; if (n < 0 || n > 127) return; on('kb' + code, n, box.querySelector('[data-n="' + n + '"]')); },
+    on(code, up) { const n = (app.octave + 2) * 12 + TYPE[code] + (up ? 12 : 0); if (n < 0 || n > 127) return; on('kb' + code, n); }, // ⇧ plays it an octave up
     off(code) { off('kb' + code); },
   };
   let shownFor = '';
@@ -67,19 +67,22 @@ export function initDrawer() {
       box.replaceChildren(...labels.map((l, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'dpad'; b.dataset.n = i; b.textContent = l; b.setAttribute('aria-label', 'Play ' + l); bind(b, i); return b; }));
       return;
     }
-    piano(box, 'drawer-keys piano');
+    piano(box, 'drawer-keys piano', 25);
   }
   // a two-octave piano: white keys in a row, black keys laid over them, each showing the computer key that plays it
-  function piano(container, cls) {
+  function piano(container, cls, count) {
     const base = (app.octave + 2) * 12, whites = [], blacks = [];
-    let w = 0;
-    for (let n = base; n < base + 25; n++) {
+    let w = 0, W = 0; for (let n = base; n < base + count; n++) if (!BLACK.includes(n % 12)) W++;
+    const half = 50 / W * 0.64; // a black key is about two-thirds of a white one, centred on the line between two whites
+    for (let n = base; n < base + count; n++) {
       const pc = n % 12, b = document.createElement('button'); b.type = 'button';
       b.setAttribute('aria-label', 'Play ' + PITCH[pc] + (Math.floor(n / 12) - 1));
-      if (BLACK.includes(pc)) { b.className = 'pk black'; b.style.left = 'calc(' + (w / 15 * 100) + '% - 1.6%)'; blacks.push(b); }
+      if (BLACK.includes(pc)) { b.className = 'pk black'; b.style.left = 'calc(' + (w / W * 100) + '% - ' + half + '%)'; b.style.width = 2 * half + '%'; blacks.push(b); }
       else { b.className = 'pk white'; if (pc === 0) { const c = document.createElement('span'); c.className = 'pk-c'; c.textContent = 'C' + (Math.floor(n / 12) - 1); b.append(c); } whites.push(b); w++; }
       b.dataset.n = n;
-      const letter = TYPE_LABEL[n - base]; if (letter) { const t = document.createElement('i'); t.className = 'pk-key'; t.textContent = letter; b.append(t); }
+      // the computer key that plays it: the home rows, then ⇧ with them for the octave above
+      const off = n - base, letter = off < 18 ? TYPE_LABEL[off] : TYPE_LABEL[off - 12] && '⇧' + TYPE_LABEL[off - 12];
+      if (letter) { const t = document.createElement('i'); t.className = 'pk-key'; t.textContent = letter; b.append(t); }
       bind(b, n);
     }
     container.className = cls;
@@ -91,7 +94,7 @@ export function initDrawer() {
   function renderPlay() {
     const s = app.currentSound(), key = s.id + '|' + app.role + '|' + app.octave;
     if (app.role === 'drums' || key === playFor) return;
-    playFor = key; piano($('play-piano'), 'play-piano');
+    playFor = key; piano($('play-piano'), 'play-piano', 30); // C to the F two and a half octaves up: everything the keys reach
   }
   document.querySelectorAll('#drawer [data-fam]').forEach(b => b.addEventListener('click', () => $({ drums: 'drums', bass: 'bass', keys: 'synth' }[b.dataset.fam]).click()));
   $('drawer-pick').addEventListener('click', () => $('sound-btn').click());
