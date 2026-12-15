@@ -97,6 +97,21 @@ export function initLooper() {
     const loopTempo = () => audioBpm || app.metro.tempo();
     let applyingRemote = false, remoteTransport = false;
     let odAt = null; // an overdub waiting for its count-in: when it starts (audio clock)
+    // Shared play: when beat 1 of the playing loop falls, on the wall clock (ms). If the sound stops and starts again
+    // (a page that hasn't been tapped yet, a phone waking up) the loop goes back to exactly where it should be.
+    let syncAt = null, pendingAt = null;
+    function realign() {
+      const c = ctx(); if (!c || c.state !== 'running' || state === 'stopped' || syncAt === null || busy()) return;
+      const o = c.currentTime + (syncAt - Date.now()) / 1000;
+      if (Math.abs(o - origin) < 0.03) return;
+      Engine.panic('loop'); layers.forEach(l => { if (l.kind === 'audio') stopAudio(l); });
+      origin = o; cursor = Math.floor((c.currentTime - origin) / period);
+    }
+    Engine.onState(s => {
+      if (s !== 'running') return;
+      if (pendingAt !== null) { const a = pendingAt; pendingAt = null; app.looper.joinAt(a); } // the partner pressed Play before this page had sound
+      else realign();
+    });
     // What you hear: not muted, and if anything is soloed, only the soloed tracks.
     // audition: a track the note editor is playing on its own (not saved, not part of undo)
     let audition = null;
@@ -155,6 +170,7 @@ export function initLooper() {
       if (Math.abs(p - period) > 1e-6) { // tempo changed: keep our place in the bar
         const pos = (c.currentTime - origin) / period;
         period = p; origin = c.currentTime - pos * period;
+        if (syncAt !== null) syncAt = Date.now() + (origin - c.currentTime) * 1000;
         Engine.setDelayTime(period * 0.75); // delay repeats on a dotted eighth
       }
       const nowBeat = (c.currentTime - origin) / period;
@@ -165,6 +181,7 @@ export function initLooper() {
       if (arec && c.currentTime >= arec.end + arec.lat + arec.tail + 0.06) finishAudio();
       const end = (c.currentTime + 0.1 - origin) / period;
       if (end <= cursor) return;
+      if (end - cursor > 2 && cursor >= 0) cursor = Math.floor(end - 0.1 / period); // fell behind (the tab slept): skip what was missed, don't play it all at once
       const L = span(), B = base();
       if (!range) for (let k = Math.ceil(cursor); k < end; k++) {
         const at = origin + k * period;
@@ -239,7 +256,8 @@ export function initLooper() {
       period = 60 / loopTempo(); Engine.setDelayTime(period * 0.75);
       origin = c.currentTime + 0.08 + (countIn ? 4 * period : 0);
       cursor = countIn ? -4 : 0;
-      if (!remoteTransport) app.partner?.loopGo?.(Date.now() + (origin - c.currentTime) * 1000); // in a room: both loops start on the same beat
+      syncAt = Date.now() + (origin - c.currentTime) * 1000;
+      if (!remoteTransport) app.partner?.loopGo?.(syncAt); // in a room: both loops start on the same beat
       timer = setInterval(tick, 25); tick();
       if (!raf) raf = requestAnimationFrame(draw);
       return true;
@@ -293,7 +311,7 @@ export function initLooper() {
       if (arec) { arec = null; Input.capture(false); }
       app.partner?.audioStop();
       if (overdub && state !== 'count') finalize(ctx().currentTime);
-      halt(); held.clear(); odAt = null;
+      halt(); held.clear(); odAt = null; syncAt = null; pendingAt = null;
       state = 'stopped'; overdub = false; firstTake = false; take = null;
       update();
     }
@@ -1014,13 +1032,15 @@ export function initLooper() {
       },
       // the partner pressed play (or record): start here on the same beat. at = when beat 1 falls, on our clock (ms)
       joinAt(at) {
-        const c = ctx(); if (!c || busy()) return;
+        const c = ctx();
+        if (!c || c.state !== 'running') { pendingAt = at; app.partner?.needSound?.(); return; } // starts the moment this page has sound
+        if (busy()) return;
         remoteTransport = true;
         try {
           if (app.song?.playing()) app.song.stop();
           Engine.unlock(); Click.stop(); halt();
           period = 60 / loopTempo(); Engine.setDelayTime(period * 0.75);
-          origin = c.currentTime + (at - Date.now()) / 1000;
+          origin = c.currentTime + (at - Date.now()) / 1000; syncAt = at;
           cursor = Math.max(-4, Math.floor((c.currentTime - origin) / period));
           state = 'play'; overdub = false; firstTake = false; take = null;
           timer = setInterval(tick, 25); tick();
@@ -1028,7 +1048,7 @@ export function initLooper() {
           update();
         } finally { remoteTransport = false; }
       },
-      remoteStop() { if (state === 'stopped' || busy()) return; remoteTransport = true; try { stop(); } finally { remoteTransport = false; } },
+      remoteStop() { pendingAt = null; if (state === 'stopped' || busy()) return; remoteTransport = true; try { stop(); } finally { remoteTransport = false; } },
       saved: () => saved, dirty: () => dirty && layers.length > 0,
       markSaved(s) { saved = s ? { id: s.id, name: s.name } : null; dirty = false; persist(false); },
       // The library changed a loop this one came from: follow a rename, or become unsaved if it was deleted.

@@ -1010,6 +1010,7 @@ export function initSong() {
       LoopSync.kick(); // to the cloud, and on to your other devices
       song.id = rec0.id; song.name = name; dirty = false; persist();
       app.library?.reload(); say('Saved “' + name + '”.');
+      app.partner?.saved?.('song', name); // in a room: your partner can save it too
     }
     saveBtn.addEventListener('click', () => save().catch(e => say(e.message || 'Saving the song didn’t work.', true)));
     nameIn.addEventListener('input', () => { song.name = nameIn.value; dirty = true; persist(); });

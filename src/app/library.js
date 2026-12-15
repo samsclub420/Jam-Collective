@@ -34,13 +34,26 @@ export function initLibrary() {
     }
 
     /* The header line and the name field follow the working loop. Cheap: called on every looper change. */
+    // In a room: the name the shared loop has (typed or saved on either device), until you start a new loop
+    let roomName = null;
+    function setRoomName(n) {
+      n = n ? cleanName(n) : null;
+      if (n === roomName) return;
+      roomName = n;
+      const sn = $('studio-name');
+      if (n && document.activeElement !== sn) { sn.value = n; sn.dataset.for = 'room'; }
+      refresh();
+    }
+    // the name to share: what's typed, else the saved name, else the room's
+    const projectName = () => cleanName($('studio-name').value) || looper()?.saved()?.name || roomName || '';
     function refresh() {
       const lp = looper(); if (!lp) return;
       const s = lp.saved(), dirty = lp.dirty(), has = lp.layers().length > 0;
+      const shownName = roomName && app.partner?.shared?.() ? roomName : null;
       const cur = $('lib-current');
       cur.textContent = s ? s.name + (dirty ? ' · edited' : '') : has ? 'Not saved' : loops.length ? plural(loops.length, 'loop') : '';
       cur.dataset.dirty = dirty ? '1' : '0';
-      $('proj-name').textContent = s ? s.name : has ? 'Untitled loop' : 'New loop';
+      $('proj-name').textContent = shownName || (s ? s.name : has ? 'Untitled loop' : 'New loop');
       $('proj-name').dataset.dirty = dirty ? '1' : '0';
       const key = s ? s.id + '\n' + s.name : '';
       if (key !== shownFor) { shownFor = key; nameIn.value = s ? s.name : ''; } // only when a different loop (or name) is on screen
@@ -52,9 +65,9 @@ export function initLibrary() {
       list.querySelectorAll('li').forEach(li => li.setAttribute('aria-current', String(Boolean(s) && li.dataset.id === s.id)));
       // Studio's own name field and Save button
       const sn = $('studio-name'), sb = $('studio-save');
-      if (document.activeElement !== sn && sn.dataset.for !== key) { sn.dataset.for = key; sn.value = s ? s.name : ''; }
+      if (document.activeElement !== sn && sn.dataset.for !== key && sn.dataset.for !== 'room') { sn.dataset.for = key; sn.value = s ? s.name : ''; }
       const renamed = s && cleanName(sn.value) && cleanName(sn.value) !== s.name;
-      const state = working ? 'saving' : !has ? 'empty' : s && !dirty && !renamed ? 'saved' : 'unsaved';
+      const state = working ? 'saving' : !has ? 'empty' : s && !dirty && !renamed && !(shownName && shownName !== s.name) ? 'saved' : 'unsaved';
       sb.dataset.state = state;
       sb.textContent = state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved ✓' : 'Save';
       sb.disabled = state === 'empty' || state === 'saving';
@@ -70,7 +83,7 @@ export function initLibrary() {
     // ＋ New loop in Make: a fresh, empty loop in one tap. Unsaved changes get one clear question: save, don't, or cancel.
     const nlDlg = $('newloop-dialog');
     function freshLoop(saved) {
-      looper().newLoop();
+      looper().newLoop(); roomName = null;
       $('studio-name').dataset.for = ''; $('studio-name').value = '';
       refresh(); app.View.show('looper');
       app.library.say(saved ? 'Saved “' + saved + '”. New loop: tap ● Record (or Enter) and play.' : 'New loop: tap ● Record (or Enter) and play.');
@@ -107,7 +120,10 @@ export function initLibrary() {
     });
     $('studio-save').addEventListener('click', quickSave);
     $('studio-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('studio-name').blur(); quickSave(); } if (e.key === 'Escape') { $('studio-name').dataset.for = ''; $('studio-name').blur(); refresh(); } });
-    $('studio-name').addEventListener('input', () => refresh());
+    $('studio-name').addEventListener('input', () => {
+      if (app.partner?.shared?.()) { const n = cleanName($('studio-name').value); if (n) roomName = n; } // both devices show the same name
+      refresh(); app.partner?.loopChanged?.();
+    }); // in a room: your partner sees the name as you type it
     // ⌘S / Ctrl+S saves whatever you're working on: the song on the Song tab, otherwise the loop
     document.addEventListener('keydown', e => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 's') return;
@@ -225,6 +241,7 @@ export function initLibrary() {
         await LoopLibrary.put(rec, audio);
         lp.markSaved(rec);
         nameIn.value = rec.name;
+        if (roomName !== null || app.partner?.shared?.()) { roomName = rec.name; $('studio-name').dataset.for = ''; app.partner?.saved?.('loop', rec.name); } // tell your partner
         say(prev ? 'Saved “' + rec.name + '”.' : 'Saved “' + rec.name + '” to this device.');
       });
     }
@@ -345,6 +362,6 @@ export function initLibrary() {
       if (what === 'loops' && !working) reload();
     });
     reload();
-    return { refresh, reload, say, uniqueName, saveLoop: () => quickSave() };
+    return { refresh, reload, say, uniqueName, saveLoop: () => quickSave(), setRoomName, projectName, clearRoomName: () => { roomName = null; refresh(); } };
   })();
 }

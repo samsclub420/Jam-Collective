@@ -97,6 +97,7 @@ export function initPartner() {
         const ms = Math.round(((c.outputLatency || 0) + (c.baseLatency || 0)) * 1000);
         return ms >= 60 ? ' · Your speakers or headphones add about ' + ms + ' ms of delay (Bluetooth does this; wired headphones or the built-in speakers react faster).' : '';
       }
+      paintSound();
       const silent = inRoom && !soundHere;
       Engine.setMuted(silent);
       document.body.toggleAttribute('data-silent', silent);
@@ -140,7 +141,7 @@ export function initPartner() {
     }
     // the shared project: the whole loop or song goes over after each change (a moment later, so quick edits travel together)
     let loopTimer = 0, songTimer = 0;
-    function sendLoop() { if (!paired()) return; send({ kind: 'loop-state', s: app.looper.sharedState() }); for (const l of app.looper.audioLayers()) audioShare(l); }
+    function sendLoop() { if (!paired()) return; send({ kind: 'loop-state', s: { ...app.looper.sharedState(), name: app.library?.projectName?.() || '' } }); for (const l of app.looper.audioLayers()) audioShare(l); }
     function sendSong() { if (!paired() || !app.song) return; send({ kind: 'song-state', s: app.song.sharedState() }); for (const a of app.song.audioList()) audioShare(a); }
     function sendProject() { sendLoop(); sendSong(); }
     function lead(mode, bpm) {
@@ -193,10 +194,35 @@ export function initPartner() {
       render();
     });
     Realtime.onEvent(d => receive(d));
+    // Browsers keep a page silent until you tap it. In a room that means hearing nothing from your partner,
+    // so say so plainly; the first tap or key anywhere turns the sound on.
+    function paintSound() {
+      const need = Boolean(code) && soundHere && Engine.state() !== 'running';
+      $('room-sound').hidden = !need;
+    }
+    $('room-sound').addEventListener('click', () => Engine.unlock().then(paintSound));
+    // Your partner saved the shared loop or song: you can keep your own copy, in your own library (and account)
+    let offered = null;
+    function offerSave(what, name) {
+      const mine = what === 'loop' ? (app.looper.saved() && !app.looper.dirty() && app.looper.saved().name === name) : (app.song && !app.song.unsaved() && app.song.currentId?.());
+      if (mine) return; // already saved here
+      offered = what;
+      $('room-saved-text').textContent = 'Your partner saved the ' + what + ' as “' + name + '”.';
+      $('room-saved-yes').textContent = 'Save mine too';
+      $('room-saved').hidden = false;
+    }
+    $('room-saved-yes').addEventListener('click', async () => {
+      $('room-saved').hidden = true;
+      try { if (offered === 'loop') await app.library?.saveLoop(); else if (offered === 'song') await app.song?.saveNow(); }
+      catch (e) { $('room-notice').textContent = e.message || 'Saving didn’t work.'; }
+    });
+    $('room-saved-x').addEventListener('click', () => { $('room-saved').hidden = true; });
+    Engine.onState(() => paintSound());
     function receive(d) {
       if (!d || typeof d !== 'object' || !paired()) return;
       if (typeof d.mid === 'string') { if (seen.has(d.mid)) return; seen.add(d.mid); if (seen.size > 600) seen.delete(seen.values().next().value); } // the second copy
       if (d.kind === 'rtc') { direct.handle(d); return; }
+      if (soundHere && Engine.state() !== 'running') paintSound(); // something to hear, but no sound yet
       if (Number.isFinite(d.t)) { const lag = Date.now() - d.t; skew = skew === null ? lag : Math.min(skew, lag); }
       if (d.v !== APP_BUILD && !warnedVersion) {
         warnedVersion = true;
@@ -295,7 +321,8 @@ export function initPartner() {
         if (l) { shared.delete(l.aid); audioShare(l); }
       }
       /* ---- the shared project: one loop and one song for both of you ---- */
-      else if (d.kind === 'loop-state' && d.s) app.looper.applyShared(d.s);
+      else if (d.kind === 'loop-state' && d.s) { app.looper.applyShared(d.s); if (typeof d.s.name === 'string' && d.s.name) app.library?.setRoomName(d.s.name); }
+      else if (d.kind === 'saved' && typeof d.name === 'string' && (d.what === 'loop' || d.what === 'song')) offerSave(d.what, d.name.slice(0, 60));
       else if (d.kind === 'song-state' && d.s) app.song?.applyShared(d.s);
       else if (d.kind === 'loop-go' && Number.isFinite(d.at)) app.looper.joinAt(theirToOurs(d.at)); // their beat 1, on our clock
       else if (d.kind === 'ping' && Number.isFinite(d.p0)) send({ kind: 'pong', p0: d.p0, p1: Date.now() });
@@ -327,9 +354,9 @@ export function initPartner() {
     const roomDlg = $('room-save-dialog');
     function cleanSlate() {
       const lp = app.looper, loopHas = lp.layers().length > 0, songHas = Boolean(app.song?.hasContent());
-      if (!loopHas && !songHas) return Promise.resolve(true);
+      if (!loopHas && !songHas) { app.library?.clearRoomName?.(); return Promise.resolve(true); }
       const unsaved = [lp.dirty() ? (lp.saved() ? 'your changes to “' + lp.saved().name + '”' : 'your loop') : null, app.song?.unsaved() ? 'your song' : null].filter(Boolean);
-      const clear = () => { if (lp.state() !== 'stopped') lp.togglePlay(); app.song?.stop(); lp.newLoop(); app.song?.clear(); app.library?.refresh(); };
+      const clear = () => { if (lp.state() !== 'stopped') lp.togglePlay(); app.song?.stop(); lp.newLoop(); app.song?.clear(); app.library?.clearRoomName?.(); };
       if (!unsaved.length) { clear(); return Promise.resolve(true); } // everything's saved: just start fresh
       $('room-save-text').textContent = 'A room starts with an empty project you both share. ' + unsaved.join(' and ').replace(/^./, c => c.toUpperCase()) + (unsaved.length > 1 ? ' aren’t' : ' isn’t') + ' saved yet.';
       return new Promise(res => {
@@ -413,7 +440,9 @@ export function initPartner() {
     }
     return {
       paired, transport: requested, shareSettings,
-      shared: () => paired(), // in a room the loop and song are one shared project
+      shared: () => paired(),
+      needSound: () => paintSound(),
+      saved(what, name) { if (paired()) send({ kind: 'saved', what, name }); }, // in a room the loop and song are one shared project
       clock: () => ({ offset, bestRtt, skew, lastRtt, link: direct.state(), route: direct.route() }),
       loopChanged() { if (!paired()) return; clearTimeout(loopTimer); loopTimer = setTimeout(sendLoop, 250); },
       songChanged() { if (!paired()) return; clearTimeout(songTimer); songTimer = setTimeout(sendSong, 300); },
