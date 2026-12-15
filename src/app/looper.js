@@ -94,6 +94,10 @@ export function initLooper() {
     // What you hear: not muted, and if anything is soloed, only the soloed tracks.
     // audition: a track the note editor is playing on its own (not saved, not part of undo)
     let audition = null;
+    // range: a section the note editor loops on its own ({ a, b } in beats), or null for the whole loop
+    let range = null;
+    const base = () => (range ? range.a : 0), span = () => (range ? range.b - range.a : len());
+    const loopBeat = v => { const S = span(); return base() + (((v % S) + S) % S); }; // beats since the start → place in the loop
     const audible = l => (audition != null ? l.id === audition : !l.muted && (!layers.some(x => x.solo) || l.solo));
 
     function clickAt(t, accent) {
@@ -125,10 +129,11 @@ export function initLooper() {
     // Schedule one track's notes from now up to where the scheduler has already reached (after an edit or a solo switch)
     function refill(l) {
       const c = ctx(); if (!c || state === 'stopped' || !audible(l)) return;
-      const from = Math.max(0, (c.currentTime + 0.005 - origin) / period), to = cursor, L = len();
+      const from = Math.max(0, (c.currentTime + 0.005 - origin) / period), to = cursor, L = span(), B = base();
       if (to <= from) return;
       for (let cyc = Math.floor(from / L); cyc * L < to; cyc++) for (const e of l.events) {
-        const abs = cyc * L + e.b;
+        if (e.b < B - 1e-9 || e.b >= B + L - 1e-9) continue;
+        const abs = cyc * L + (e.b - B);
         if (abs >= from && abs < to) fire(e, origin + abs * period, volOf(l), chOf(l));
       }
     }
@@ -149,12 +154,16 @@ export function initLooper() {
       if (arec && c.currentTime >= arec.end + arec.lat + arec.tail + 0.06) finishAudio();
       const end = (c.currentTime + 0.1 - origin) / period;
       if (end <= cursor) return;
-      const L = len();
-      for (let k = Math.ceil(cursor); k < end; k++) {
+      const L = span(), B = base();
+      if (!range) for (let k = Math.ceil(cursor); k < end; k++) {
         const at = origin + k * period;
         const inTake = arec && at >= arec.start - 0.005 && at < arec.end + arec.tail; // no click inside an audio take, so the mic can't record it
         if (inTake && !takeClick) continue;
         if (k < 0 || state === 'record' || state === 'count' || overdub || clickOn || inTake) clickAt(at, ((k % 4) + 4) % 4 === 0);
+      } else if (clickOn) { // a section: click on the loop's own beats inside it
+        for (let cyc = Math.floor(Math.max(cursor, 0) / L); cyc * L < end; cyc++) for (let j = Math.ceil(B - 1e-9); j < B + L - 1e-9; j++) {
+          const v = cyc * L + (j - B); if (v >= Math.max(cursor, 0) && v < end) clickAt(origin + v * period, j % 4 === 0);
+        }
       }
       const pool = [];
       for (const l of layers) strip(l);
@@ -163,7 +172,8 @@ export function initLooper() {
       const from = Math.max(cursor, 0);
       for (let cyc = Math.floor(from / L); cyc * L < end; cyc++) {
         for (const [e, g, ch] of pool) {
-          const abs = cyc * L + e.b;
+          if (e.b < B - 1e-9 || e.b >= B + L - 1e-9) continue; // outside the section being looped
+          const abs = cyc * L + (e.b - B);
           if (abs < from || abs >= end) continue;
           if (e.at !== undefined && abs < e.at + 0.5) continue; // a hit you just played isn't echoed back instantly
           fire(e, origin + abs * period, g, ch);
@@ -172,7 +182,7 @@ export function initLooper() {
       for (const l of layers) if (l.kind === 'audio' && l.live && !audible(l)) { stopAudio(l); app.partner?.audioStop(l.aid); }
       for (const l of layers) if (l.kind === 'audio' && audible(l) && l.pcm) {
         if (!Engine.alive(l.live)) l.live = startAudio(l, Math.max(c.currentTime + 0.03, origin));
-        for (let cyc = Math.ceil(from / L - 1e-9); cyc * L < end; cyc++) if (cyc * L >= from) cuePartner(l, origin + cyc * L * period, 0);
+        if (!range) for (let cyc = Math.ceil(from / L - 1e-9); cyc * L < end; cyc++) if (cyc * L >= from) cuePartner(l, origin + cyc * L * period, 0);
       }
       cursor = end;
     }
@@ -218,11 +228,13 @@ export function initLooper() {
     }
 
     function record() {
+      if (range) { range = null; if (state === 'play') { halt(); run(false); } } // recording always uses the whole loop
       if (layers.length) return overdubToggle();
       take = []; held.clear(); firstTake = true; overdub = false;
       if (run(true)) { state = 'count'; $('room-notice').textContent = ''; update(); }
     }
     function overdubToggle() {
+      if (range) { range = null; if (state === 'play') { halt(); run(false); } } // recording always uses the whole loop
       if (!layers.length && state === 'stopped') return record();
       if (state === 'play') {
         if (overdub) { overdub = false; finalize(ctx().currentTime); }
@@ -551,7 +563,7 @@ export function initLooper() {
       const beat = (c.currentTime - origin) / period, rec = state === 'record' || overdub || (arec && arec.live) || (state === 'count' && firstTake);
       pos.dataset.rec = rec ? '1' : '0';
       if (beat < 0) { ph.hidden = true; pos.innerHTML = 'Count ' + Math.min(4, Math.ceil(-beat)) + '<small>Get ready</small>'; return; }
-      const L = len(), p = beat % L;
+      const L = len(), p = loopBeat(beat);
       pos.innerHTML = (Math.floor(p / 4) + 1) + '.' + (Math.floor(p % 4) + 1) + '<small>' + (arec ? (arec.live ? 'Recording audio' : 'Audio at next bar 1') : rec ? 'Recording' : 'Playing') + '</small>';
       const ruler = $('lv-ruler'), wrap = $('lv-wrap');
       if (ruler.clientWidth) {
@@ -567,9 +579,10 @@ export function initLooper() {
     function startAudio(l, t) {
       const c = ctx(); if (!c || !l.pcm) return null;
       if (!l.buf) { l.buf = c.createBuffer(1, l.pcm.length, l.sr || c.sampleRate); l.buf.copyToChannel(l.pcm, 0); }
-      const offset = Math.max(0, (((t - origin) / period) % len()) * period);
+      const offset = Math.max(0, loopBeat((t - origin) / period) * period);
       strip(l);
-      const v = Engine.bufferAt(l.buf, t, offset, false, true, volOf(l), chOf(l));
+      const v = range ? Engine.bufferAt(l.buf, t, offset, false, true, volOf(l), chOf(l), range.a * period, range.b * period)
+        : Engine.bufferAt(l.buf, t, offset, false, true, volOf(l), chOf(l));
       cuePartner(l, t, offset);
       return v;
     }
@@ -586,6 +599,7 @@ export function initLooper() {
       if (!layers.some(x => x.kind === 'audio' && x !== l)) audioBpm = null;
     }
     function recordAudio(chosen) {
+      if (range) { range = null; if (state === 'play') { halt(); run(false); } } // recording always uses the whole loop
       if (arec) { arec = null; Input.capture(false); update(); return; } // tap again to cancel
       if (!chosen && !(skipAsk && Input.connected())) { openChooser(); return; } // pick the input first
       if (!Input.connected()) return;
@@ -893,8 +907,18 @@ export function initLooper() {
       },
       position() { // where the loop is, in beats, or null when stopped
         const c = ctx(); if (!c || state === 'stopped') return null;
-        const b = (c.currentTime - origin) / period; return b < 0 ? null : b % len();
+        const b = (c.currentTime - origin) / period; return b < 0 ? null : loopBeat(b);
       },
+      // Loop just a section (from the note editor), or the whole loop again with null. Playing jumps to its start.
+      setRange(r) {
+        const L = len();
+        const next = r && r.b - r.a >= 0.05 ? { a: Math.max(0, Math.min(L - 0.05, r.a)), b: Math.min(L, r.b) } : null;
+        if (!next && !range) return;
+        if (next && range && Math.abs(next.a - range.a) < 1e-6 && Math.abs(next.b - range.b) < 1e-6) return;
+        range = next;
+        if (state === 'play' && !overdub && !arec) { halt(); run(false); state = 'play'; update(); }
+      },
+      range: () => range,
       busy, snapshot, restore,
       newLoop() { restore({ bars, quant, tracks: [] }, new Map(), null); },
       saved: () => saved, dirty: () => dirty && layers.length > 0,

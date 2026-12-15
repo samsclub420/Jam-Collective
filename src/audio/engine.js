@@ -438,13 +438,13 @@ export const Engine = (() => {
   }
   // Recorded audio (guitar, mic) on the loop clock. It counts as loop sound for stop and mute.
   // loop = true: one source that wraps around by itself on the audio clock, so bar 1 never has a gap.
-  function bufferAt(buffer, at, offset = 0, remote = false, loop = false, gain = 1, ch) {
+  function bufferAt(buffer, at, offset = 0, remote = false, loop = false, gain = 1, ch, ls = 0, le = 0) {
     if (!ctx || (ctx.state !== 'running' && !offline)) return null;
     if (loop) offset = ((offset % buffer.duration) + buffer.duration) % buffer.duration;
     else if (offset >= buffer.duration) return null;
     const v = newVoice(-1, 127, remote ? remoteBank : loopBank, at, inputOf(ch)); v.loop = !remote; v.keep = true; v.scale = TAKE_LEVEL; v.gate.gain.value = fader(gain) * TAKE_LEVEL;
     const src = ctx.createBufferSource(); src.buffer = buffer;
-    if (loop) { src.loop = true; src.loopStart = 0; src.loopEnd = buffer.duration; }
+    if (loop) { src.loop = true; src.loopStart = ls; src.loopEnd = le > ls ? Math.min(le, buffer.duration) : buffer.duration; } // ls/le: loop just a section
     attach(v, src, [], at, loop ? 86400 : buffer.duration - offset, offset);
     v.t0 = at; v.off = offset; v.dur = buffer.duration;
     return v;

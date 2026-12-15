@@ -881,3 +881,17 @@ body[data-instrument="drums"] .drawer-oct{display:none}
 .notes-inspect{flex-wrap:nowrap;overflow-x:auto}
 .ni-hint{min-width:104px;white-space:nowrap}
 @media (max-width:899px){ .notes-inspect{flex-wrap:wrap} }
+
+/* ---- note editor: section strip and playhead ---- */
+.notes-grid{background-position:0 0,0 0,0 var(--top,0px)}
+.notes-ruler{position:sticky;top:0;z-index:5;height:var(--top,26px);background:#161617;border-bottom:1px solid var(--line);cursor:col-resize;touch-action:none}
+.notes-ruler>span{position:absolute;top:7px;margin-left:5px;font:600 10.5px/1 var(--sans);color:var(--soft);pointer-events:none}
+.notes-ruler>span.beat{color:var(--quiet);margin-left:-1px}
+.nr-sel{position:absolute;top:3px;bottom:3px;border-radius:7px;background:rgba(217,188,140,.32);border:1px solid var(--accent);box-sizing:border-box}
+.nr-edge{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize}
+.nr-edge.a{left:-5px}.nr-edge.b{right:-5px}
+.nr-x{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:18px;height:18px;border-radius:50%;border:0;background:var(--accent);color:var(--bg);font:700 13px/18px var(--sans);padding:0;cursor:pointer}
+.notes-range{position:absolute;top:var(--top,26px);bottom:0;background:rgba(217,188,140,.07);border-left:1px solid rgba(217,188,140,.45);border-right:1px solid rgba(217,188,140,.45);pointer-events:none}
+.notes-ph{z-index:6}
+.notes-ph.idle{background:rgba(217,188,140,.55);box-shadow:none}
+@media (max-width:899px){ .nr-x{width:22px;height:22px;line-height:22px} }

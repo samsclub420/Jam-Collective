@@ -11,6 +11,7 @@ import { app } from './app.js';
 const PITCH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 const BLACK = new Set([1, 3, 6, 8, 10]);
 const EDGE_MIN = 22; // px: notes at least this wide get stretch handles at both ends
+const TOP = 26;      // px: the strip along the top where you mark a section to loop
 
 export function initNotes() {
   const dialog = $('notes-dialog'), scroller = $('notes-scroll'), keys = $('notes-keys'), grid = $('notes-grid');
@@ -22,6 +23,7 @@ export function initNotes() {
   // Playing the track while you edit: solo plays just this track; started = this editor started the loop.
   let solo = store.get('notesSolo', true) !== false, started = false, raf = 0;
   let snap = 0.25, pxBeat = 72, rowH = 22, drag = null, zoom = 1;
+  let range = null; // the section Play loops, in beats ({ a, b }), or null for the whole loop
   let step = [1, 0.5, 0.25, 0.125, 0.0625, 0.01].includes(+store.get('noteStep', 0.125)) ? +store.get('noteStep', 0.125) : 0.125;
   // How long new notes are, in beats: the last length you picked or stretched to (a quarter note to start).
   let lastLen = +store.get('noteLen', 1) > 0.04 && +store.get('noteLen', 1) <= 16 ? +store.get('noteLen', 1) : 1;
@@ -52,10 +54,11 @@ export function initNotes() {
 
   function render() {
     layout();
-    const W = beats * pxBeat, H = rows.length * rowH;
-    grid.style.width = W + 'px'; grid.style.height = H + 'px';
+    const W = beats * pxBeat, H = rows.length * rowH + TOP;
+    grid.style.width = W + 'px'; grid.style.height = H + 'px'; grid.style.setProperty('--top', TOP + 'px');
+    keys.style.paddingTop = TOP + 'px';
     grid.style.setProperty('--beat', pxBeat + 'px'); grid.style.setProperty('--row', rowH + 'px');
-    keys.style.height = H + 'px';
+    keys.style.height = H + 'px'; keys.style.boxSizing = 'border-box';
     const names = role === 'drums' ? drumNames() : null;
     keys.replaceChildren(...rows.map(n => {
       const k = el('div', 'nk' + (role !== 'drums' && BLACK.has(n % 12) ? ' black' : '') + (role !== 'drums' && n % 12 === 0 ? ' c' : ''), role === 'drums' ? names[n] : label(n));
@@ -63,23 +66,33 @@ export function initNotes() {
       return k;
     }));
     const shade = el('div', 'notes-rows');
-    if (role !== 'drums') rows.forEach((n, i) => { if (BLACK.has(n % 12)) { const r = el('i'); r.style.top = i * rowH + 'px'; r.style.height = rowH + 'px'; shade.append(r); } });
-    const bars = el('div', 'notes-bars');
-    for (let b = 0; b < beats; b += 4) { const t = el('span', null, String(b / 4 + 1)); t.style.left = b * pxBeat + 'px'; bars.append(t); }
+    if (role !== 'drums') rows.forEach((n, i) => { if (BLACK.has(n % 12)) { const r = el('i'); r.style.top = TOP + i * rowH + 'px'; r.style.height = rowH + 'px'; shade.append(r); } });
+    // The strip on top: bar numbers, and the section Play loops (drag across it to mark one)
+    const bars = el('div', 'notes-ruler'); bars.id = 'notes-ruler';
+    bars.title = 'Drag across here to loop just this part. Click to loop one bar from there.';
+    for (let b = 0; b < beats; b++) { const t = el('span', b % 4 ? 'beat' : null, b % 4 ? '·' : String(b / 4 + 1)); t.style.left = b * pxBeat + 'px'; bars.append(t); }
+    let band = null;
+    if (range) {
+      const s = el('div', 'nr-sel'); s.style.left = range.a * pxBeat + 'px'; s.style.width = (range.b - range.a) * pxBeat + 'px';
+      const x = el('button', 'nr-x', '×'); x.type = 'button'; x.title = 'Loop the whole thing again'; x.setAttribute('aria-label', 'Loop the whole thing again');
+      s.append(el('i', 'nr-edge a'), el('i', 'nr-edge b'), x); bars.append(s);
+      band = el('div', 'notes-range'); band.style.left = range.a * pxBeat + 'px'; band.style.width = (range.b - range.a) * pxBeat + 'px';
+    }
     const notes = events.map((e, i) => {
       const d = role === 'drums' ? Math.max(snap || 0.25, 0.25) : (e.d ?? 0.5);
       const r = rowOf(e.n); if (r < 0) return null;
       const n = el('div', 'nn' + (sel === i ? ' sel' : ''));
       n.dataset.i = i;
-      n.style.left = e.b * pxBeat + 'px'; n.style.top = r * rowH + 1 + 'px';
+      n.style.left = e.b * pxBeat + 'px'; n.style.top = TOP + r * rowH + 1 + 'px';
       const wpx = Math.max(8, d * pxBeat - 2);
       n.style.width = wpx + 'px'; n.style.height = rowH - 2 + 'px';
       if (role !== 'drums' && wpx >= EDGE_MIN) n.append(el('i', 'nn-edge'), el('i', 'nn-edge nn-head')); // a handle at each end; tiny notes are all for moving
       return n;
     }).filter(Boolean);
-    const ph = el('div', 'notes-ph'); ph.id = 'notes-ph'; ph.hidden = true;
+    const ph = el('div', 'notes-ph'); ph.id = 'notes-ph';
     const st = scroller.scrollTop, sl = scroller.scrollLeft; // redrawing must never move what you're looking at
-    grid.replaceChildren(shade, bars, ...notes, ph);
+    grid.replaceChildren(bars, shade, ...(band ? [band] : []), ...notes, ph);
+    placeHead();
     scroller.scrollTop = st; scroller.scrollLeft = sl;
     delBtn.disabled = sel == null;
     // Length buttons: the selected note's length, or the length for new notes
@@ -128,7 +141,7 @@ export function initNotes() {
     });
   }
   function reveal(e) { // keep the note you're adjusting in view
-    const x = e.b * pxBeat, y = rowOf(e.n) * rowH;
+    const x = e.b * pxBeat, y = TOP + rowOf(e.n) * rowH;
     if (x < scroller.scrollLeft + 40 || x > scroller.scrollLeft + scroller.clientWidth - 80) scroller.scrollLeft = Math.max(0, x - scroller.clientWidth / 3);
     if (y < scroller.scrollTop + 10 || y > scroller.scrollTop + scroller.clientHeight - 40) scroller.scrollTop = Math.max(0, y - scroller.clientHeight / 2);
   }
@@ -192,14 +205,29 @@ export function initNotes() {
   function frame() {
     if (!dialog.open) { raf = 0; return; }
     raf = requestAnimationFrame(frame);
-    const p = app.looper.position(), ph = $('notes-ph');
-    if (ph) { ph.hidden = p == null; if (p != null) ph.style.left = p * pxBeat + 'px'; }
+    placeHead(true);
     paintPlay();
+  }
+  // The playhead is always on screen: where it's playing, or (stopped) where Play will start. The view follows it.
+  function placeHead(follow) {
+    const ph = $('notes-ph'); if (!ph) return;
+    const p = app.looper.position(), idle = p == null, at = idle ? (range ? range.a : 0) : p;
+    ph.classList.toggle('idle', idle); ph.style.left = at * pxBeat + 'px';
+    if (follow && !idle && !drag) {
+      const x = at * pxBeat, L = scroller.scrollLeft, w = scroller.clientWidth - 64;
+      if (x < L || x > L + w - 30) scroller.scrollLeft = Math.max(0, x - 40);
+    }
+  }
+  function setRange(r) {
+    range = r;
+    app.looper.setRange(r);
+    render();
+    info.textContent = r ? 'Looping ' + (r.b - r.a === 1 && r.a % 1 === 0 ? 'beat ' + fmt(r.a + 1) : 'beats ' + fmt(r.a + 1) + '–' + fmt(r.b)) + ' · × on the strip plays the whole loop' : events.length + (events.length === 1 ? ' note' : ' notes') + ' · whole loop';
   }
   $('notes-play').addEventListener('click', async () => {
     await Engine.unlock();
     if (app.looper.state() !== 'stopped') { app.looper.togglePlay(); started = false; }
-    else { app.looper.audition(solo ? layerId : null); app.looper.togglePlay(); started = true; }
+    else { app.looper.audition(solo ? layerId : null); app.looper.setRange(range); app.looper.togglePlay(); started = true; }
     paintPlay();
   });
   dialog.querySelectorAll('.notes-tools button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault())); // clicking doesn't leave focus on a button
@@ -211,13 +239,23 @@ export function initNotes() {
 
   function at(ev) {
     const r = grid.getBoundingClientRect();
-    return { x: (ev.clientX - r.left) / pxBeat, row: Math.floor((ev.clientY - r.top) / rowH) };
+    return { x: (ev.clientX - r.left) / pxBeat, row: Math.floor((ev.clientY - r.top - TOP) / rowH) };
   }
   // On a phone a finger on empty space scrolls; a quick tap there adds a note. A finger on a note moves it.
   let tap = null;
   grid.addEventListener('pointerdown', ev => {
     if (ev.button !== 0) return;
     Engine.unlock();
+    if (ev.target.closest('.nr-x')) { ev.preventDefault(); setRange(null); return; }
+    if (ev.target.closest('.notes-ruler')) { // mark the section to loop
+      ev.preventDefault();
+      const g = snap || 0.25, x = at(ev).x, sn = v => Math.max(0, Math.min(beats, Math.round(v / g) * g));
+      const edge = ev.target.closest('.nr-edge');
+      drag = edge && range ? { mode: 'range-edge', side: edge.classList.contains('a') ? 'a' : 'b', cx: ev.clientX, sn, g }
+        : { mode: 'range', a0: Math.max(0, Math.min(beats - g, Math.floor(x / g) * g)), cx: ev.clientX, sn, g, live: false };
+      try { grid.setPointerCapture(ev.pointerId); } catch {}
+      return;
+    }
     const hit0 = ev.target.closest('.nn');
     if (ev.pointerType === 'touch' && !hit0) { tap = { x: ev.clientX, y: ev.clientY, id: ev.pointerId }; return; }
     ev.preventDefault();
@@ -244,6 +282,19 @@ export function initNotes() {
   });
   grid.addEventListener('pointermove', ev => {
     if (!drag || drag.mode === 'none') return;
+    if (drag.mode === 'range' || drag.mode === 'range-edge') {
+      const x = at(ev).x, g = drag.g;
+      if (drag.mode === 'range') {
+        if (!drag.live && Math.abs(ev.clientX - drag.cx) < 6) return;
+        drag.live = true;
+        const a = Math.min(drag.a0, drag.sn(x)), b = Math.max(drag.a0 + g, drag.sn(x));
+        range = { a, b: Math.max(a + g, b) };
+      } else {
+        const v = drag.sn(x);
+        range = drag.side === 'a' ? { a: Math.min(v, range.b - g), b: range.b } : { a: range.a, b: Math.max(v, range.a + g) };
+      }
+      render(); return;
+    }
     const p = at(ev), e = events[drag.i], dx = ev.clientX - drag.cx, dy = ev.clientY - drag.cy;
     if (!drag.live) { // a click that wobbles a pixel or two is still a click
       if (Math.abs(dx) < (drag.added ? 8 : 5) && Math.abs(dy) < 6) return;
@@ -272,12 +323,18 @@ export function initNotes() {
       }
     }
   });
-  const end = () => { if (!drag) return; const changed = drag.moved, obj = events[drag.i]; if (drag.sized) setLast(obj.d); drag = null; Engine.panic('live'); if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = events.indexOf(obj); commit(); } render(); };
+  const end = () => {
+    if (drag && (drag.mode === 'range' || drag.mode === 'range-edge')) {
+      // a click on the strip (no drag): loop one bar from there
+      const r = drag.mode === 'range' && !drag.live ? { a: drag.a0, b: Math.min(beats, drag.a0 + 4) } : range;
+      drag = null; setRange(r); return;
+    }
+    if (!drag) return; const changed = drag.moved, obj = events[drag.i]; if (drag.sized) setLast(obj.d); drag = null; Engine.panic('live'); if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = events.indexOf(obj); commit(); } render(); };
   grid.addEventListener('pointerup', ev => {
     if (tap && tap.id === ev.pointerId) { // a tap on empty space: add a note there
       const moved = Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > 8; tap = null;
       if (moved) return;
-      const p = at(ev), n = rows[Math.max(0, Math.min(rows.length - 1, p.row))];
+      const p = at(ev); if (p.row < 0) return; const n = rows[Math.min(rows.length - 1, p.row)];
       const b = Math.max(0, Math.min(beats - (snap || 0.25), snap ? Math.floor(p.x / snap) * snap : q(p.x)));
       const e = { b: +b.toFixed(4), r: role, k: sound, n }; if (role !== 'drums') e.d = Math.min(lastLen, beats - e.b);
       events.push(e); hear(e); events.sort((a, c) => a.b - c.b || a.n - c.n); sel = events.indexOf(e); commit(); render();
@@ -343,7 +400,7 @@ export function initNotes() {
     if (dialog.open || layerId == null) return; // reopened before this ran, or already done
     Engine.panic('live');
     if (started && app.looper.state() !== 'stopped') app.looper.togglePlay();
-    started = false; app.looper.audition(null);
+    started = false; app.looper.audition(null); app.looper.setRange(null); range = null;
     if (!events.length) app.looper.removeLayerById(layerId);
     layerId = null;
   }
@@ -356,7 +413,7 @@ export function initNotes() {
     role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = app.looper.beats(); sel = null;
     title.textContent = l.name;
     dialog.showModal();
-    zoom = 1; rows = rowsFor(); measure(); render(); paintPlay();
+    zoom = 1; range = null; rows = rowsFor(); measure(); render(); paintPlay();
     if (app.looper.state() !== 'stopped') app.looper.audition(solo ? id : null);
     if (!raf) raf = requestAnimationFrame(frame);
     // start at the notes: scroll so the lowest-pitched cluster is in view
