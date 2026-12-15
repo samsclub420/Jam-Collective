@@ -1,0 +1,60 @@
+{
+ "v": 1,
+ "id": "alto-sax",
+ "name": "Alto Sax",
+ "category": "Brass & Winds",
+ "release": 0.25,
+ "gain": 1.0,
+ "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman",
+ "about": "Smooth alto saxophone.",
+ "samples": [
+  {
+   "note": 48,
+   "file": "C3.mp3"
+  },
+  {
+   "note": 51,
+   "file": "Eb3.mp3"
+  },
+  {
+   "note": 54,
+   "file": "Gb3.mp3"
+  },
+  {
+   "note": 57,
+   "file": "A3.mp3"
+  },
+  {
+   "note": 60,
+   "file": "C4.mp3"
+  },
+  {
+   "note": 63,
+   "file": "Eb4.mp3"
+  },
+  {
+   "note": 66,
+   "file": "Gb4.mp3"
+  },
+  {
+   "note": 69,
+   "file": "A4.mp3"
+  },
+  {
+   "note": 72,
+   "file": "C5.mp3"
+  },
+  {
+   "note": 75,
+   "file": "Eb5.mp3"
+  },
+  {
+   "note": 78,
+   "file": "Gb5.mp3"
+  },
+  {
+   "note": 81,
+   "file": "A5.mp3"
+  }
+ ]
+}

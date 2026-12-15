@@ -1,0 +1,80 @@
+{
+ "v": 1,
+ "id": "violin",
+ "name": "Violin",
+ "category": "Strings",
+ "release": 0.4,
+ "gain": 1.0,
+ "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman",
+ "about": "Solo violin.",
+ "samples": [
+  {
+   "note": 54,
+   "file": "Gb3.mp3"
+  },
+  {
+   "note": 57,
+   "file": "A3.mp3"
+  },
+  {
+   "note": 60,
+   "file": "C4.mp3"
+  },
+  {
+   "note": 63,
+   "file": "Eb4.mp3"
+  },
+  {
+   "note": 66,
+   "file": "Gb4.mp3"
+  },
+  {
+   "note": 69,
+   "file": "A4.mp3"
+  },
+  {
+   "note": 72,
+   "file": "C5.mp3"
+  },
+  {
+   "note": 75,
+   "file": "Eb5.mp3"
+  },
+  {
+   "note": 78,
+   "file": "Gb5.mp3"
+  },
+  {
+   "note": 81,
+   "file": "A5.mp3"
+  },
+  {
+   "note": 84,
+   "file": "C6.mp3"
+  },
+  {
+   "note": 87,
+   "file": "Eb6.mp3"
+  },
+  {
+   "note": 90,
+   "file": "Gb6.mp3"
+  },
+  {
+   "note": 93,
+   "file": "A6.mp3"
+  },
+  {
+   "note": 96,
+   "file": "C7.mp3"
+  },
+  {
+   "note": 99,
+   "file": "Eb7.mp3"
+  },
+  {
+   "note": 102,
+   "file": "Gb7.mp3"
+  }
+ ]
+}

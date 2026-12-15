@@ -8,6 +8,166 @@
    "size": 2012677,
    "about": "A concert grand, recorded note by note. Plays offline once it is on this device.",
    "credit": "Salamander Grand Piano by Alexander Holm, CC BY 3.0 (creativecommons.org/licenses/by/3.0)"
+  },
+  {
+   "id": "nylon-guitar",
+   "name": "Nylon Guitar",
+   "category": "Guitars",
+   "size": 292232,
+   "about": "Warm classical guitar.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "steel-guitar",
+   "name": "Steel Guitar",
+   "category": "Guitars",
+   "size": 316854,
+   "about": "Bright acoustic strum.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "clean-electric",
+   "name": "Clean Electric",
+   "category": "Guitars",
+   "size": 343608,
+   "about": "Clean electric guitar.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "electric-piano",
+   "name": "Electric Piano",
+   "category": "Keys",
+   "size": 514957,
+   "about": "A soft, bell-like electric piano.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "drawbar-organ",
+   "name": "Drawbar Organ",
+   "category": "Keys",
+   "size": 478057,
+   "about": "Classic organ.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "acoustic-bass",
+   "name": "Upright Bass",
+   "category": "Bass",
+   "size": 236173,
+   "about": "Plucked upright bass.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "finger-bass",
+   "name": "Finger Bass",
+   "category": "Bass",
+   "size": 257311,
+   "about": "Electric bass, played with fingers.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "synth-bass",
+   "name": "Synth Bass",
+   "category": "Bass",
+   "size": 289889,
+   "about": "Round analog-style bass.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "string-ensemble",
+   "name": "String Ensemble",
+   "category": "Strings",
+   "size": 537285,
+   "about": "A full string section.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "violin",
+   "name": "Violin",
+   "category": "Strings",
+   "size": 422361,
+   "about": "Solo violin.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "cello",
+   "name": "Cello",
+   "category": "Strings",
+   "size": 383775,
+   "about": "Solo cello.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "harp",
+   "name": "Harp",
+   "category": "Strings",
+   "size": 458850,
+   "about": "Concert harp.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "trumpet",
+   "name": "Trumpet",
+   "category": "Brass & Winds",
+   "size": 303796,
+   "about": "Solo trumpet.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "brass-section",
+   "name": "Brass Section",
+   "category": "Brass & Winds",
+   "size": 409360,
+   "about": "Big brass stabs and swells.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "alto-sax",
+   "name": "Alto Sax",
+   "category": "Brass & Winds",
+   "size": 307020,
+   "about": "Smooth alto saxophone.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "flute",
+   "name": "Flute",
+   "category": "Brass & Winds",
+   "size": 332605,
+   "about": "Concert flute.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "choir",
+   "name": "Choir",
+   "category": "Voices",
+   "size": 332605,
+   "about": "Voices singing \"aah\".",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "marimba",
+   "name": "Marimba",
+   "category": "Mallets",
+   "size": 260408,
+   "about": "Wooden mallet bars.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "vibraphone",
+   "name": "Vibraphone",
+   "category": "Mallets",
+   "size": 257960,
+   "about": "Shimmering metal bars.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
+  },
+  {
+   "id": "warm-pad",
+   "name": "Warm Pad",
+   "category": "Synths",
+   "size": 535595,
+   "about": "A soft, slow synth pad.",
+   "credit": "FluidR3 GM by Frank Wen, CC BY 3.0 (creativecommons.org/licenses/by/3.0), from midi-js-soundfonts by Benjamin Gleitzman"
   }
  ]
 }

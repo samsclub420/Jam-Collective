@@ -304,3 +304,10 @@ body:not([data-view="pads"]) .layer-strip{display:none !important}
 .sound-import{margin-top:12px;min-height:44px;padding:0 20px;border-radius:999px;border:1px dashed rgba(217,188,140,.55);background:transparent;color:var(--accent);font:600 13.5px/1 var(--sans)}
 #sounds-status{margin:0 0 6px}
 #sounds-status:empty{display:none}
+
+/* ---- phone: clear the clock and battery at the top; one home-indicator gap at the bottom, not two ---- */
+@media (max-width:899px){
+  .stage{padding-top:0;padding-bottom:0}
+  .bar{padding-top:max(calc(env(safe-area-inset-top,0px) + 14px),22px)}
+  .nav{padding-bottom:max(env(safe-area-inset-bottom,0px),8px)}
+}

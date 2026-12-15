@@ -59,9 +59,10 @@ export function initPlaces() {
           action: isCurrent('synth', 'pack:' + p.id) ? 'Playing' : 'Play', current: isCurrent('synth', 'pack:' + p.id), onAction: play('synth', 'pack:' + p.id) }));
 
       const more = catalog.filter(c => !installed.some(p => p.id === c.id));
-      if (more.length) {
-        out.push(el('h3', 'sounds-group', 'Get more'));
-        for (const c of more) {
+      const cats = [...new Set(more.map(c => c.category))];
+      for (const cat of cats) {
+        out.push(el('h3', 'sounds-group', 'Get · ' + cat));
+        for (const c of more.filter(x => x.category === cat)) {
           const r = row({ mark: c.name[0], role: 'pack', name: c.name, sub: c.category + ' · ' + mb(c.size) + (c.about ? ' · ' + c.about : ''),
             action: busy.has(c.id) ? Math.round(busy.get(c.id) * 100) + '%' : 'Get', onAction: busy.has(c.id) ? null : () => get(c) });
           r.querySelector('.sound-go').dataset.get = c.id; r.querySelector('.sound-go').classList.add('get');
@@ -77,7 +78,7 @@ export function initPlaces() {
       imp.addEventListener('click', () => { file.value = ''; file.click(); });
       out.push(el('p', 'note-small', 'Any recording works: a voice, a guitar note, a found sound. It plays at C on the middle of the keyboard and follows the key you pick.'), imp);
 
-      const credits = installed.filter(p => p.credit).map(p => p.name + ': ' + p.credit);
+      const credits = [...new Set(installed.filter(p => p.credit).map(p => p.credit))];
       if (credits.length) { out.push(el('h3', 'sounds-group', 'Credits')); for (const c of credits) out.push(el('p', 'note-small', c)); }
       list.replaceChildren(...out);
       $('sounds-status').textContent = note;

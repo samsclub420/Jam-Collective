@@ -41,7 +41,9 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     src/audio/input.js         audio input: mic or interface, recording, boost, permission
     src/audio/audio-store.js   saved audio takes (IndexedDB)
     src/audio/packs.js         instrument packs and your own sounds: download, store, decode (IndexedDB)
-    public/packs/              the pack catalog (index.json) and each pack's notes (grand-piano: Salamander, CC BY 3.0)
+    public/packs/              the pack catalog (index.json) and each pack's notes: grand-piano (Salamander, CC BY 3.0)
+                               and 20 General MIDI instruments (FluidR3 GM by Frank Wen, CC BY 3.0)
+                               and 20 General MIDI instruments (FluidR3 GM, CC BY 3.0); scratch script: see git log
     src/audio/click.js         metronome clock
     src/net/realtime.js        Supabase Realtime connection
     src/net/supabase.js        Supabase over fetch (Auth, the loops table, Storage)
