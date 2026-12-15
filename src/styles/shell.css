@@ -1397,3 +1397,9 @@ body[data-instrument="synth"] .play-piano-wrap{display:block}
 @media (max-width:899px){
   .play-piano{min-width:720px;min-height:200px}
 }
+/* Play: pads always fit the screen, long sound names wrap */
+.play-view{grid-template-columns:minmax(0,1fr)}
+.play-view .pads{grid-template-columns:repeat(4,minmax(0,1fr))}
+.play-view .pad-label{overflow-wrap:break-word}
+.play-view .play-head{min-width:0;flex-wrap:wrap}
+@media (max-width:899px){ .play-view .pad[data-long="true"] .pad-label{font-size:12px} }
