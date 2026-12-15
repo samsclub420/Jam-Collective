@@ -21,7 +21,8 @@ h2{font-size:22px}
 /* stage */
 .stage{height:100vh;height:100dvh;min-height:0;overflow:hidden;overscroll-behavior:none;
   display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;
-  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  /* top and bottom: the top bar and the nav already make room for the clock and the home bar */
+  padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   touch-action:pan-x pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .stage>header,.stage>main,.stage>footer{touch-action:none}
 

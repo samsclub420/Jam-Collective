@@ -858,10 +858,15 @@ export function initSong() {
       if (!rec && cursor > songBeats() * spb() + 0.3) stop();
     }
     function draw() {
-      if (!playing) { raf = 0; placeHeads(null); return; }
+      if (!playing) { raf = 0; placeHeads(null); if (app.looper?.state() === 'stopped') { $('count-in').hidden = true; $('count-in').textContent = ''; } return; }
       const t = Engine.ctx().currentTime - origin, b = t / spb();
-      if (t < from0) { timeEl.textContent = String(Math.min(4, Math.ceil((from0 - t) / spb()))); pos.textContent = rec ? 'Get ready…' : ''; placeHeads(startAt); }
-      else {
+      const ci = $('count-in');
+      if (t < from0) {
+        const n = String(Math.min(4, Math.ceil((from0 - t) / spb())));
+        timeEl.textContent = n; pos.textContent = rec ? 'Get ready…' : ''; placeHeads(startAt);
+        if (rec && ci.textContent !== n) { ci.hidden = false; ci.dataset.rec = '1'; ci.textContent = n; ci.classList.remove('beat'); void ci.offsetWidth; ci.classList.add('beat'); }
+      } else {
+        if (ci.textContent && app.looper?.state() === 'stopped') { ci.hidden = true; ci.textContent = ''; }
         timeEl.textContent = barBeat(b); pos.textContent = (rec ? '● Recording · ' : '') + posText(b);
         placeHeads(b);
         const x = HEAD() + b * ppb; if (x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80;

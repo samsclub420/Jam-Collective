@@ -96,6 +96,7 @@ export function initLooper() {
     };
     const loopTempo = () => audioBpm || app.metro.tempo();
     let applyingRemote = false, remoteTransport = false;
+    let odAt = null; // an overdub waiting for its count-in: when it starts (audio clock)
     // What you hear: not muted, and if anything is soloed, only the soloed tracks.
     // audition: a track the note editor is playing on its own (not saved, not part of undo)
     let audition = null;
@@ -160,6 +161,7 @@ export function initLooper() {
       if (state === 'count' && nowBeat >= 0) { state = firstTake ? 'record' : 'play'; update(); }
       if (state === 'record' && nowBeat >= len()) { finishFirstTake(); if (state === 'stopped') return; }
       if (arec && !arec.live && c.currentTime >= arec.start) { arec.live = true; update(); }
+      if (odAt !== null && c.currentTime >= odAt - 0.02) { odAt = null; overdub = true; take = []; held.clear(); update(); }
       if (arec && c.currentTime >= arec.end + arec.lat + arec.tail + 0.06) finishAudio();
       const end = (c.currentTime + 0.1 - origin) / period;
       if (end <= cursor) return;
@@ -168,7 +170,9 @@ export function initLooper() {
         const at = origin + k * period;
         const inTake = arec && at >= arec.start - 0.005 && at < arec.end + arec.tail; // no click inside an audio take, so the mic can't record it
         if (inTake && !takeClick) continue;
-        if (k < 0 || state === 'record' || state === 'count' || overdub || clickOn || inTake) clickAt(at, ((k % 4) + 4) % 4 === 0);
+        // the 4 beats before a take that starts while the loop plays: its count-in
+        const counting = (odAt !== null && at >= odAt - 4 * period - 0.01 && at < odAt - 0.01) || (arec && !arec.live && at >= arec.start - 4 * period - 0.01 && at < arec.start - 0.01);
+        if (k < 0 || state === 'record' || state === 'count' || overdub || clickOn || inTake || counting) clickAt(at, ((k % 4) + 4) % 4 === 0);
       } else if (clickOn) { // a section: click on the loop's own beats inside it
         for (let cyc = Math.floor(Math.max(cursor, 0) / L); cyc * L < end; cyc++) for (let j = Math.ceil(B - 1e-9); j < B + L - 1e-9; j++) {
           const v = cyc * L + (j - B); if (v >= Math.max(cursor, 0) && v < end) clickAt(origin + v * period, j % 4 === 0);
@@ -212,8 +216,9 @@ export function initLooper() {
       const dots = $('beat-dots'), ci = $('count-in');
       if (beat === null) { dots.hidden = true; ci.hidden = true; ci.textContent = ''; beatKey = ''; return; }
       let count = beat < 0 ? Math.min(4, Math.ceil(-beat)) : 0;
+      if (!count && odAt !== null) { const left = (odAt - ctx().currentTime) / period; if (left > 0 && left <= 4) count = Math.ceil(left); }
       if (!count && arec && !arec.live) { const left = (arec.start - ctx().currentTime) / period; if (left > 0 && left <= 4) count = Math.ceil(left); } // an audio take about to start
-      const rec = state === 'record' || overdub || Boolean(arec) || (state === 'count' && firstTake);
+      const rec = state === 'record' || overdub || Boolean(arec) || odAt !== null || (state === 'count' && firstTake);
       const p = beat < 0 ? null : loopBeat(beat), on = count ? 4 - count : Math.floor(p % 4);
       const key = count + '|' + on + '|' + (p === null ? '' : Math.floor(p / 4)) + '|' + rec;
       if (key === beatKey) return;
@@ -267,7 +272,11 @@ export function initLooper() {
       if (!layers.length && state === 'stopped') return record();
       if (state === 'play') {
         if (overdub) { overdub = false; finalize(ctx().currentTime); }
-        else { overdub = true; take = []; held.clear(); }
+        else if (odAt !== null) odAt = null; // pressed again during the count-in: cancel
+        else { // count in on the metronome: the take starts on the next bar's 1 that's at least 4 beats away
+          const c = ctx(), nowBeat = (c.currentTime - origin) / period;
+          odAt = origin + (Math.ceil((nowBeat + 4 - 0.05) / 4) * 4) * period;
+        }
         update();
       } else if (state === 'stopped') {
         overdub = true; take = []; held.clear(); firstTake = false;
@@ -284,7 +293,7 @@ export function initLooper() {
       if (arec) { arec = null; Input.capture(false); }
       app.partner?.audioStop();
       if (overdub && state !== 'count') finalize(ctx().currentTime);
-      halt(); held.clear();
+      halt(); held.clear(); odAt = null;
       state = 'stopped'; overdub = false; firstTake = false; take = null;
       update();
     }
@@ -299,6 +308,8 @@ export function initLooper() {
     function clear() { stop(); layers.forEach(l => { dropAudio(l); Engine.dropStrip(chOf(l)); }); layers = []; audioBpm = null; saved = null; persist(); update(); } // what you record next is a new loop
 
     function noteOn(pad, ev, ago = 0) {
+      // a hit a hair before the count-in's "1" belongs to the take
+      if (odAt !== null && ctx() && (odAt - ctx().currentTime) / period <= 0.25) { odAt = null; overdub = true; take = []; held.clear(); update(); }
       if (!take || !(state === 'record' || state === 'count' || overdub)) return;
       const c = ctx(); if (!c) return;
       const t = c.currentTime - ago;
@@ -326,13 +337,13 @@ export function initLooper() {
       else if (state === 'count') btn.textContent = 'Count 4';
       btn.setAttribute('aria-label', 'Looper, ' + (running ? (state === 'record' || overdub ? 'recording' : 'playing') : has ? layers.length + ' layers, stopped' : 'empty'));
       recBtn.hidden = !has && !running;
-      recBtn.textContent = overdub || state === 'record' ? 'Done' : has ? 'Overdub' : 'Rec';
+      recBtn.textContent = overdub || state === 'record' ? 'Done' : odAt !== null ? 'Counting' : has ? 'Overdub' : 'Rec';
       recBtn.setAttribute('aria-pressed', String(overdub || state === 'record'));
       recBtn.disabled = state === 'record';
       playBtn.hidden = !has && !running;
       playBtn.textContent = running ? 'Stop' : 'Play';
-      mainRec.textContent = overdub ? '■ Done' : state === 'record' ? '● Recording' : has ? '● Overdub' : '● Record';
-      mainRec.setAttribute('aria-pressed', String(overdub || state === 'record' || (state === 'count' && firstTake)));
+      mainRec.textContent = overdub ? '■ Done' : odAt !== null ? '● Counting…' : state === 'record' ? '● Recording' : has ? '● Overdub' : '● Record';
+      mainRec.setAttribute('aria-pressed', String(overdub || odAt !== null || state === 'record' || (state === 'count' && firstTake)));
       mainRec.disabled = state === 'record' || state === 'count';
       mainPlay.textContent = running ? '■ Stop' : '▶ Play';
       mainPlay.setAttribute('aria-pressed', String(running));
@@ -820,7 +831,7 @@ export function initLooper() {
     document.addEventListener('visibilitychange', () => { if (document.hidden && state !== 'stopped') stop(); });
 
     /* ---- saved loops: copy the loop out to the library, and back in ---- */
-    const busy = () => state === 'record' || state === 'count' || overdub || Boolean(arec);
+    const busy = () => state === 'record' || state === 'count' || overdub || odAt !== null || Boolean(arec);
     // Everything needed to rebuild this loop: tracks with mute, solo and volume, tempo, bars, snap, and each take's audio.
     async function snapshot() {
       const audio = new Map(), tracks = [];

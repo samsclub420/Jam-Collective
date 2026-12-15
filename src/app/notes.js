@@ -102,6 +102,8 @@ export function initNotes() {
     grid.replaceChildren(bars, shade, ...(band ? [band] : []), ...notes, ph);
     placeHead();
     scroller.scrollTop = st; scroller.scrollLeft = sl;
+    $('notes-dup').disabled = !picked.size && !(range && events.some(e => e.b >= range.a && e.b < range.b));
+    $('notes-dup').textContent = picked.size > 1 ? 'Duplicate ' + picked.size : picked.size ? 'Duplicate note' : range ? 'Duplicate section' : 'Duplicate';
     delBtn.disabled = !picked.size; delBtn.textContent = picked.size > 1 ? 'Delete ' + picked.size + ' notes' : 'Delete note';
     // Length buttons: the selected note's length, or the length for new notes
     $('notes-len').hidden = role === 'drums';
@@ -412,6 +414,33 @@ export function initNotes() {
     commit(); render();
   }
   delBtn.addEventListener('click', del);
+  // Duplicate: the selected notes (or every note in the marked section) are copied right after themselves.
+  // A section's copy fills the next stretch of the same length, and the marked section moves onto it, so pressing again keeps going.
+  function dup() {
+    const inRange = e => range && e.b >= range.a - 1e-6 && e.b < range.b - 1e-6;
+    const list = picked.size ? chosen() : range ? events.filter(inRange) : [];
+    if (!list.length) return;
+    const g = snap || 0.25, span = Math.max(...list.map(e => e.b + (role === 'drums' ? g : e.d ?? 0.5))) - Math.min(...list.map(e => e.b));
+    // how far the copy moves, in musical steps: a grid step, a beat, two beats, then whole bars
+    const musical = span <= g + 1e-6 ? g : span <= 1 + 1e-6 ? 1 : span <= 2 + 1e-6 ? 2 : Math.ceil(span / 4 - 1e-6) * 4;
+    const whole = range && list.every(inRange), step = whole ? range.b - range.a : musical;
+    const copies = [], lost = list.filter(e => e.b + step >= beats - 1e-6).length;
+    for (const e of list) {
+      const b = e.b + step; if (b >= beats - 1e-6) continue;
+      const c = { ...e, b }; if (c.d !== undefined) c.d = Math.max(0.05, Math.min(c.d, beats - b));
+      copies.push(c);
+    }
+    if (!copies.length) { info.textContent = 'There’s no room after these notes: the ' + (ext ? 'block' : 'loop') + ' ends there.'; return; }
+    if (whole) { const a = range.a + step, b2 = range.b + step; events = events.filter(e => !(e.b >= a - 1e-6 && e.b < b2 - 1e-6)); } // the copy replaces what was there
+    else events = events.filter(e => !copies.some(c => c.n === e.n && Math.abs(c.b - e.b) < 1e-6)); // no doubled notes
+    events.push(...copies); events.sort((a, c) => a.b - c.b || a.n - c.n);
+    picked = new Set(copies); sel = events.indexOf(copies[0]);
+    commit();
+    if (whole && range.b + step <= beats + 1e-6) setRange({ a: range.a + step, b: range.b + step }); else render();
+    reveal(copies[0]);
+    info.textContent = 'Duplicated ' + copies.length + (copies.length === 1 ? ' note' : ' notes') + (lost ? ' · ' + lost + ' didn’t fit before the end' : '') + ' · ⌘Z undoes';
+  }
+  $('notes-dup').addEventListener('click', dup);
   dialog.addEventListener('keydown', ev => {
     // Space plays or stops here too, and never re-presses the button you clicked last
     if (ev.key === ' ' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.target.closest('select,input,textarea')) {
@@ -441,6 +470,7 @@ export function initNotes() {
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'a' && !ev.target.closest('select,input,textarea')) { // select every note
       ev.preventDefault(); picked = new Set(events); sel = events.length ? 0 : null; render(); return;
     }
+    if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && ev.key.toLowerCase() === 'd' && !ev.target.closest('select,input,textarea')) { ev.preventDefault(); ev.stopPropagation(); dup(); return; }
     if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); ev.stopPropagation(); (ev.shiftKey ? redo : undo)(); }
     else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); ev.stopPropagation(); redo(); }
   });
