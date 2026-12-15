@@ -1513,3 +1513,7 @@ body[data-view="song"] .beat-dots{display:none}
 @keyframes count-beat{from{opacity:.85;transform:scale(1.12)}to{opacity:.22;transform:scale(1)}}
 @media (max-width:899px){ .beat-dots{margin-left:6px;gap:5px} .beat-dots b{min-width:0;font-size:11px} }
 @media (prefers-reduced-motion:reduce){ .count-in.beat{animation:none;opacity:.5} }
+
+/* how the two devices in a room are linked */
+.partner-link{margin:-4px 0 0;font:600 12px/1.4 var(--sans);color:var(--quiet)}
+.partner-link::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:7px;vertical-align:1px}

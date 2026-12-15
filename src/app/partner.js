@@ -3,6 +3,7 @@ import { APP_BUILD } from '../config.js';
 import { Click } from '../audio/click.js';
 import { Engine } from '../audio/engine.js';
 import { Realtime } from '../net/realtime.js';
+import { Direct } from '../net/direct.js';
 import { app } from './app.js';
 
 export function initPartner() {
@@ -81,6 +82,7 @@ export function initPartner() {
       opener.dataset.paired = paired() ? 'yes' : 'no';
       const plabel = paired() ? 'Partner connected' : inRoom ? 'Partner · ' + (count === 1 ? 'waiting' : 'connecting') : 'Partner Jam';
       opener.querySelector('.lbl').textContent = plabel; opener.setAttribute('aria-label', plabel);
+      $('partner-link').hidden = !paired(); if (paired()) $('partner-link').textContent = linkText();
       $('partner-status').textContent = !Realtime.configured
         ? 'Partner Jam needs a Supabase project. Put your project URL and anon key in SUPABASE_URL and SUPABASE_ANON_KEY at the top of the script. Pads, synth and metronome all work without it.'
         : status || (invite ? 'Join to hear each other’s instruments and the shared metronome.'
@@ -108,7 +110,29 @@ export function initPartner() {
       $('partner-leave').hidden = !inRoom;
       if (canInvite) { $('partner-code').textContent = code; $('partner-url').value = link(code); }
     }
-    const send = d => paired() && Realtime.send({ ...d, v: APP_BUILD, t: Date.now() });
+    // Live things (hits, stop-all, shared play/stop, clock pings) go both ways at once: straight to the other device
+    // when the direct link is up, and through the server. The first copy to arrive is used, the other is ignored.
+    const FAST = new Set(['note', 'panic', 'ping', 'pong', 'loop-go', 'loop-stop']);
+    const meId = Math.random().toString(36).slice(2, 8), seen = new Set();
+    let mid = 0, lastRtt = null;
+    const send = d => {
+      if (!paired()) return false;
+      const m = { ...d, v: APP_BUILD, t: Date.now() };
+      if (FAST.has(d.kind)) { m.mid = meId + (++mid); direct.send(m); }
+      return Realtime.send(m);
+    };
+    const direct = Direct({
+      signal: m => send({ kind: 'rtc', ...m }),
+      onMessage: d => receive(d),
+      onState: s => { if (s === 'open') pingSeries(); render(); } // a faster path: measure the clocks again
+    });
+    // how the two devices are linked, for the room window
+    function linkText() {
+      const ms = lastRtt !== null ? ' · about ' + Math.max(1, Math.round(lastRtt / 2)) + ' ms each way' : '';
+      if (direct.open()) return { local: 'Direct link on the same network', internet: 'Direct link over the internet', relay: 'Linked through a relay' }[direct.route()] + ms;
+      if (direct.state() === 'connecting') return 'Through the server' + ms + ' · finding a direct link…';
+      return 'Through the server' + ms + (direct.state() === 'failed' ? ' · no direct route between these networks' : '');
+    }
     function shareSettings() { if (index === 0) send({ kind: 'settings', instrument: app.role, tuning: { key: app.key, scale: app.scale, octave: app.octave } }); }
     function sendRoomState() {
       shareSettings();
@@ -157,17 +181,22 @@ export function initPartner() {
           lastInfo = ''; app.looper.refresh();
           if (index === 0) { sendRoomState(); sendProject(); } else send({ kind: 'ready' });
           offset = null; pingSeries(); // line up the two clocks so shared play starts on the same beat
+          seen.clear(); lastRtt = null;
+          if (index === 0) setTimeout(() => { if (paired()) direct.start(true); }, 900); // then try for a direct link
           $('room-notice').textContent = 'You’re in the room: the loop and song are shared.';
           if (dialog.open) dialog.close();
         }
       } else {
-        if (was) { Engine.panic('remote'); transport = null; theirs = null; app.looper.refresh(); }
+        if (was) { Engine.panic('remote'); transport = null; theirs = null; direct.stop(); app.looper.refresh(); }
         status = 'Your partner can open the room link or type the code.';
       }
       render();
     });
-    Realtime.onEvent(d => {
+    Realtime.onEvent(d => receive(d));
+    function receive(d) {
       if (!d || typeof d !== 'object' || !paired()) return;
+      if (typeof d.mid === 'string') { if (seen.has(d.mid)) return; seen.add(d.mid); if (seen.size > 600) seen.delete(seen.values().next().value); } // the second copy
+      if (d.kind === 'rtc') { direct.handle(d); return; }
       if (Number.isFinite(d.t)) { const lag = Date.now() - d.t; skew = skew === null ? lag : Math.min(skew, lag); }
       if (d.v !== APP_BUILD && !warnedVersion) {
         warnedVersion = true;
@@ -272,7 +301,9 @@ export function initPartner() {
       else if (d.kind === 'ping' && Number.isFinite(d.p0)) send({ kind: 'pong', p0: d.p0, p1: Date.now() });
       else if (d.kind === 'pong' && Number.isFinite(d.p0) && Number.isFinite(d.p1)) {
         const now = Date.now(), rtt = now - d.p0;
+        if (rtt >= 0) lastRtt = lastRtt === null ? rtt : Math.round(lastRtt * 0.6 + rtt * 0.4);
         if (rtt >= 0 && rtt < bestRtt) { bestRtt = rtt; offset = d.p1 - (d.p0 + rtt / 2); }
+        if (dialog.open) render();
       }
       else if (d.kind === 'loop-stop') app.looper.remoteStop();
       else if (d.kind === 'transport' && index === 1 && ['off', 'count', 'continuous'].includes(d.mode) && Number.isFinite(d.bpm)) {
@@ -290,7 +321,7 @@ export function initPartner() {
           if (other !== app.role) { app.releaseAll(); app.role = other; app.showInstrument(); }
         }
       }
-    });
+    }
 
     // A room starts with an empty, shared project: offer to save what's here, then clear it
     const roomDlg = $('room-save-dialog');
@@ -334,7 +365,7 @@ export function initPartner() {
     }
     function leave(message, forget) {
       const prev = code;
-      Realtime.disconnect(); code = null; index = -1; count = 0; transport = null;
+      direct.stop(); Realtime.disconnect(); code = null; index = -1; count = 0; transport = null;
       Engine.panic('remote'); Click.stop();
       remoteAudio.clear(); shared.clear(); asked.clear(); pendingPlay.clear(); theirs = null; skew = null; warnedVersion = false; app.looper.refresh();
       if (forget) { invite = null; store.set('roomOf', null); try { history.replaceState(null, '', location.pathname); } catch {} }
@@ -383,7 +414,7 @@ export function initPartner() {
     return {
       paired, transport: requested, shareSettings,
       shared: () => paired(), // in a room the loop and song are one shared project
-      clock: () => ({ offset, bestRtt, skew }),
+      clock: () => ({ offset, bestRtt, skew, lastRtt, link: direct.state(), route: direct.route() }),
       loopChanged() { if (!paired()) return; clearTimeout(loopTimer); loopTimer = setTimeout(sendLoop, 250); },
       songChanged() { if (!paired()) return; clearTimeout(songTimer); songTimer = setTimeout(sendSong, 300); },
       loopGo(at) { if (paired()) send({ kind: 'loop-go', at }); },
