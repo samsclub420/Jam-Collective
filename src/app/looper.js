@@ -1,0 +1,702 @@
+import { $, store } from '../lib/dom.js';
+import { AudioStore } from '../audio/audio-store.js';
+import { Click } from '../audio/click.js';
+import { Engine } from '../audio/engine.js';
+import { Input } from '../audio/input.js';
+import { app } from './app.js';
+
+export function initLooper() {
+  /* ---- looper: records pad hits (not audio), so loops follow the tempo and stay tiny ---- */
+  app.looper = (() => {
+    const dialog = $('loop-dialog'), btn = $('loop'), recBtn = $('loop-rec'), playBtn = $('loop-play');
+    const mainRec = $('loop-main-rec'), mainPlay = $('loop-main-play');
+    const okEvent = e => e && Number.isFinite(e.b) && e.b >= 0 && ['drums', 'synth'].includes(e.r) && Number.isInteger(e.n);
+    const stored = store.get('loop', {}) || {};
+    let bars = [1, 2, 4, 8].includes(stored.bars) ? stored.bars : 2;
+    let quant = [0, 2, 4].includes(stored.quant) ? stored.quant : 4; // hits snap to 1/(4*quant) notes; 0 = off
+    let clickOn = stored.click !== false;
+    // A layer is one take: { id, name, muted, events }. Each event keeps its own sound, so layers can mix kits and synths.
+    const soundName = id => [...app.catalogs.drums, ...app.catalogs.synth].find(s => s.id === id)?.name || id;
+    const nameFor = events => [...new Set(events.map(e => soundName(e.k)))].join(' + ');
+    let nextId = 1;
+    const makeLayer = (events, muted = false, vol = 1) => ({ id: nextId++, name: nameFor(events), muted, solo: false, vol, events });
+    const audioLayer = (aid, name, muted, sr, pcm, vol = 1) => ({ id: nextId++, kind: 'audio', aid, name, muted, solo: false, vol, sr, pcm, events: [] });
+    const volOf = l => Number.isFinite(l.vol) ? Math.max(0, Math.min(1, l.vol)) : 1;
+    let audioBpm = Number.isFinite(stored.audioBpm) && stored.audioBpm > 0 ? stored.audioBpm : null; // audio can't stretch, so it holds the tempo
+    let layers = Array.isArray(stored.layers) ? stored.layers
+      .map(l => Array.isArray(l) ? makeLayer(l.filter(okEvent))
+        : l && l.kind === 'audio' && typeof l.aid === 'string' ? audioLayer(l.aid, String(l.name || 'Audio'), Boolean(l.muted), +l.sr || 0, null, volOf(l))
+        : l && Array.isArray(l.events) ? makeLayer(l.events.filter(okEvent), Boolean(l.muted), volOf(l)) : null)
+      .filter(l => l && (l.kind === 'audio' || l.events.length)) : [];
+    if (!layers.some(l => l.kind === 'audio')) audioBpm = null;
+    let arec = null, nudge = (+store.get('inputNudge', 0) || 0) / 1000;
+    let takeClick = store.get('takeClick', false) === true;
+    let state = 'stopped';           // stopped | count | record (first take) | play
+    let overdub = false, firstTake = false, take = null;
+    const held = new Map();           // pad -> synth event waiting for its release
+    let origin = 0, period = 0.5, cursor = 0, timer = 0, raf = 0;
+    const len = () => bars * 4;
+    const ctx = () => Engine.ctx();
+    const persist = () => store.set('loop', { bars, quant, click: clickOn, audioBpm,
+      layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, vol: l.vol, sr: l.sr } : { muted: l.muted, vol: l.vol, events: l.events }) });
+    const loopTempo = () => audioBpm || app.metro.tempo();
+    // What you hear: not muted, and if anything is soloed, only the soloed tracks.
+    const audible = l => !l.muted && (!layers.some(x => x.solo) || l.solo);
+
+    function clickAt(t, accent) {
+      const c = ctx(), o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = accent ? 1510 : 1030;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(accent ? 0.30 : 0.22, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.033);
+      o.connect(g).connect(Engine.clickOut());
+      o.onended = () => { o.disconnect(); g.disconnect(); };
+      o.start(t); o.stop(t + 0.035);
+    }
+    function fire(e, at, g = 1) {
+      const c = ctx(), t = Math.max(at, c.currentTime);
+      if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, t, g);
+      else Engine.synthAt(e.k, e.n, 105, t, Math.max(0.05, (e.d ?? 0.5) * period), g);
+      const dur = (e.d ?? 0.5) * period;
+      setTimeout(() => {
+        if (state === 'stopped') return;
+        // Your partner hears the loop as it plays here.
+        const note = e.r === 'drums' ? 36 + e.n : e.n;
+        app.partner?.note('on', e.r, e.k, note, true);
+        if (e.r === 'synth') setTimeout(() => app.partner?.note('off', e.r, e.k, note, true), dur * 1000);
+        if (e.r !== app.role) return;
+        const i = e.r === 'drums' ? e.n : app.notes.indexOf(e.n);
+        if (i >= 0) app.flash(i, 'loop');
+      }, (t - c.currentTime) * 1000);
+    }
+    // Lookahead scheduler: 25 ms timer, 100 ms window, all times on the audio clock.
+    function tick() {
+      const c = ctx();
+      if (!c || c.state !== 'running') return;
+      const p = 60 / loopTempo();
+      if (Math.abs(p - period) > 1e-6) { // tempo changed: keep our place in the bar
+        const pos = (c.currentTime - origin) / period;
+        period = p; origin = c.currentTime - pos * period;
+      }
+      const nowBeat = (c.currentTime - origin) / period;
+      if (state === 'count' && nowBeat >= 0) { state = firstTake ? 'record' : 'play'; update(); }
+      if (state === 'record' && nowBeat >= len()) { finishFirstTake(); if (state === 'stopped') return; }
+      if (arec && !arec.live && c.currentTime >= arec.start) { arec.live = true; update(); }
+      if (arec && c.currentTime >= arec.end + arec.lat + arec.tail + 0.06) finishAudio();
+      const end = (c.currentTime + 0.1 - origin) / period;
+      if (end <= cursor) return;
+      const L = len();
+      for (let k = Math.ceil(cursor); k < end; k++) {
+        const at = origin + k * period;
+        const inTake = arec && at >= arec.start - 0.005 && at < arec.end + arec.tail; // no click inside an audio take, so the mic can't record it
+        if (inTake && !takeClick) continue;
+        if (k < 0 || state === 'record' || state === 'count' || overdub || clickOn || inTake) clickAt(at, ((k % 4) + 4) % 4 === 0);
+      }
+      const pool = [];
+      for (const l of layers) if (audible(l)) for (const e of l.events) pool.push([e, volOf(l)]);
+      if (overdub && take) for (const e of take) pool.push([e, 1]);
+      const from = Math.max(cursor, 0);
+      for (let cyc = Math.floor(from / L); cyc * L < end; cyc++) {
+        for (const [e, g] of pool) {
+          const abs = cyc * L + e.b;
+          if (abs < from || abs >= end) continue;
+          if (e.at !== undefined && abs < e.at + 0.5) continue; // a hit you just played isn't echoed back instantly
+          fire(e, origin + abs * period, g);
+        }
+      }
+      for (const l of layers) if (l.kind === 'audio' && l.live && !audible(l)) { stopAudio(l); app.partner?.audioStop(l.aid); }
+      for (const l of layers) if (l.kind === 'audio' && audible(l) && l.pcm) {
+        if (!Engine.alive(l.live)) l.live = startAudio(l, Math.max(c.currentTime + 0.03, origin));
+        for (let cyc = Math.ceil(from / L - 1e-9); cyc * L < end; cyc++) if (cyc * L >= from) cuePartner(l, origin + cyc * L * period, 0);
+      }
+      cursor = end;
+    }
+    function draw() {
+      if (state === 'stopped') { raf = 0; return; }
+      const c = ctx(), beat = (c.currentTime - origin) / period;
+      if (beat < 0) btn.textContent = 'Count ' + Math.min(4, Math.ceil(-beat));
+      else {
+        const pos = beat % len();
+        btn.textContent = (state === 'record' || overdub || (arec && arec.live) ? '● ' : '▶ ') + (Math.floor(pos / 4) + 1) + '.' + (Math.floor(pos % 4) + 1);
+      }
+      drawView();
+      raf = requestAnimationFrame(draw);
+    }
+    function run(countIn) {
+      Engine.unlock();
+      const c = ctx(); if (!c) return false;
+      Click.stop(); // the looper keeps its own click, locked to the loop
+      halt();
+      period = 60 / loopTempo();
+      origin = c.currentTime + 0.08 + (countIn ? 4 * period : 0);
+      cursor = countIn ? -4 : 0;
+      timer = setInterval(tick, 25); tick();
+      if (!raf) raf = requestAnimationFrame(draw);
+      return true;
+    }
+    function halt() { clearInterval(timer); timer = 0; Engine.panic('loop'); layers.forEach(l => { l.live = null; }); }
+    function finalize(now) {
+      for (const [, h] of held) h.e.d = Math.min(len(), Math.max(0.1, (now - h.t) / period));
+      held.clear();
+      if (take && take.length) {
+        for (const e of take) { delete e.at; if (e.r === 'synth' && e.d === undefined) e.d = 0.5; }
+        layers.push(makeLayer(take));
+      }
+      take = null; persist();
+    }
+    function finishFirstTake() {
+      firstTake = false;
+      finalize(ctx().currentTime);
+      if (!layers.length) { stop(); $('room-notice').textContent = 'Nothing recorded. Tap Rec and play during the loop.'; return; }
+      state = 'play'; update();
+    }
+
+    function record() {
+      if (layers.length) return overdubToggle();
+      take = []; held.clear(); firstTake = true; overdub = false;
+      if (run(true)) { state = 'count'; $('room-notice').textContent = ''; update(); }
+    }
+    function overdubToggle() {
+      if (!layers.length && state === 'stopped') return record();
+      if (state === 'play') {
+        if (overdub) { overdub = false; finalize(ctx().currentTime); }
+        else { overdub = true; take = []; held.clear(); }
+        update();
+      } else if (state === 'stopped') {
+        overdub = true; take = []; held.clear(); firstTake = false;
+        if (run(true)) { state = 'count'; update(); }
+      }
+    }
+    function play() {
+      if (!layers.length || state !== 'stopped') return;
+      firstTake = false; overdub = false;
+      if (run(false)) { state = 'play'; update(); }
+    }
+    function stop() {
+      if (arec) { arec = null; Input.capture(false); }
+      app.partner?.audioStop();
+      if (overdub && state !== 'count') finalize(ctx().currentTime);
+      halt(); held.clear();
+      state = 'stopped'; overdub = false; firstTake = false; take = null;
+      update();
+    }
+    function undo() {
+      if (overdub && take && take.length) { take = []; held.clear(); }
+      else if (layers.length) dropAudio(layers.pop());
+      persist();
+      if (!layers.length && !overdub) stop(); else update();
+    }
+    function clear() { stop(); layers.forEach(dropAudio); layers = []; audioBpm = null; persist(); update(); }
+
+    function noteOn(pad, ev, ago = 0) {
+      if (!take || !(state === 'record' || state === 'count' || overdub)) return;
+      const c = ctx(); if (!c) return;
+      const t = c.currentTime - ago;
+      let abs = (t - origin) / period;
+      if (abs < -0.25) return;          // too early in the count-in
+      if (quant) abs = Math.round(abs * quant) / quant;
+      abs = Math.max(0, abs);
+      const L = len();
+      if (firstTake && abs > L) return;
+      const e = { b: +(((abs % L) + L) % L).toFixed(4), r: ev.r, k: ev.k, n: ev.n, at: abs };
+      take.push(e);
+      if (ev.r === 'synth') held.set(pad, { e, t });
+    }
+    function noteOff(pad) {
+      const h = held.get(pad); if (!h) return;
+      held.delete(pad);
+      h.e.d = Math.min(len(), Math.max(0.1, (ctx().currentTime - h.t) / period));
+    }
+
+    function update() {
+      const has = layers.length > 0, running = state !== 'stopped';
+      btn.dataset.state = state === 'record' || state === 'count' || overdub || (arec && arec.live) ? 'rec' : running ? 'play' : 'off';
+      if (!running) btn.textContent = has ? 'Loop · ' + layers.length : 'Loop';
+      else if (state === 'count') btn.textContent = 'Count 4';
+      btn.setAttribute('aria-label', 'Looper, ' + (running ? (state === 'record' || overdub ? 'recording' : 'playing') : has ? layers.length + ' layers, stopped' : 'empty'));
+      recBtn.hidden = !has && !running;
+      recBtn.textContent = overdub || state === 'record' ? 'Done' : has ? 'Overdub' : 'Rec';
+      recBtn.setAttribute('aria-pressed', String(overdub || state === 'record'));
+      recBtn.disabled = state === 'record';
+      playBtn.hidden = !has && !running;
+      playBtn.textContent = running ? 'Stop' : 'Play';
+      mainRec.textContent = overdub ? '■ Done' : state === 'record' ? '● Recording' : has ? '● Overdub' : '● Record';
+      mainRec.setAttribute('aria-pressed', String(overdub || state === 'record' || (state === 'count' && firstTake)));
+      mainRec.disabled = state === 'record' || state === 'count';
+      mainPlay.textContent = running ? '■ Stop' : '▶ Play';
+      mainPlay.setAttribute('aria-pressed', String(running));
+      mainPlay.disabled = !has && !running;
+      $('lv-bpm').textContent = loopTempo();
+      $('loop-undo').disabled = !has && !(overdub && take && take.length);
+      $('loop-clear').disabled = !has && !running;
+      dialog.querySelectorAll('[data-bars]').forEach(b => {
+        b.setAttribute('aria-pressed', String(+b.dataset.bars === bars)); b.disabled = has || running;
+      });
+      dialog.querySelectorAll('[data-quant]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.quant === quant)));
+      dialog.querySelectorAll('[data-click]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.click === '1') === clickOn)));
+      $('loop-status').textContent = has
+        ? layers.length + (layers.length === 1 ? ' track' : ' tracks') + ' · ' + bars + (bars === 1 ? ' bar' : ' bars') + ' at ' + loopTempo() + ' BPM' + (audioBpm ? ' (locked to the audio)' : '') + '. Overdub to add a track: play pads (switch tabs or use your keyboard) or record audio.'
+        : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. Or tap Audio to start with your guitar.';
+      const conn = Input.connected(), ab = $('loop-audio'), ir = $('input-rec');
+      $('input-connect').textContent = conn ? 'Disconnect' : 'Connect';
+      $('input-panel').hidden = !conn;
+      ab.hidden = !conn;
+      ir.textContent = arec ? (arec.live ? '● Recording audio' : 'Waiting for bar 1…') : '● Audio';
+      ir.title = arec ? 'Tap to cancel the take' : conn ? 'Record one loop of audio from your input' : 'Connect an input, then record one loop of audio';
+      $('lv-input-state').textContent = conn ? (Input.label() || 'Connected') : 'Not connected';
+      ab.textContent = arec ? (arec.live ? '● Audio' : 'Wait…') : 'Rec audio';
+      ir.setAttribute('aria-pressed', String(Boolean(arec))); ab.setAttribute('aria-pressed', String(Boolean(arec)));
+      dialog.querySelectorAll('[data-monitor]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.monitor === '1') === Input.monitoring())));
+      dialog.querySelectorAll('[data-aec]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.aec === '1') === Input.aec())));
+      dialog.querySelectorAll('[data-takeclick]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.takeclick === '1') === takeClick)));
+      // Tell a linked device what our loop holds, so it can show it and mute it from there.
+      app.partner?.loopInfo({ running: state !== 'stopped', bars, bpm: loopTempo(),
+        layers: layers.map(l => ({ id: l.id, name: l.name, kind: l.kind || l.events[0].r, muted: l.muted || !audible(l),
+          aid: l.kind === 'audio' ? l.aid : undefined,
+          ev: l.kind === 'audio' ? undefined : l.events.slice(0, 300).map(e => [e.b, e.n, +(e.d || 0).toFixed(3)]) })) });
+      renderLayers();
+    }
+
+    /* Layers side by side: a chip strip above the footer (tap to mute) and a list in the dialog (mute or remove). */
+    function setMuted(id, muted) {
+      const l = layers.find(x => x.id === id); if (!l) return;
+      l.muted = muted;
+      if (muted && l.kind === 'audio') { stopAudio(l); app.partner?.audioStop(l.aid); }
+      else if (muted) Engine.panic('loop-notes'); // let the muted layer's ringing notes fade, without touching looping audio
+      // unmuted audio is picked up by the scheduler within 25 ms, at the right spot in the loop
+      persist(); update();
+    }
+    function setSolo(id) {
+      const l = layers.find(x => x.id === id); if (!l) return;
+      l.solo = !l.solo;
+      Engine.panic('loop-notes');
+      update(); // looping audio follows on the next scheduler tick
+    }
+    function setVol(id, v, save) {
+      const l = layers.find(x => x.id === id); if (!l) return;
+      l.vol = Math.max(0, Math.min(1, v));
+      if (l.live) Engine.setGain(l.live, l.vol);
+      if (save) persist();
+    }
+    function removeLayer(id) {
+      const gone = layers.find(x => x.id === id);
+      layers = layers.filter(x => x.id !== id);
+      if (gone) { dropAudio(gone); stopAudio(gone); }
+      Engine.panic('loop-notes'); persist();
+      if (!layers.length && !overdub) stop(); else update();
+    }
+    function renderLayers() {
+      const strip = $('layer-strip');
+      const mine = layers.map((l, n) => {
+        const chip = document.createElement('button');
+        chip.type = 'button'; chip.className = 'layer-chip'; chip.dataset.kind = l.kind || l.events[0].r;
+        chip.setAttribute('aria-pressed', String(audible(l)));
+        chip.setAttribute('aria-label', 'Track ' + (n + 1) + ', ' + l.name + (l.muted ? ', muted. Tap to unmute.' : ', playing. Tap to mute.'));
+        chip.innerHTML = '<b></b><span></span>';
+        chip.querySelector('b').textContent = n + 1;
+        chip.querySelector('span').textContent = l.name;
+        chip.addEventListener('click', () => setMuted(l.id, !l.muted));
+        return chip;
+      });
+      // The partner's tracks sit after ours, marked ↔. Tapping one mutes it on their device.
+      const theirs = app.partner?.theirLoop();
+      const theirChips = theirs ? theirs.layers.map((l, n) => {
+        const chip = document.createElement('button');
+        chip.type = 'button'; chip.className = 'layer-chip partner'; chip.dataset.kind = l.kind;
+        chip.setAttribute('aria-pressed', String(!l.muted));
+        chip.setAttribute('aria-label', 'Partner track ' + (n + 1) + ', ' + l.name + (l.muted ? ', muted. Tap to unmute.' : ', playing. Tap to mute.'));
+        chip.innerHTML = '<b>↔</b><span></span>';
+        chip.querySelector('span').textContent = l.name;
+        chip.addEventListener('click', () => app.partner.muteTheirs(l.id, !l.muted));
+        return chip;
+      }) : [];
+      strip.replaceChildren(...mine, ...theirChips);
+      strip.hidden = !mine.length && !theirChips.length;
+      renderTracks();
+    }
+
+    /* ================= The Looper screen: tracks drawn on a timeline, with a playhead ================= */
+    const KIND_COLOR = { drums: '#d5ec9b', synth: '#d7b7e8', audio: '#f0b18d' };
+    const lanes = []; // { canvas, paint } for redraws on resize
+    function laneCanvas(paint) {
+      const cv = document.createElement('canvas'); cv.className = 'lv-lane'; cv.setAttribute('aria-hidden', 'true');
+      lanes.push({ cv, paint });
+      return cv;
+    }
+    function prep(cv) {
+      const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+      if (!w || !h) return null;
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+      const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+      return { g, w, h };
+    }
+    function grid(g, w, h, L) {
+      for (let k = 0; k <= L; k++) { g.fillStyle = k % 4 === 0 ? '#ffffff26' : '#ffffff0e'; g.fillRect(Math.min(w - 1, Math.round(k / L * w)), 0, 1, h); }
+    }
+    function paintLane(cv, kind, L, events, peaks) {
+      const c = prep(cv); if (!c) return; const { g, w, h } = c;
+      grid(g, w, h, L);
+      g.fillStyle = KIND_COLOR[kind] || KIND_COLOR.drums;
+      if (peaks) { // waveform, mirrored around the middle
+        const mid = h / 2;
+        for (let x = 0; x < w; x++) {
+          const a = peaks[Math.min(peaks.length - 1, Math.floor(x / w * peaks.length))], bh = Math.max(1, a * (h - 8));
+          g.fillRect(x, mid - bh / 2, 1, bh);
+        }
+      } else if (events && events.length) {
+        if (kind === 'synth') { // notes as bars, higher notes higher up
+          const ns = events.map(e => e[1]), lo = Math.min(...ns), hi = Math.max(...ns), span = Math.max(1, hi - lo);
+          for (const [b, nn, d] of events) {
+            const x = b / L * w, y = 6 + (1 - (nn - lo) / span) * (h - 16);
+            g.beginPath(); g.roundRect ? g.roundRect(x, y, Math.max(4, (d || 0.25) / L * w), 5, 2) : g.rect(x, y, Math.max(4, (d || 0.25) / L * w), 5); g.fill();
+          }
+        } else { // drum hits as dots: pad 01 at the bottom, pad 16 at the top
+          for (const [b, nn] of events) {
+            const x = b / L * w, y = 6 + (1 - nn / 15) * (h - 12);
+            g.beginPath(); g.arc(Math.max(4, Math.min(w - 4, x + 2)), y, 3.2, 0, 2 * Math.PI); g.fill();
+          }
+        }
+      }
+    }
+    function paintRuler() {
+      const c = prep($('lv-ruler')); if (!c) return; const { g, w, h } = c, L = len();
+      g.font = '600 10px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+      for (let k = 0; k < L; k++) {
+        const x = Math.round(k / L * w);
+        g.fillStyle = k % 4 === 0 ? '#b1b6a9' : '#ffffff30';
+        g.fillRect(x, k % 4 === 0 ? 4 : 14, 1, k % 4 === 0 ? 20 : 10);
+        if (k % 4 === 0) g.fillText(String(k / 4 + 1), x + 4, 14);
+      }
+    }
+    function peaksOf(pcm, n = 1200) {
+      const out = new Float32Array(n), step = pcm.length / n;
+      for (let i = 0; i < n; i++) {
+        let m = 0; for (let j = Math.floor(i * step), e = Math.floor((i + 1) * step); j < e; j++) { const a = Math.abs(pcm[j]); if (a > m) m = a; }
+        out[i] = m;
+      }
+      return out;
+    }
+    let recLane = null;
+    function row(cls, kind, head, cv) {
+      const r = document.createElement('div'); r.className = 'lv-row ' + cls; r.dataset.kind = kind;
+      r.append(head, cv); return r;
+    }
+    function renderTracks() {
+      if (!app.View.is('looper')) return;
+      lanes.length = 0; recLane = null;
+      const box = $('lv-tracks'), L = len(), out = [];
+      layers.forEach((l, i) => {
+        const kind = l.kind || l.events[0].r, head = document.createElement('div'); head.className = 'lv-head';
+        head.innerHTML = '<b></b><span class="lv-name"></span><div class="lv-ctrls"><button type="button" class="lv-m">M</button><button type="button" class="lv-s">S</button>'
+          + '<input type="range" min="0" max="100"><button type="button" class="lv-x">×</button></div>';
+        head.querySelector('b').textContent = i + 1;
+        head.querySelector('.lv-name').textContent = l.name;
+        head.querySelector('.lv-name').title = l.name + (kind === 'audio' && l.pcm ? ' · ' + (l.pcm.length / (l.sr || 48000)).toFixed(1) + ' s' : ' · ' + l.events.length + (l.events.length === 1 ? ' hit' : ' hits'));
+        const m = head.querySelector('.lv-m'), so = head.querySelector('.lv-s'), vol = head.querySelector('input'), x = head.querySelector('.lv-x');
+        m.setAttribute('aria-pressed', String(l.muted)); m.setAttribute('aria-label', 'Mute ' + l.name); m.onclick = () => setMuted(l.id, !l.muted);
+        so.setAttribute('aria-pressed', String(Boolean(l.solo))); so.setAttribute('aria-label', 'Solo ' + l.name); so.onclick = () => setSolo(l.id);
+        vol.value = String(Math.round(volOf(l) * 100)); vol.setAttribute('aria-label', 'Volume, ' + l.name);
+        vol.oninput = () => setVol(l.id, +vol.value / 100, false);
+        vol.onchange = () => { setVol(l.id, +vol.value / 100, true); vol.blur(); };
+        x.setAttribute('aria-label', 'Delete ' + l.name); x.onclick = () => removeLayer(l.id);
+        if (kind === 'audio' && l.pcm && !l.peaks) l.peaks = peaksOf(l.pcm);
+        const ev = kind === 'audio' ? null : l.events.map(e => [e.b, e.n, e.d || 0]);
+        const cv = laneCanvas(c => paintLane(c, kind, L, ev, kind === 'audio' ? l.peaks : null));
+        out.push(Object.assign(row(audible(l) ? '' : 'off', kind, head, cv), {}));
+      });
+      if (take || arec) { // the take being recorded right now
+        const head = document.createElement('div'); head.className = 'lv-head';
+        head.innerHTML = '<b>●</b><span class="lv-name"></span><span class="lv-sub"></span>';
+        head.querySelector('.lv-name').textContent = arec ? 'Recording audio' : 'Recording';
+        head.querySelector('.lv-sub').textContent = arec ? (Input.label() || 'Input') : 'Play pads or keys';
+        recLane = laneCanvas(paintRecLane);
+        out.push(row('recording', arec ? 'audio' : 'drums', head, recLane));
+      }
+      const theirs = app.partner?.theirLoop();
+      if (theirs && theirs.layers.length) {
+        const g = document.createElement('div'); g.className = 'lv-group';
+        g.textContent = 'Partner’s loop · ' + theirs.bars + (theirs.bars === 1 ? ' bar' : ' bars') + (theirs.running ? ' · playing' : ' · stopped');
+        out.push(g);
+        const TL = (theirs.bars || bars) * 4;
+        theirs.layers.forEach(l => {
+          const head = document.createElement('div'); head.className = 'lv-head';
+          head.innerHTML = '<b>↔</b><span class="lv-name"></span><div class="lv-ctrls"><button type="button" class="lv-m">M</button></div>';
+          head.querySelector('.lv-name').textContent = l.name;
+          const m = head.querySelector('.lv-m');
+          m.setAttribute('aria-pressed', String(l.muted)); m.setAttribute('aria-label', 'Mute partner track ' + l.name);
+          m.onclick = () => app.partner.muteTheirs(l.id, !l.muted);
+          const pk = l.kind === 'audio' && l.aid ? app.partner.remotePeaks(l.aid, peaksOf) : null;
+          const cv = laneCanvas(c => paintLane(c, l.kind, TL, l.ev, pk));
+          out.push(row('partner' + (l.muted ? ' off' : ''), l.kind, head, cv));
+        });
+      }
+      if (!out.length) {
+        const p = document.createElement('p'); p.className = 'lv-empty';
+        p.textContent = 'No tracks yet. Tap ● Record, then play pads or your keyboard, or tap ● Audio to record your guitar. Each take becomes a track here.';
+        out.push(p);
+      }
+      box.replaceChildren(...out);
+      requestAnimationFrame(paintAll);
+    }
+    function paintAll() { paintRuler(); for (const { cv, paint } of lanes) paint(cv); drawView(); }
+    function paintRecLane(cv) {
+      const c = prep(cv); if (!c) return; const { g, w, h } = c, L = len();
+      grid(g, w, h, L);
+      const now = ctx() ? ctx().currentTime : 0;
+      if (arec) { // the part of the loop recorded so far
+        const a = Math.max(0, Math.min(1, (now - arec.start) / (arec.end - arec.start)));
+        g.fillStyle = '#f0a08d33'; g.fillRect(0, 0, a * w, h);
+        g.fillStyle = '#f0a08d'; g.fillRect(0, h / 2 - 1, a * w, 2);
+        if (a > 0 && a < 1) { const lv = Math.min(1, Input.level()); g.fillRect(a * w - 2, h / 2 - lv * (h - 10) / 2, 3, Math.max(2, lv * (h - 10))); }
+      } else if (take) {
+        g.fillStyle = '#f0a08d';
+        for (const e of take) {
+          const x = e.b / L * w, y = e.r === 'synth' ? h / 2 : 6 + (1 - e.n / 15) * (h - 12);
+          g.beginPath(); g.arc(Math.max(4, Math.min(w - 4, x + 2)), y, 3.2, 0, 2 * Math.PI); g.fill();
+        }
+      }
+    }
+    // Moves every frame while the loop runs: playhead, position readout, the recording lane.
+    function drawView() {
+      if (!app.View.is('looper')) return;
+      const ph = $('lv-playhead'), pos = $('lv-pos'), c = ctx(), running = state !== 'stopped';
+      if (!running || !c) {
+        ph.hidden = true; pos.dataset.rec = '0';
+        pos.innerHTML = layers.length ? '1.1<small>Stopped</small>' : '—<small>Empty</small>';
+        return;
+      }
+      const beat = (c.currentTime - origin) / period, rec = state === 'record' || overdub || (arec && arec.live) || (state === 'count' && firstTake);
+      pos.dataset.rec = rec ? '1' : '0';
+      if (beat < 0) { ph.hidden = true; pos.innerHTML = 'Count ' + Math.min(4, Math.ceil(-beat)) + '<small>Get ready</small>'; return; }
+      const L = len(), p = beat % L;
+      pos.innerHTML = (Math.floor(p / 4) + 1) + '.' + (Math.floor(p % 4) + 1) + '<small>' + (arec ? (arec.live ? 'Recording audio' : 'Audio at next bar 1') : rec ? 'Recording' : 'Playing') + '</small>';
+      const ruler = $('lv-ruler'), wrap = $('lv-wrap');
+      if (ruler.clientWidth) {
+        ph.hidden = false;
+        ph.style.left = (ruler.offsetLeft + p / L * ruler.clientWidth) + 'px';
+      }
+      if (recLane) paintRecLane(recLane);
+    }
+    if (window.ResizeObserver) new ResizeObserver(() => { if (app.View.is('looper')) paintAll(); }).observe($('lv-timeline'));
+
+    /* ---- audio layers: record one full loop from the input, then it repeats with the rest ---- */
+    // Each audio layer runs as one looping sound locked to the loop's bar 1. It only starts or stops; it never restarts.
+    function startAudio(l, t) {
+      const c = ctx(); if (!c || !l.pcm) return null;
+      if (!l.buf) { l.buf = c.createBuffer(1, l.pcm.length, l.sr || c.sampleRate); l.buf.copyToChannel(l.pcm, 0); }
+      const offset = Math.max(0, (((t - origin) / period) % len()) * period);
+      const v = Engine.bufferAt(l.buf, t, offset, false, true, volOf(l));
+      cuePartner(l, t, offset);
+      return v;
+    }
+    function stopAudio(l) { if (l.live) { Engine.stopVoice(l.live); l.live = null; } }
+    // Your partner runs their own copy and uses these cues to stay in step.
+    function cuePartner(l, at, offset) {
+      setTimeout(() => { if (state !== 'stopped' && audible(l) && layers.includes(l)) app.partner?.audioPlay(l, offset); },
+        Math.max(0, (at - ctx().currentTime) * 1000));
+    }
+    function dropAudio(l) {
+      if (!l || l.kind !== 'audio') return;
+      AudioStore.del(l.aid);
+      app.partner?.audioStop(l.aid);
+      if (!layers.some(x => x.kind === 'audio' && x !== l)) audioBpm = null;
+    }
+    function recordAudio(chosen) {
+      if (arec) { arec = null; Input.capture(false); update(); return; } // tap again to cancel
+      if (!chosen && !(skipAsk && Input.connected())) { openChooser(); return; } // pick the input first
+      if (!Input.connected()) return;
+      if (state === 'record' || (state === 'count' && firstTake)) { $('room-notice').textContent = 'Finish the pad take first, then record audio.'; return; }
+      const c = ctx(); if (!c) return;
+      let start;
+      if (state === 'stopped') {
+        firstTake = false; overdub = false; take = null;
+        if (!run(true)) return;
+        state = 'count'; start = origin;
+      } else {
+        const L = len(), nowBeat = (c.currentTime - origin) / period;
+        start = state === 'count' ? origin : origin + Math.ceil(nowBeat / L) * L * period; // the next bar 1
+      }
+      arec = { start, end: start + len() * period, lat: Math.max(0, Input.latency() + nudge), bpm: 60 / period, live: false,
+        tail: Math.min(0.5, len() * period / 2) }; // notes still ringing at the end carry over into bar 1
+      $('room-notice').textContent = '';
+      Input.capture(true);
+      update();
+    }
+    function finishAudio() {
+      const a = arec; arec = null;
+      const all = Input.take(a.start + a.lat, a.end + a.lat + a.tail);
+      Input.capture(false);
+      if (!all) { $('room-notice').textContent = 'No audio came in. Check the input and try again.'; update(); return; }
+      // Fold the half second after the loop's end back onto its start, fading out, so the seam is continuous.
+      const N = Math.round((a.end - a.start) * Engine.ctx().sampleRate), pcm = all.slice(0, N), T = Math.min(all.length - N, N);
+      for (let i = 0; i < T; i++) pcm[i] += all[N + i] * (1 - i / T);
+      // Level the take: bring its loudest moment up near full scale, at most 30 dB, so quiet guitar is heard and hiss isn't.
+      let peak = 0; for (let i = 0; i < pcm.length; i++) { const x = Math.abs(pcm[i]); if (x > peak) peak = x; }
+      if (peak > 0.0005) { const g = Math.min(32, 0.89 / peak); if (g > 1.05 || g < 0.95) for (let i = 0; i < pcm.length; i++) pcm[i] *= g; }
+      if (!audioBpm) audioBpm = a.bpm;
+      const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const l = audioLayer(aid, 'Audio ' + (layers.filter(x => x.kind === 'audio').length + 1), false, ctx().sampleRate, pcm);
+      layers.push(l); AudioStore.put(aid, pcm); persist();
+      app.partner?.audioShare(l); // the scheduler starts it within 25 ms, at the right spot in the loop
+      update();
+    }
+    for (const l of layers) if (l.kind === 'audio') AudioStore.get(l.aid).then(pcm => {
+      if (pcm instanceof Float32Array && pcm.length) l.pcm = pcm;
+      else { layers = layers.filter(x => x !== l); if (!layers.some(x => x.kind === 'audio')) audioBpm = null; persist(); }
+      update();
+    });
+
+    let meterRaf = 0, meterPct = 0;
+    function meter() {
+      const pk = Input.level(), db = pk > 0 ? 20 * Math.log10(pk) : -100; // shown in dB: -60 dB empty, 0 dB full
+      const pct = Math.max(0, Math.min(100, (db + 60) / 60 * 100));
+      meterPct = Math.max(pct, meterPct - 1.5); // jumps up at once, falls back slowly so you can read it
+      $('input-level').style.width = Math.round(meterPct) + '%';
+      meterRaf = app.View.is('looper') && $('lv-input').open && Input.connected() ? requestAnimationFrame(meter) : 0;
+    }
+    async function fillDevices() {
+      const sel = $('input-device'), list = await Input.devices();
+      sel.replaceChildren(...list.map((d, i) => new Option(d.label || 'Input ' + (i + 1), d.deviceId)));
+      sel.value = Input.deviceId() || '';
+    }
+    // Say what is happening right here in the dialog, and what to change on this device if it fails.
+    function inputError(e) {
+      const name = e && e.name;
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const mac = !ios && /Mac/.test(navigator.platform);
+      if (name === 'NotAllowedError' || name === 'SecurityError') return ios
+        ? 'Microphone blocked. Tap aA in Safari’s address bar → Website Settings → Microphone → Allow. Also check Settings → Safari → Microphone. Then reload and tap Connect.'
+        : 'Microphone blocked. Click the icon at the left of the address bar, set Microphone to Allow, then reload and tap Connect.'
+          + (mac ? ' Still blocked? System Settings → Privacy & Security → Microphone → turn on your browser, then quit and reopen it.' : '');
+      if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No audio input found. Plug in your interface or mic, then tap Connect again.';
+      if (name === 'NotReadableError' || name === 'AbortError') return 'The input is busy or the system blocked it. Close apps using it (calls, recorders), check your computer’s microphone privacy setting, then tap Connect again.';
+      return 'Couldn’t open the input: ' + ((e && e.message) || name || 'unknown error');
+    }
+    async function connectInput(id) {
+      const st = $('input-status'), cb = $('input-connect');
+      st.textContent = 'Asking for the microphone… Allow it when your browser asks.';
+      cb.disabled = true;
+      const slow = setTimeout(() => {
+        st.textContent = 'Still waiting for permission. On a computer, look for a microphone prompt by the address bar. On a phone, look for a popup.';
+      }, 4000);
+      try { await Input.connect(id); await fillDevices(); st.textContent = ''; refreshPerm(); }
+      catch (e) { st.textContent = inputError(e); }
+      finally { clearTimeout(slow); cb.disabled = false; }
+      update();
+      if (!meterRaf) meter();
+    }
+    $('input-connect').addEventListener('click', () => {
+      if (Input.connected()) { if (arec) arec = null; Input.disconnect(); store.set('inputWanted', false); $('input-status').textContent = ''; update(); refreshPerm(); }
+      else connectInput();
+    });
+
+    /* ---- "Record audio from": pick the input every time you record (unless you said not to ask) ---- */
+    const recDlg = $('rec-dialog');
+    let skipAsk = store.get('recSkip', false) === true, recRaf = 0, recPct = 0;
+    async function renderChooser() {
+      const box = $('rec-devices'), cur = Input.connected() ? Input.deviceId() : '';
+      const list = (await Input.devices()).filter(d => d.deviceId !== 'communications'); // Windows' duplicate entry
+      box.replaceChildren(...list.map((d, i) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'rec-dev';
+        b.textContent = d.label || (Input.connected() ? 'Input ' + (i + 1) : 'Input ' + (i + 1) + ' (allow the microphone to see its name)');
+        b.setAttribute('aria-pressed', String(Boolean(cur) && d.deviceId === cur));
+        b.onclick = async () => { await connectInput(d.deviceId); renderChooser(); };
+        return b;
+      }));
+      if (!list.length) box.textContent = 'No audio inputs found. Plug in your interface or mic.';
+      $('rec-perm').textContent = Input.connected() ? '' : $('input-status').textContent;
+      $('rec-go').disabled = !Input.connected();
+    }
+    function recMeter() {
+      const pk = Input.level(), db = pk > 0 ? 20 * Math.log10(pk) : -100;
+      recPct = Math.max(Math.max(0, Math.min(100, (db + 60) / 60 * 100)), recPct - 1.5);
+      $('rec-level').style.width = Math.round(recPct) + '%';
+      recRaf = recDlg.open ? requestAnimationFrame(recMeter) : 0;
+    }
+    async function openChooser() {
+      if (state === 'record' || (state === 'count' && firstTake)) { $('room-notice').textContent = 'Finish the pad take first, then record audio.'; return; }
+      $('rec-skip').checked = skipAsk;
+      if (!recDlg.open) recDlg.showModal();
+      await renderChooser();
+      if (!Input.connected()) { $('rec-perm').textContent = 'Asking for the microphone… Allow it when your browser asks.'; await connectInput(); await renderChooser(); }
+      if (!recRaf) recMeter();
+    }
+    $('rec-go').addEventListener('click', () => {
+      skipAsk = $('rec-skip').checked; store.set('recSkip', skipAsk);
+      recDlg.close(); app.enable(); recordAudio(true);
+    });
+    $('rec-cancel').addEventListener('click', () => recDlg.close());
+    recDlg.querySelector('.close').addEventListener('click', () => recDlg.close());
+    recDlg.addEventListener('close', () => { cancelAnimationFrame(recRaf); recRaf = 0; });
+
+    /* ---- microphone permission: ask once, then the input is ready whenever you hit Record ---- */
+    async function refreshPerm() {
+      const st = await Input.permission(), box = $('mic-perm'), txt = $('mic-perm-text');
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      box.dataset.state = st;
+      txt.textContent = st === 'granted'
+        ? 'Microphone allowed on this device.' + (ios ? ' To skip Safari asking again next visit: tap aA → Website Settings → Microphone → Allow.' : '')
+        : st === 'denied' ? inputError({ name: 'NotAllowedError' })
+        : 'Microphone not allowed yet. Allow it once, and the input is ready whenever you hit Record.';
+      $('mic-allow').hidden = st === 'granted' || st === 'denied' || Input.connected();
+    }
+    $('mic-allow').addEventListener('click', async () => { await connectInput(); refreshPerm(); });
+    Input.onPermission(() => { refreshPerm(); renderChooser(); });
+    refreshPerm();
+    // You've allowed it and used an input before: reconnect quietly so Record works straight away.
+    Input.permission().then(st => {
+      if (st === 'granted' && store.get('inputWanted', false) === true && !Input.connected()) connectInput().then(refreshPerm);
+    });
+    $('input-device').addEventListener('change', e => connectInput(e.target.value));
+    dialog.querySelectorAll('[data-monitor]').forEach(b => b.addEventListener('click', () => { Input.setMonitor(b.dataset.monitor === '1'); update(); }));
+    dialog.querySelectorAll('[data-takeclick]').forEach(b => b.addEventListener('click', () => {
+      takeClick = b.dataset.takeclick === '1'; store.set('takeClick', takeClick); update();
+    }));
+    dialog.querySelectorAll('[data-aec]').forEach(b => b.addEventListener('click', () => {
+      const on = b.dataset.aec === '1';
+      if (on === Input.aec()) return;
+      Input.setAec(on); update();
+      if (Input.connected() && !arec) connectInput(Input.deviceId()); // reopen the input with the new setting
+    }));
+    $('input-nudge').value = String(Math.round(nudge * 1000));
+    $('input-boost').value = String(Input.boost());
+    $('input-boost').addEventListener('change', e => Input.setBoost(+e.target.value));
+    $('input-nudge').addEventListener('change', e => { nudge = +e.target.value / 1000; store.set('inputNudge', +e.target.value); });
+    $('input-rec').addEventListener('click', () => { app.enable(); recordAudio(); });
+    $('loop-audio').addEventListener('click', () => { app.enable(); recordAudio(); });
+    $('lv-input').addEventListener('toggle', () => { if ($('lv-input').open && Input.connected() && !meterRaf) meter(); });
+    $('lv-slower').addEventListener('click', () => app.metro.nudge(-5));
+    $('lv-faster').addEventListener('click', () => app.metro.nudge(5));
+
+    btn.addEventListener('click', () => app.View.show(app.View.is('looper') ? 'pads' : 'looper'));
+    mainRec.addEventListener('click', () => { app.enable(); layers.length ? overdubToggle() : record(); });
+    mainPlay.addEventListener('click', () => { app.enable(); state === 'stopped' ? play() : stop(); });
+    recBtn.addEventListener('click', () => { app.enable(); overdubToggle(); });
+    playBtn.addEventListener('click', () => { app.enable(); state === 'stopped' ? play() : stop(); });
+    $('loop-undo').addEventListener('click', undo);
+    $('loop-clear').addEventListener('click', () => { if (!layers.length || confirm('Clear all ' + layers.length + ' tracks? This can’t be undone.')) clear(); });
+    dialog.querySelectorAll('[data-bars]').forEach(b => b.addEventListener('click', () => { bars = +b.dataset.bars; persist(); update(); }));
+    dialog.querySelectorAll('[data-quant]').forEach(b => b.addEventListener('click', () => { quant = +b.dataset.quant; persist(); update(); }));
+    dialog.querySelectorAll('[data-click]').forEach(b => b.addEventListener('click', () => { clickOn = b.dataset.click === '1'; persist(); update(); }));
+    document.addEventListener('visibilitychange', () => { if (document.hidden && state !== 'stopped') stop(); });
+    update();
+    return {
+      noteOn, noteOff, state: () => state, layers: () => layers,
+      togglePlay() { if (state !== 'stopped') stop(); else if (layers.length) play(); else record(); },
+      rec() { layers.length ? overdubToggle() : record(); },
+      toggleLayer(n) { const l = layers[n]; if (l) setMuted(l.id, !l.muted); },
+      recAudio: () => recordAudio(),
+      audioLayers: () => layers.filter(l => l.kind === 'audio' && l.pcm),
+      refresh: () => update(),
+      setLayerMuted: (id, m) => setMuted(id, m),
+      tempoLocked: () => Boolean(audioBpm || arec),
+      onView(v) {
+        if (v !== 'looper') { cancelAnimationFrame(meterRaf); meterRaf = 0; return; }
+        if (matchMedia('(min-width: 900px)').matches) $('lv-input').open = true; // a sidebar on wide screens
+        renderTracks();
+        if (Input.connected() && $('lv-input').open && !meterRaf) meter();
+      }
+    };
+  })();
+}

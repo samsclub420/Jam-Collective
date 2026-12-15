@@ -1,0 +1,32 @@
+// Practice · Collective Jam
+import './styles/base.css';
+import './styles/pads.css';
+import './styles/controls.css';
+import './styles/looper.css';
+import './styles/dialogs.css';
+import './styles/responsive.css';
+import './lib/dialog-fallback.js';
+import { app } from './app/app.js';
+import { Engine } from './audio/engine.js';
+import { Input } from './audio/input.js';
+import { Click } from './audio/click.js';
+import { Realtime } from './net/realtime.js';
+import { initPads } from './app/pads.js';
+import { initMetronome } from './app/metronome.js';
+import { initView } from './app/view.js';
+import { initLooper } from './app/looper.js';
+import { initFullscreen } from './app/fullscreen.js';
+import { initPartner } from './app/partner.js';
+import { initShell } from './app/shell.js';
+
+// Same order the single-file version ran in.
+initPads();
+initMetronome();
+initView();
+initLooper();
+initFullscreen();
+initPartner();
+initShell();
+
+// Handy from the browser console when something misbehaves.
+window.jam = { app, Engine, Input, Click, Realtime };

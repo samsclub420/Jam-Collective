@@ -1,0 +1,155 @@
+import { Engine } from './engine.js';
+import { store } from '../lib/dom.js';
+
+/* ================= Audio input: a guitar, mic or interface plugged into this device ================= */
+export const Input = (() => {
+  // Runs on the audio thread and hands back blocks stamped with the audio clock time they arrived.
+  const WORKLET = `registerProcessor('jam-capture', class extends AudioWorkletProcessor {
+    constructor() { super(); this.on = false; this.buf = new Float32Array(4096); this.n = 0; this.t0 = 0;
+      this.port.onmessage = e => { this.on = e.data; if (!this.on) this.flush(); }; }
+    flush() { if (this.n) { this.port.postMessage({ t: this.t0, d: this.buf.slice(0, this.n) }); this.n = 0; } }
+    process(inputs) {
+      const ch = inputs[0] && inputs[0][0];
+      if (this.on && ch) {
+        if (!this.n) this.t0 = currentTime;
+        this.buf.set(ch, this.n); this.n += ch.length;
+        if (this.n + 128 > this.buf.length) this.flush();
+      }
+      return true;
+    }
+  });`;
+  let stream, track, src, node, sink, monitor, analyser, loaded, chunks = [], on = false, monitorOn = false;
+  // The browser's echo cancelling. It keeps adapting and dulls sustained notes after a second or two, so it's opt-in.
+  let aec = store.get('inputAec2', false) === true;
+  // Raw phone and laptop mics are quiet without call processing. Boost before everything else.
+  let boostDb = [0, 6, 12, 18, 24].includes(+store.get('inputBoost', 12)) ? +store.get('inputBoost', 12) : 12, boost;
+  const scratch = new Float32Array(512);
+  async function connect(deviceId) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser can’t use an audio input here.');
+    Engine.unlock();
+    const ctx = Engine.ctx(); if (!ctx) throw new Error('Audio isn’t available.');
+    disconnect();
+    // The pads run in a 'playback' audio session (so an iPhone's silent switch can't mute them).
+    // That session can't record, so switch before asking for the input. If the browser still
+    // refuses, fall back to its automatic session and ask once more.
+    const session = type => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
+    // With no device named, use the one you picked last time: same id, or failing that the same name.
+    let want = deviceId || '';
+    if (!want) {
+      const savedId = store.get('inputDevice', '') || '', savedName = store.get('inputDeviceName', '') || '';
+      let list = []; try { list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch {}
+      const hit = list.find(d => savedId && d.deviceId === savedId) || list.find(d => savedName && d.label === savedName);
+      want = hit ? hit.deviceId : savedId;
+    }
+    let fellBack = false;
+    const constraints = { audio: {
+      deviceId: want ? { exact: want } : undefined,
+      echoCancellation: aec, noiseSuppression: false, autoGainControl: false } };
+    session('play-and-record');
+    const ask = async () => {
+      try { return await navigator.mediaDevices.getUserMedia(constraints); }
+      catch (e) {
+        if (!navigator.audioSession || !/session|category/i.test(String(e && e.message))) throw e;
+        session('auto');
+        return navigator.mediaDevices.getUserMedia(constraints);
+      }
+    };
+    try {
+      try { stream = await ask(); }
+      catch (e) { // last time's device is gone: fall back to the default input
+        if (!want || deviceId || !['OverconstrainedError', 'NotFoundError', 'NotReadableError'].includes(e && e.name)) throw e;
+        constraints.audio.deviceId = undefined; stream = await ask(); fellBack = true;
+      }
+    } catch (e) { session('playback'); throw e; }
+    track = stream.getAudioTracks()[0];
+    // Keep your choice even when this time had to fall back to the default input (e.g. the interface was unplugged).
+    if (!fellBack) { try { store.set('inputDevice', track.getSettings().deviceId || ''); store.set('inputDeviceName', track.label || ''); } catch {} }
+    store.set('inputWanted', true);
+    src = ctx.createMediaStreamSource(stream);
+    boost = ctx.createGain(); boost.gain.value = Math.pow(10, boostDb / 20); src.connect(boost);
+    analyser = ctx.createAnalyser(); analyser.fftSize = 512; boost.connect(analyser);
+    monitor = ctx.createGain(); monitor.gain.value = monitorOn ? 1 : 0;
+    boost.connect(monitor); monitor.connect(Engine.clickOut());
+    if (ctx.audioWorklet && window.AudioWorkletNode) {
+      if (!loaded) loaded = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
+      await loaded;
+      node = new AudioWorkletNode(ctx, 'jam-capture', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
+      node.port.onmessage = e => { if (on) chunks.push(e.data); };
+    } else { // older browsers
+      node = ctx.createScriptProcessor(2048, 1, 1);
+      node.onaudioprocess = e => { if (on) chunks.push({ t: ctx.currentTime - 2048 / ctx.sampleRate, d: e.inputBuffer.getChannelData(0).slice(0) }); };
+    }
+    boost.connect(node); // recorded as 32-bit float, so boosting here can't clip the take
+    sink = ctx.createGain(); sink.gain.value = 0; node.connect(sink); sink.connect(ctx.destination); // keeps the capture running
+    track.onended = () => disconnect();
+  }
+  function disconnect() {
+    on = false; chunks = [];
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    for (const x of [src, boost, node, sink, monitor, analyser]) { try { x && x.disconnect(); } catch {} }
+    stream = track = src = boost = node = sink = monitor = analyser = null;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  }
+  function capture(flag) {
+    if (flag) chunks = [];
+    on = flag;
+    if (node && node.port) node.port.postMessage(flag);
+  }
+  // Cut out exactly [t0, t1) on the audio clock. Missing blocks stay silent.
+  function take(t0, t1) {
+    const ctx = Engine.ctx(), sr = ctx.sampleRate, N = Math.round((t1 - t0) * sr);
+    if (N <= 0) return null;
+    const out = new Float32Array(N); let got = 0;
+    for (const ch of chunks) {
+      let i = Math.round((ch.t - t0) * sr);
+      for (let j = 0; j < ch.d.length; j++, i++) if (i >= 0 && i < N) { out[i] = ch.d[j]; got++; }
+    }
+    chunks = [];
+    if (got < N * 0.5) return null;
+    const f = Math.min(N >> 1, Math.round(sr * 0.004)); // 4 ms fades so the loop seam never clicks
+    for (let k = 0; k < f; k++) { out[k] *= k / f; out[N - 1 - k] *= k / f; }
+    return out;
+  }
+  // What we hear lags the clock by the output delay, and the input arrives late by its own delay.
+  function latency() {
+    const ctx = Engine.ctx();
+    const out = ctx ? (ctx.outputLatency || ctx.baseLatency || 0) : 0;
+    const inp = track && track.getSettings ? (track.getSettings().latency || 0) : 0;
+    return out + inp;
+  }
+  function level() {
+    if (!analyser) return 0;
+    analyser.getFloatTimeDomainData(scratch);
+    let peak = 0; for (const x of scratch) peak = Math.max(peak, Math.abs(x));
+    return peak;
+  }
+  function setMonitor(b) {
+    monitorOn = b;
+    const ctx = Engine.ctx();
+    if (monitor && ctx) monitor.gain.setTargetAtTime(b ? 1 : 0, ctx.currentTime, 0.015);
+  }
+  async function devices() {
+    try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch { return []; }
+  }
+  function setAec(b) { aec = b; store.set('inputAec2', b); }
+  function setBoost(db) {
+    boostDb = db; store.set('inputBoost', db);
+    const ctx = Engine.ctx();
+    if (boost && ctx) boost.gain.setTargetAtTime(Math.pow(10, db / 20), ctx.currentTime, 0.02);
+  }
+  // Microphone permission for this site: 'granted', 'prompt', 'denied', or 'unknown' where the browser won't say.
+  let permStatus = null; const permListeners = [];
+  async function permission() {
+    try {
+      if (!permStatus) {
+        permStatus = await navigator.permissions.query({ name: 'microphone' });
+        permStatus.onchange = () => permListeners.forEach(f => f(permStatus.state));
+      }
+      return permStatus.state;
+    } catch { return 'unknown'; }
+  }
+  return { connect, disconnect, capture, take, latency, level, setMonitor, devices, setAec, aec: () => aec, setBoost, boost: () => boostDb,
+    permission, onPermission: f => permListeners.push(f),
+    connected: () => Boolean(stream), monitoring: () => monitorOn, label: () => (track && track.label) || '',
+    deviceId: () => track && track.getSettings ? track.getSettings().deviceId : '' };
+})();

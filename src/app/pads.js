@@ -1,0 +1,271 @@
+import { $, store } from '../lib/dom.js';
+import { Engine } from '../audio/engine.js';
+import { app } from './app.js';
+
+export function initPads() {
+  const order = [12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3]; // pad 01 sits bottom left
+  const pitches = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  const scales = new Map([
+    ['minor-pentatonic', ['Minor pentatonic', [0, 3, 5, 7, 10]]],
+    ['major-pentatonic', ['Major pentatonic', [0, 2, 4, 7, 9]]],
+    ['blues', ['Blues', [0, 3, 5, 6, 7, 10]]],
+    ['major', ['Major', [0, 2, 4, 5, 7, 9, 11]]],
+    ['aeolian', ['Aeolian minor', [0, 2, 3, 5, 7, 8, 10]]],
+    ['harmonic-minor', ['Harmonic minor', [0, 2, 3, 5, 7, 8, 11]]],
+    ['dorian', ['Dorian', [0, 2, 3, 5, 7, 9, 10]]],
+    ['phrygian', ['Phrygian minor', [0, 1, 3, 5, 7, 8, 10]]],
+    ['lydian', ['Lydian', [0, 2, 4, 6, 7, 9, 11]]],
+    ['mixolydian', ['Mixolydian', [0, 2, 4, 5, 7, 9, 10]]],
+    ['locrian', ['Locrian', [0, 1, 3, 5, 6, 8, 10]]],
+    ['chromatic', ['Chromatic', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]]]
+  ]);
+  const catalogs = {
+    drums: [
+      { id: 'studio', name: 'Acoustic Kit', labels: ['Kick', 'Rim', 'Snare', 'Timbale', 'Closed hat', 'Open hat', 'Floor tom', 'Shaker',
+        'Rack tom', 'Woodblock', 'Cowbell', 'Ride', 'Conga', 'Claves', 'Tambourine', 'Crash'] },
+      { id: 'foundry', name: 'House & Darbuka', labels: ['House kick', 'Rim click', 'Club snare', 'Clap', 'Closed hat', 'Open hat', 'Low tom', 'Shaker',
+        'Darbuka doum', 'Darbuka tek', 'Darbuka ka', 'Riq shake', 'Bendir', 'Finger cymbals', 'Riq slap', 'Splash'] }
+    ],
+    synth: [
+      { id: 'strings', name: 'Velvet Strings' }, { id: 'lead', name: 'Fuzz Lead' },
+      { id: 'glass', name: 'Glass Chimes' }, { id: 'kalimba', name: 'Picked Bass' }
+    ]
+  };
+  const colors = ['#d5ec9b', '#a9c8f0', '#d7b7e8', '#f0b18d'];
+  const KEYS = '1234qwerasdfzxcv'; // laptop keys follow the visual grid, top row first
+  const number = i => String(i + 1).padStart(2, '0');
+  const pitchLabel = n => pitches[n % 12] + (Math.floor(n / 12) - 2);
+
+  /* ---- settings: URL > saved > defaults. ?home=1 restores the last session. ---- */
+  const params = new URLSearchParams(location.search);
+  const saved = store.get('practice', {}) || {};
+  const intParam = (name, lo, hi) => { const r = params.get(name); return r !== null && /^-?\d+$/.test(r) && +r >= lo && +r <= hi ? +r : undefined; };
+  app.role = ['drums', 'synth'].includes(params.get('instrument')) ? params.get('instrument') : (saved.role === 'synth' ? 'synth' : 'drums');
+  app.key = intParam('key', 0, 11) ?? (Number.isInteger(saved.key) && saved.key >= 0 && saved.key < 12 ? saved.key : 0);
+  app.scale = scales.has(params.get('scale')) ? params.get('scale') : (scales.has(saved.scale) ? saved.scale : 'minor-pentatonic');
+  app.octave = intParam('octave', -2, 8) ?? (Number.isInteger(saved.octave) && saved.octave >= -2 && saved.octave <= 8 ? saved.octave : 3);
+  const selected = {
+    drums: catalogs.drums.find(p => p.id === saved.drums) || catalogs.drums[0],
+    synth: catalogs.synth.find(p => p.id === saved.synth) || catalogs.synth[0]
+  };
+  const save = () => store.set('practice', { role: app.role, key: app.key, scale: app.scale, octave: app.octave, drums: selected.drums.id, synth: selected.synth.id });
+
+  const pads = [], lamps = [], notes = [];
+  const owners = new Map(), counts = Array(16).fill(0), timers = [];
+
+  /* ---- sound unlock ---- */
+  function enable() {
+    if (Engine.state() === 'running') return;
+    Engine.unlock().then(ok => {
+      $('enable-sound').hidden = ok;
+      $('room-notice').textContent = ok ? '' : 'Tap Enable sound to play.';
+    });
+  }
+  window.addEventListener('pointerdown', () => Engine.unlock(), true);
+  window.addEventListener('pointerup', () => { if (Engine.state() !== 'running') enable(); }, true);
+  window.addEventListener('keydown', () => Engine.unlock(), true);
+  $('enable-sound').addEventListener('click', enable);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Engine.state() === 'suspended') Engine.unlock(); });
+
+  /* ---- playing ---- */
+  function press(i, id) {
+    if (owners.has(id)) return;
+    owners.set(id, i);
+    if (++counts[i] === 1) {
+      if (app.role === 'drums') Engine.drumOn(selected.drums.id, i, 105);
+      else Engine.synthOn(selected.synth.id, notes[i], 105);
+      app.partner?.note('on', app.role, selected[app.role].id, notes[i]);
+      app.looper?.noteOn(i, { r: app.role, k: selected[app.role].id, n: app.role === 'drums' ? i : notes[i] });
+    }
+    flash(i, 'held');
+  }
+  function release(id) {
+    if (!owners.has(id)) return;
+    const i = owners.get(id); owners.delete(id);
+    if (--counts[i] > 0) return;
+    app.looper?.noteOff(i);
+    if (app.role === 'synth') { Engine.synthOff(notes[i]); app.partner?.note('off', app.role, selected[app.role].id, notes[i]); }
+    pads[i].classList.remove('held');
+    if (!pads[i].classList.contains('pulse')) lamps[i].classList.remove('lit');
+  }
+  function flash(i, cls) {
+    const p = pads[i];
+    if (cls) p.classList.add(cls);
+    p.classList.add('pulse'); lamps[i].classList.add('lit');
+    clearTimeout(timers[i]);
+    timers[i] = setTimeout(() => {
+      p.classList.remove('pulse', 'remote', 'loop');
+      if (!counts[i]) lamps[i].classList.remove('lit');
+    }, cls === 'remote' || cls === 'loop' ? 120 : 42);
+  }
+  function releaseAll() {
+    app.partner?.silence();
+    owners.clear(); counts.fill(0);
+    Engine.panic('live');
+    pads.forEach((p, i) => { clearTimeout(timers[i]); p.classList.remove('held', 'pulse', 'remote'); lamps[i].classList.remove('lit'); });
+  }
+
+  /* ---- multi-touch: each finger owns its pad until it lifts ---- */
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) window.addEventListener(ev, e => release(e.pointerId), true);
+  window.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' && !e.buttons) release(e.pointerId); }, { capture: true, passive: true });
+  function reconcile(e) { // a phone can drop the pointerup; trust the live touch list
+    if (!owners.size) return;
+    const touching = new Set(Array.from(e.touches, t => t.target.closest?.('.pad')));
+    for (const [id, i] of owners) if (typeof id === 'number' && !touching.has(pads[i]) && e.touches.length < owners.size) release(id);
+  }
+  for (const ev of ['touchend', 'touchcancel']) window.addEventListener(ev, reconcile, { capture: true, passive: true });
+
+  function addPad(i) {
+    const pad = document.createElement('button');
+    pads[i] = pad;
+    pad.type = 'button'; pad.className = 'pad'; pad.dataset.bank = Math.floor(i / 4); pad.dataset.i = i;
+    pad.innerHTML = '<span class="pad-top"><span class="note"></span></span><span class="pad-main"><span class="pad-number"></span><span class="pad-label"></span></span><kbd class="pad-key" aria-hidden="true"></kbd>';
+    pad.querySelector('.pad-number').textContent = number(i);
+    pad.querySelector('.pad-key').textContent = KEYS[order.indexOf(i)];
+    pad.setAttribute('aria-keyshortcuts', KEYS[order.indexOf(i)].toUpperCase());
+    $('pads').append(pad);
+    pad.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      release(e.pointerId);
+      try { pad.setPointerCapture(e.pointerId); } catch {}
+      press(i, e.pointerId);
+    });
+    pad.addEventListener('contextmenu', e => e.preventDefault());
+    pad.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault(); if (!e.repeat) press(i, 'key' + i);
+    });
+    pad.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); release('key' + i); } });
+    pad.addEventListener('blur', () => release('key' + i));
+  }
+  for (const i of order) addPad(i);
+  for (let i = 0; i < 16; i++) {
+    const lamp = document.createElement('i'); lamp.dataset.bank = Math.floor(i / 4);
+    $('meter').append(lamp); lamps.push(lamp);
+  }
+  /* ---- computer keyboard: pads on 1234 / QWER / ASDF / ZXCV, plus control keys ---- */
+  function stepPreset(d) {
+    const list = catalogs[app.role], i = list.indexOf(selected[app.role]);
+    const sel = $('preset');
+    sel.value = list[(i + d + list.length) % list.length].id;
+    sel.dispatchEvent(new Event('change'));
+  }
+  function shortcut(e) {
+    if (e.shiftKey && /^Digit[1-9]$/.test(e.code)) { const n = +e.code.slice(5) - 1; return () => app.looper.toggleLayer(n); }
+    switch (e.key) {
+      case ' ': return () => app.looper.togglePlay();
+      case 'l': case 'L': return () => app.looper.rec();
+      case 'i': case 'I': return () => app.looper.recAudio();
+      case 'm': case 'M': return () => app.metro.toggle();
+      case 'ArrowUp': return () => app.metro.nudge(5);
+      case 'ArrowDown': return () => app.metro.nudge(-5);
+      case 't': case 'T': return () => $(app.role === 'drums' ? 'synth' : 'drums').click();
+      case 'ArrowRight': return () => stepPreset(1);
+      case 'ArrowLeft': return () => stepPreset(-1);
+      case '-': case '_': case '[': return () => shiftOctave(-1);
+      case '=': case '+': case ']': return () => shiftOctave(1);
+      case '?': return () => $('keys-dialog').showModal();
+      case 'p': case 'P': return () => app.View.show(app.View.is('looper') ? 'pads' : 'looper');
+    }
+    return null;
+  }
+  document.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input,select,dialog')) return;
+    if (e.target.closest('.pad') && (e.key === ' ' || e.key === 'Enter')) return; // a focused pad plays itself
+    const k = KEYS.indexOf(e.key.toLowerCase());
+    if (k >= 0 && !e.shiftKey) {
+      e.preventDefault();
+      if (!e.repeat) { Engine.unlock(); press(order[k], 'kb' + k); }
+      return;
+    }
+    if (e.repeat) return;
+    const act = shortcut(e);
+    if (!act) return;
+    e.preventDefault();
+    // Space must not also click whichever button the mouse touched last.
+    if (document.activeElement && document.activeElement.matches('button')) document.activeElement.blur();
+    enable();
+    act();
+  });
+  document.addEventListener('keyup', e => { const k = KEYS.indexOf(e.key.toLowerCase()); if (k >= 0) release('kb' + k); });
+
+  /* ---- tuning ---- */
+  function noteAt(i, oct) {
+    const steps = scales.get(app.scale)[1];
+    return (oct + 2 + Math.floor(i / steps.length)) * 12 + app.key + steps[i % steps.length];
+  }
+  function updateOctaves() { // every octave from -2 up, as far as all 16 pads stay inside MIDI 0 to 127
+    const sel = $('octave'); sel.replaceChildren();
+    for (let o = -2; o <= 8 && noteAt(15, o) <= 127; o++) sel.add(new Option(String(o), String(o)));
+    app.octave = Math.min(app.octave, +sel.lastElementChild.value);
+    sel.value = String(app.octave);
+  }
+  function renderPads() {
+    for (let i = 0; i < 16; i++) {
+      notes[i] = app.role === 'drums' ? 36 + i : noteAt(i, app.octave);
+      const label = app.role === 'drums' ? selected.drums.labels[i] : pitchLabel(notes[i]);
+      const pad = pads[i];
+      pad.style.setProperty('--pad-color', colors[i >> 2]);
+      lamps[i].style.setProperty('--pad-color', colors[i >> 2]);
+      pad.querySelector('.pad-label').textContent = label;
+      pad.querySelector('.note').textContent = app.role === 'synth' ? '' : pitchLabel(notes[i]);
+      pad.title = label + ' · Pad ' + number(i);
+      pad.setAttribute('aria-label', pad.title);
+    }
+    const t = pitches[app.key] + ' · ' + scales.get(app.scale)[0] + ' · Octave ' + app.octave;
+    $('tune').textContent = pitches[app.key] + ' · Tune';
+    const octs = [...$('octave').options].map(o => +o.value);
+    $('oct-label').textContent = 'Oct ' + app.octave;
+    $('oct-down').disabled = app.octave <= octs[0];
+    $('oct-up').disabled = app.octave >= octs[octs.length - 1];
+    $('tune').title = t;
+    $('tune').setAttribute('aria-label', 'Synth tuning, ' + t);
+    $('pads').setAttribute('aria-label', app.role === 'drums' ? 'Drum kit' : 'Synth pads');
+  }
+  function showInstrument() {
+    document.body.dataset.instrument = app.role;
+    for (const name of ['drums', 'synth']) $(name).setAttribute('aria-pressed', String(app.role === name));
+    $('preset-label').textContent = app.role === 'drums' ? 'Drum kit' : 'Synth sound';
+    const preset = $('preset');
+    preset.replaceChildren(...catalogs[app.role].map(s => new Option(s.name, s.id)));
+    preset.value = selected[app.role].id;
+    $('tune').hidden = app.role !== 'synth';
+    $('oct-shift').hidden = app.role !== 'synth';
+    renderPads(); save();
+  }
+  $('preset').addEventListener('change', e => {
+    e.target.blur(); // hand the keyboard back to the pads
+    const s = catalogs[app.role].find(x => x.id === e.target.value);
+    if (!s || s === selected[app.role]) return;
+    releaseAll(); selected[app.role] = s; renderPads(); save(); enable();
+  });
+  for (const name of ['drums', 'synth']) $(name).addEventListener('click', () => {
+    if (app.role !== name) { releaseAll(); app.role = name; showInstrument(); app.partner?.shareSettings(); }
+    else if (name === 'synth') { releaseAll(); $('tuning-dialog').showModal(); } // tap Synth again to tune
+    enable();
+  });
+  pitches.forEach((n, i) => $('key').add(new Option(n, String(i))));
+  for (const [id, [label]] of scales) $('scale').add(new Option(label, id));
+  $('key').value = String(app.key); $('scale').value = app.scale;
+  updateOctaves();
+  for (const f of ['key', 'scale', 'octave']) $(f).addEventListener('change', () => {
+    releaseAll();
+    app.key = +$('key').value; app.scale = $('scale').value; app.octave = +$('octave').value;
+    updateOctaves(); renderPads(); save(); app.partner?.shareSettings();
+  });
+  function shiftOctave(d) {
+    if (app.role !== 'synth') return;
+    const sel = $('octave'), next = app.octave + d;
+    if (![...sel.options].some(o => +o.value === next)) return;
+    sel.value = String(next);
+    sel.dispatchEvent(new Event('change'));
+  }
+  $('oct-down').addEventListener('click', () => shiftOctave(-1));
+  $('oct-up').addEventListener('click', () => shiftOctave(1));
+  const tuning = $('tuning-dialog');
+  $('tune').addEventListener('click', () => { releaseAll(); tuning.showModal(); });
+  tuning.querySelectorAll('button').forEach(b => b.addEventListener('click', () => tuning.close()));
+
+  Object.assign(app, { catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
+}
