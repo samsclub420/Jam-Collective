@@ -26,6 +26,14 @@ export function initNotes() {
   let range = null; // the section Play loops, in beats ({ a, b }), or null for the whole loop
   // picked: the selected notes (drag a box, Shift-click, ⌘A); sel is the one the panel shows (always among them)
   let picked = new Set();
+  // Erase: on while the Delete button is pressed with nothing selected. Every note you tap or drag across goes.
+  let erasing = false;
+  function setErase(on) { erasing = on; grid.classList.toggle('erasing', on); render(); info.textContent = on ? 'Erase is on: tap or drag across notes to delete them. Tap Erase again (or Esc) when you’re done.' : info.textContent; }
+  function eraseAt(x, y) {
+    const hit = document.elementFromPoint(x, y)?.closest?.('.nn'); if (!hit || !grid.contains(hit)) return;
+    const e = events[+hit.dataset.i]; if (!e) return;
+    events = events.filter(o => o !== e); picked.delete(e); sel = null; commit(); render(); // each note erased is saved (and undoable) at once
+  }
   const chosen = () => events.filter(e => picked.has(e));
   function pickOnly(e) { picked = new Set(e ? [e] : []); sel = e ? events.indexOf(e) : null; }
   let step = [1, 0.5, 0.25, 0.125, 0.0625, 0.01].includes(+store.get('noteStep', 0.125)) ? +store.get('noteStep', 0.125) : 0.125;
@@ -104,7 +112,9 @@ export function initNotes() {
     scroller.scrollTop = st; scroller.scrollLeft = sl;
     $('notes-dup').disabled = !picked.size && !(range && events.some(e => e.b >= range.a && e.b < range.b));
     $('notes-dup').textContent = picked.size > 1 ? 'Duplicate ' + picked.size : picked.size ? 'Duplicate note' : range ? 'Duplicate section' : 'Duplicate';
-    delBtn.disabled = !picked.size; delBtn.textContent = picked.size > 1 ? 'Delete ' + picked.size + ' notes' : 'Delete note';
+    delBtn.disabled = false; // always: deletes the selection, or with nothing selected turns Erase on and off
+    delBtn.textContent = picked.size > 1 ? 'Delete ' + picked.size + ' notes' : picked.size ? 'Delete note' : erasing ? 'Erasing · done' : 'Erase notes';
+    delBtn.setAttribute('aria-pressed', String(erasing && !picked.size));
     // Length buttons: the selected note's length, or the length for new notes
     $('notes-len').hidden = role === 'drums';
     const cur = sel != null ? (events[sel]?.d ?? 0.5) : lastLen;
@@ -282,6 +292,11 @@ export function initNotes() {
       try { grid.setPointerCapture(ev.pointerId); } catch {}
       return;
     }
+    if (erasing) {
+      ev.preventDefault(); drag = { mode: 'erase', gone: false };
+      try { grid.setPointerCapture(ev.pointerId); } catch {}
+      eraseAt(ev.clientX, ev.clientY); return;
+    }
     const hit0 = ev.target.closest('.nn');
     if (ev.pointerType === 'touch' && !hit0) { tap = { x: ev.clientX, y: ev.clientY, id: ev.pointerId }; return; }
     ev.preventDefault();
@@ -308,6 +323,7 @@ export function initNotes() {
   });
   grid.addEventListener('pointermove', ev => {
     if (!drag || drag.mode === 'none') return;
+    if (drag.mode === 'erase') { eraseAt(ev.clientX, ev.clientY); return; }
     if (drag.mode === 'range' || drag.mode === 'range-edge') {
       const x = at(ev).x, g = drag.g;
       if (drag.mode === 'range') {
@@ -376,6 +392,7 @@ export function initNotes() {
     }
   });
   const end = () => {
+    if (drag && drag.mode === 'erase') { drag = null; return; }
     if (drag && (drag.mode === 'range' || drag.mode === 'range-edge')) {
       // a click on the strip (no drag): loop one bar from there
       const r = drag.mode === 'range' && !drag.live ? { a: drag.a0, b: Math.min(beats, drag.a0 + 4) } : range;
@@ -414,7 +431,7 @@ export function initNotes() {
     if (!events.length) { info.textContent = 'An empty track is removed when you close the editor.'; }
     commit(); render();
   }
-  delBtn.addEventListener('click', del);
+  delBtn.addEventListener('click', () => { if (picked.size) { if (erasing) setErase(false); del(); } else setErase(!erasing); });
   // Duplicate: the selected notes (or every note in the marked section) are copied right after themselves.
   // A section's copy fills the next stretch of the same length, and the marked section moves onto it, so pressing again keeps going.
   function dup() {
@@ -449,7 +466,7 @@ export function initNotes() {
       if (!ev.repeat) { document.activeElement?.blur?.(); $('notes-play').click(); }
       return;
     }
-    if ((ev.key === 'Backspace' || ev.key === 'Delete') && !ev.target.closest('select,input')) { ev.preventDefault(); del(); }
+    // (Delete and Backspace: handled for the whole page below, so they work wherever the focus is)
     if (!ev.target.closest('select,input,textarea') && !ev.metaKey && !ev.ctrlKey) {
       const arrows = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 };
       if (ev.key in arrows && picked.size) {
@@ -466,6 +483,7 @@ export function initNotes() {
         pickOnly(events[i]); hear(events[i]); render(); reveal(events[i]);
         return;
       }
+      if (ev.key === 'Escape' && erasing) { ev.preventDefault(); setErase(false); return; }
       if (ev.key === 'Escape' && picked.size) { ev.preventDefault(); pickOnly(null); render(); return; }
     }
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'a' && !ev.target.closest('select,input,textarea')) { // select every note
@@ -475,6 +493,13 @@ export function initNotes() {
     if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); ev.stopPropagation(); (ev.shiftKey ? redo : undo)(); }
     else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); ev.stopPropagation(); redo(); }
   });
+  document.addEventListener('keydown', ev => {
+    if (!dialog.open || (ev.key !== 'Backspace' && ev.key !== 'Delete')) return;
+    const t = ev.target, typing = t.closest?.('textarea,select,[contenteditable]') || (t.matches?.('input') && !/^(range|checkbox|radio|button)$/.test(t.type));
+    if (typing) return; // editing a number in a field
+    ev.preventDefault(); ev.stopPropagation();
+    if (picked.size) del(); else info.textContent = 'Select notes to delete (tap one, or drag a box), or tap Erase notes and tap them.';
+  }, true);
   $('notes-undo').addEventListener('click', undo);
   $('notes-redo').addEventListener('click', redo);
   dialog.querySelectorAll('[data-snap]').forEach(b => b.addEventListener('click', () => {
@@ -528,7 +553,8 @@ export function initNotes() {
   });
   // Leaving the editor (Done, Escape or the close event, whichever comes first): stop what it started, tidy up.
   function closed() {
-    if (dialog.open || layerId == null) return; // reopened before this ran, or already done
+    if (dialog.open || layerId == null) return;
+    if (erasing) { erasing = false; grid.classList.remove('erasing'); } // reopened before this ran, or already done
     if (ext) { const x = ext; ext = null; layerId = null; Engine.panic('live'); document.body.classList.remove('notes-ext'); x.onClose?.(copy(events)); return; }
     Engine.panic('live');
     if (started && app.looper.state() !== 'stopped') app.looper.togglePlay();

@@ -79,12 +79,19 @@
           <button id="bass" type="button" aria-pressed="false">Bass</button>
           <button id="synth" type="button" aria-pressed="false">Keys</button>
         </div>
-        <div class="oct-shift" id="oct-shift" role="group" aria-label="Octave" hidden>
-          <button type="button" class="rail-btn" id="oct-down" aria-label="Octave down">−</button>
-          <span id="oct-label">Oct 3</span>
-          <button type="button" class="rail-btn" id="oct-up" aria-label="Octave up">+</button>
-        </div>
         <button type="button" class="rail-btn" id="tune" aria-haspopup="dialog" hidden>Tune</button>
+      </div>
+    </div>
+    <div class="play-bar">
+      <div class="play-bars" role="group" aria-label="Length of your next recording">
+        <span class="play-bar-label">Bars</span>
+        <button type="button" class="action" data-pbars="1">1</button><button type="button" class="action" data-pbars="2">2</button><button type="button" class="action" data-pbars="4">4</button><button type="button" class="action" data-pbars="8">8</button>
+      </div>
+      <div class="oct-shift" id="oct-shift" role="group" aria-label="Octave" hidden>
+        <span class="play-bar-label">Oct<span class="lbl-long">ave</span></span>
+        <button type="button" class="rail-btn" id="oct-down" aria-label="Octave down">−</button>
+        <span id="oct-label">3</span>
+        <button type="button" class="rail-btn" id="oct-up" aria-label="Octave up">+</button>
       </div>
     </div>
     <div id="pads" class="pads" aria-label="Drum kit"></div>

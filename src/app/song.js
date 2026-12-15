@@ -162,7 +162,7 @@ export function initSong() {
     }
 
     /* ---- drawing the arrangement ---- */
-    const HEAD = () => (matchMedia('(max-width:899px)').matches ? 116 : 262);
+    const HEAD = () => (matchMedia('(max-width:899px)').matches ? 150 : 262); // phones: room for the track's buttons
     const ROW = () => (matchMedia('(max-width:899px)').matches ? 84 : 96); // track height, as in the CSS
     function render() {
       const beatsLen = Math.max(32 * 4, Math.ceil((Math.max(songBeats(), startAt) + 32) / 4) * 4);

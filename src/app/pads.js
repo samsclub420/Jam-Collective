@@ -237,7 +237,7 @@ export function initPads() {
     const t = pitches[app.key] + ' · ' + scales.get(app.scale)[0] + ' · Octave ' + app.octave;
     $('tune').textContent = pitches[app.key] + ' · Tune';
     const octs = [...$('octave').options].map(o => +o.value);
-    $('oct-label').textContent = 'Oct ' + app.octave;
+    $('oct-label').textContent = String(app.octave);
     $('oct-down').disabled = app.octave <= octs[0];
     $('oct-up').disabled = app.octave >= octs[octs.length - 1];
     $('tune').title = t;

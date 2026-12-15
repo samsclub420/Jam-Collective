@@ -1558,3 +1558,58 @@ body[data-view="song"] .beat-dots{display:none}
 .notes-tbars{display:inline-flex;align-items:center;gap:4px;margin-left:12px;font:600 12px/1 var(--sans);color:var(--quiet)}
 .notes-tbars[hidden]{display:none}
 .notes-tbars .action{min-height:26px;min-width:28px;padding:0 8px;font-size:12px}
+
+/* ---- phones: give the crowded rows room again ---- */
+@media (max-width:899px){
+  /* Make: the counter, then Record and Play, then Audio, Sing and Undo, nothing overlapping */
+  body[data-view="looper"] .bar .lv-transport{flex-wrap:nowrap;gap:6px;align-items:center}
+  body[data-view="looper"] .lv-pos{flex:0 0 auto;margin:0 auto 0 0 !important;min-width:44px;font-size:17px}
+  body[data-view="looper"] .lv-pos small{font-size:9px;letter-spacing:.12em}
+  body[data-view="looper"] #loop-redo{display:none !important}
+  body[data-view="looper"] #input-rec,body[data-view="looper"] #sing-rec{padding:0 11px !important;font-size:12.5px !important;min-height:38px !important;flex:none}
+  body[data-view="looper"] #loop-undo{flex:none}
+  /* Make: tempo and bars on one row, snap and click on the next — nothing hidden off the side */
+  .looper-view .lv-settings{display:grid !important;grid-template-columns:auto auto;justify-content:space-between;row-gap:10px;column-gap:14px;overflow:visible}
+  .looper-view .lv-field{justify-content:flex-start}
+  .looper-view .lv-field .action{min-height:32px;min-width:32px}
+  /* Song: track buttons all fit in the header; the time gets its own line */
+  .arr-hbtns{gap:3px}
+  .arr-hb{min-width:22px}
+  .arr-hb.del{display:none !important}
+  .song-transport{flex-wrap:wrap !important;row-gap:8px}
+  .song-transport .song-round,.song-transport .song-recbtn{flex:none}
+  .song-clock{flex:1 1 100%;order:5;display:flex;align-items:baseline;gap:8px;min-width:0}
+  .song-clock small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+
+/* ---- Play: next recording's length and the octave, big and easy to reach ---- */
+.play-bar{display:flex;align-items:center;justify-content:space-between;gap:10px 18px;flex-wrap:wrap;margin:-2px 0 2px}
+.play-bars,.play-bar .oct-shift{display:flex;align-items:center;gap:6px}
+.play-bar .oct-shift[hidden]{display:none}
+.play-bar-label{font:600 10.5px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--quiet);margin-right:4px}
+.play-bars .action{min-width:40px;min-height:40px;padding:0 10px;border-radius:20px;font-size:14px}
+.play-bar .oct-shift .rail-btn{width:44px;min-width:44px;height:40px;min-height:40px;padding:0;border-radius:20px;font-size:22px;line-height:1}
+.play-bar #oct-label{min-width:2.2em;text-align:center;font:600 20px/1 var(--sans);color:var(--text)}
+@media (max-width:899px){
+  .play-bar{gap:8px 10px}
+  .play-bars .action{min-width:36px;min-height:36px;padding:0 8px}
+  .play-bar .oct-shift .rail-btn{width:40px;min-width:40px;height:36px;min-height:36px}
+  .play-bar #oct-label{font-size:18px;min-width:1.8em}
+  .play-bar-label{font-size:9.5px;margin-right:2px}
+}
+/* Play's rows: header, the Bars/Octave row, then the pads (or piano) take the rest */
+.play-view{grid-template-rows:auto auto minmax(0,1fr) !important}
+.play-view > .play-piano-wrap{grid-row:3}
+@media (max-width:899px){ .play-bar{flex-wrap:nowrap;justify-content:space-between} }
+@media (max-width:899px){
+  .play-bars,.play-bar .oct-shift{gap:4px}
+  .play-bars .action{min-width:32px;min-height:34px;padding:0 6px;font-size:13px}
+  .play-bar .oct-shift .rail-btn{width:36px;min-width:36px;height:34px;min-height:34px;font-size:20px}
+  .play-bar #oct-label{min-width:1.5em;font-size:17px}
+}
+@media (max-width:899px){ .play-bar .lbl-long{display:none} }
+
+/* note editor: Erase on */
+#notes-del[aria-pressed="true"]{color:#2a140d;background:#E86A50;border-color:#E86A50}
+.notes-grid.erasing,.erasing .nn{cursor:crosshair}
+.erasing .nn:hover{outline:2px solid #E86A50;outline-offset:1px}

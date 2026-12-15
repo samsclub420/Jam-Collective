@@ -390,6 +390,10 @@ export function initLooper() {
         b.title = has ? 'Record ' + b.dataset.bars + (b.dataset.bars === '1' ? ' bar' : ' bars') + ' next. Your tracks keep their own length.' : 'Loop length';
       });
       dialog.querySelectorAll('[data-quant]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.quant === quant)));
+      document.querySelectorAll('[data-pbars]').forEach(b => { // the same choice on the Play screen
+        b.setAttribute('aria-pressed', String(+b.dataset.pbars === recBars)); b.disabled = busy();
+        b.title = 'Record ' + b.dataset.pbars + (b.dataset.pbars === '1' ? ' bar' : ' bars') + (has ? ' next. Your tracks keep their own length.' : '');
+      });
       dialog.querySelectorAll('[data-click]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.click === '1') === clickOn)));
       $('loop-status').textContent = has ? 'Next recording: ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Each track keeps its own length and repeats to fill the ' + bars + '-bar loop.' + (audioBpm ? ' Tempo is locked to your recorded audio.' : '')
         : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. Or record your instrument with ● Audio.';
@@ -922,10 +926,14 @@ export function initLooper() {
       else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
     });
     $('loop-clear').addEventListener('click', () => { if (!layers.length || confirm('Clear all ' + layers.length + ' tracks? This can’t be undone.')) clear(); });
+    document.querySelectorAll('[data-pbars]').forEach(b => b.addEventListener('click', () => {
+      const n = +b.dataset.pbars; if (!okBars(n) || busy()) return;
+      const was = bars; recBars = n; fit(); persist(bars !== was); update(); // only a change to the loop's length is an edit
+    }));
     // Bars: how long the next recording is. Tracks you already have keep their own length (and repeat to fill the loop).
     dialog.querySelectorAll('[data-bars]').forEach(b => b.addEventListener('click', () => {
       const n = +b.dataset.bars; if (!okBars(n) || busy()) return;
-      recBars = n; fit(); persist(); update();
+      const was = bars; recBars = n; fit(); persist(bars !== was); update(); // only a change to the loop's length is an edit
     }));
     // From the note editor: change one track's length. Longer repeats its notes into the new bars (ready to change); shorter cuts the end.
     function setLayerBars(id, n) {
