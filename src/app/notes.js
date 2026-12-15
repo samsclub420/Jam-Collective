@@ -10,7 +10,7 @@ import { app } from './app.js';
  */
 const PITCH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 const BLACK = new Set([1, 3, 6, 8, 10]);
-const EDGE_MIN = 34; // px: notes at least this wide get a stretch handle
+const EDGE_MIN = 22; // px: notes at least this wide get stretch handles at both ends
 
 export function initNotes() {
   const dialog = $('notes-dialog'), scroller = $('notes-scroll'), keys = $('notes-keys'), grid = $('notes-grid');
@@ -23,7 +23,8 @@ export function initNotes() {
   let solo = store.get('notesSolo', true) !== false, started = false, raf = 0;
   let snap = 0.25, pxBeat = 72, rowH = 22, drag = null;
   // How long new notes are, in beats: the last length you picked or stretched to (a quarter note to start).
-  let lastLen = [0.25, 0.5, 1, 2, 4].includes(+store.get('noteLen', 1)) ? +store.get('noteLen', 1) : 1;
+  let lastLen = +store.get('noteLen', 1) > 0.04 && +store.get('noteLen', 1) <= 16 ? +store.get('noteLen', 1) : 1;
+  let lenFree = store.get('noteLenFree', false) === true; // Free: stretch to any length, not just the grid
   const setLast = d => { lastLen = d; store.set('noteLen', d); };
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const label = n => PITCH[n % 12] + (Math.floor(n / 12) - 1);
@@ -72,7 +73,7 @@ export function initNotes() {
       n.style.left = e.b * pxBeat + 'px'; n.style.top = r * rowH + 1 + 'px';
       const wpx = Math.max(8, d * pxBeat - 2);
       n.style.width = wpx + 'px'; n.style.height = rowH - 2 + 'px';
-      if (role !== 'drums' && wpx >= EDGE_MIN) n.append(el('i', 'nn-edge')); // short notes have no handle: they're all for moving
+      if (role !== 'drums' && wpx >= EDGE_MIN) n.append(el('i', 'nn-edge'), el('i', 'nn-edge nn-head')); // a handle at each end; tiny notes are all for moving
       return n;
     }).filter(Boolean);
     const ph = el('div', 'notes-ph'); ph.id = 'notes-ph'; ph.hidden = true;
@@ -83,7 +84,7 @@ export function initNotes() {
     // Length buttons: the selected note's length, or the length for new notes
     $('notes-len').hidden = role === 'drums';
     const cur = sel != null ? (events[sel]?.d ?? 0.5) : lastLen;
-    $('notes-len').querySelectorAll('[data-len]').forEach(b => b.setAttribute('aria-pressed', String(Math.abs(+b.dataset.len - cur) < 1e-6)));
+    $('notes-len').querySelectorAll('[data-len]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.len === 'free' ? lenFree : !lenFree && Math.abs(+b.dataset.len - cur) < 1e-6)));
     $('notes-len-label').textContent = sel != null ? 'Length of this note' : 'Length of new notes';
     info.textContent = events.length + (events.length === 1 ? ' note' : ' notes') + ' · ' + beats / 4 + (beats === 4 ? ' bar' : ' bars');
   }
@@ -143,10 +144,11 @@ export function initNotes() {
     if (hit) {
       const i = +hit.dataset.i, e = events[i];
       sel = i;
-      // Stretch only from the last few pixels of a note wide enough to have a handle; anywhere else moves it.
-      const r = hit.getBoundingClientRect(), fromRight = r.right - ev.clientX;
-      const edge = role !== 'drums' && r.width >= EDGE_MIN && fromRight <= (ev.pointerType === 'touch' ? 18 : 12);
-      drag = { mode: edge ? 'size' : 'move', i, x0: p.x, row0: p.row, b0: e.b, n0: e.n, d0: e.d ?? 0.5, moved: false, cx: ev.clientX, cy: ev.clientY, live: false };
+      // Stretch from either end (the head moves the start, the tail the end); anywhere else moves the note.
+      const r = hit.getBoundingClientRect(), zone = Math.min(ev.pointerType === 'touch' ? 18 : 12, r.width / 3);
+      const can = role !== 'drums' && r.width >= EDGE_MIN;
+      const mode = can && r.right - ev.clientX <= zone ? 'size' : can && ev.clientX - r.left <= zone ? 'head' : 'move';
+      drag = { mode, i, x0: p.x, row0: p.row, b0: e.b, n0: e.n, d0: e.d ?? 0.5, moved: false, cx: ev.clientX, cy: ev.clientY, live: false };
     } else {
       const n = rows[Math.max(0, Math.min(rows.length - 1, p.row))];
       const b = Math.max(0, Math.min(beats - (snap || 0.25), snap ? Math.floor(p.x / snap) * snap : q(p.x)));
@@ -173,10 +175,20 @@ export function initNotes() {
       const r = Math.max(0, Math.min(rows.length - 1, rowOf(drag.n0) + Math.round(dy / rowH)));
       const n = rows[r];
       if (b !== e.b || n !== e.n) { drag.moved = true; if (n !== e.n) { e.n = n; hear(e); } e.b = +b.toFixed(4); render(); }
-    } else if (drag.mode === 'size') {
-      const end = Math.max(e.b + (snap || 0.05), Math.min(beats, q(p.x)));
-      const d = +(end - e.b).toFixed(4);
-      if (d !== e.d) { e.d = Math.max(0.05, d); drag.moved = true; drag.sized = true; render(); }
+    } else if (drag.mode === 'size' || drag.mode === 'head') {
+      // Free (or holding Option/Alt): any length. Otherwise ends land on the grid you picked under Snap.
+      const free = lenFree || ev.altKey || !snap, step = free ? 0.01 : snap, min = free ? 0.05 : snap;
+      const qe = x => Math.round(x / step) * step;
+      if (drag.mode === 'size') {
+        const endB = Math.max(e.b + min, Math.min(beats, free ? drag.b0 + drag.d0 + (p.x - drag.x0) : qe(drag.b0 + drag.d0 + (p.x - drag.x0))));
+        const d = +(endB - e.b).toFixed(4);
+        if (d !== e.d) { e.d = d; drag.moved = true; drag.sized = true; render(); }
+      } else { // the head: the end stays put
+        const endB = drag.b0 + drag.d0;
+        const raw = drag.b0 + (p.x - drag.x0);
+        const b = +Math.max(0, Math.min(endB - min, free ? raw : qe(raw))).toFixed(4);
+        if (b !== e.b) { e.b = b; e.d = +(endB - b).toFixed(4); drag.moved = true; drag.sized = true; render(); }
+      }
     }
   });
   const end = () => { if (!drag) return; const changed = drag.moved; if (drag.sized) setLast(events[drag.i].d); drag = null; Engine.panic('live'); if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = null; commit(); } render(); };
@@ -219,6 +231,8 @@ export function initNotes() {
     dialog.querySelectorAll('[data-snap]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   }));
   $('notes-len').querySelectorAll('[data-len]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.len === 'free') { lenFree = !lenFree; store.set('noteLenFree', lenFree); render(); return; }
+    lenFree = false; store.set('noteLenFree', false);
     const d = +b.dataset.len;
     setLast(d);
     if (sel != null && events[sel]) { const e = events[sel]; e.d = Math.max(0.05, Math.min(d, beats - e.b)); hear(e); commit(); }
