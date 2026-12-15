@@ -150,8 +150,9 @@ export const Engine = (() => {
   function acoustic(v, pad) {
     const tone = o => oscillator(v, o), hit = o => hiss(v, o);
     switch (pad) {
-      case 0: // the short upper knock carries the kick through small phone speakers
-        tone({ hz: 160, endHz: 54, sweep: 0.075, peak: 0.82, attack: 0.001, decay: 0.26 });
+      case 0: // body and sub give the weight; the short upper knock carries the kick through small phone speakers
+        tone({ hz: 150, endHz: 50, sweep: 0.07, peak: 0.95, attack: 0.001, decay: 0.38 });
+        tone({ hz: 62, endHz: 45, sweep: 0.25, peak: 0.7, attack: 0.004, decay: 0.55 });
         tone({ type: 'triangle', hz: 760, endHz: 232, sweep: 0.038, peak: 0.57, attack: 0.001, decay: 0.09 });
         hit({ type: 'bandpass', hz: 2200, q: 0.8, peak: 0.59, attack: 0.0008, decay: 0.035 }); break;
       case 1:
@@ -217,7 +218,7 @@ export const Engine = (() => {
       [3150, 4670, 7350].forEach((hz, i) => tone(hz, peak * (0.28 - i * 0.06), decay * (1.3 - i * 0.2), { delay }));
     };
     switch (pad) {
-      case 0: tone(204, 0.97, 0.57, { endHz: 48, sweep: 0.074 }); tone(656, 0.55, 0.084, { type: 'triangle', endHz: 171, sweep: 0.032 }); hit(1870, 0.72, 0.033); break;
+      case 0: tone(204, 1.0, 0.6, { endHz: 46, sweep: 0.08 }); tone(58, 0.65, 0.6, { endHz: 42, sweep: 0.3, attack: 0.004 }); tone(656, 0.55, 0.084, { type: 'triangle', endHz: 171, sweep: 0.032 }); hit(1870, 0.72, 0.033); break;
       case 1: harmonics([880, 1560, 2350], 0.60, 0.075); break;
       case 2: tone(224, 0.72, 0.17, { type: 'triangle', endHz: 152, sweep: 0.054 }); hit(3000, 1.04, 0.26, { q: 0.55 }); hit(1600, 0.65, 0.055); break;
       case 3: for (const delay of [0, 0.011, 0.023]) hit(1170, 1.16, 0.025, { delay }); hit(1640, 0.85, 0.27, { delay: 0.033 }); break;
