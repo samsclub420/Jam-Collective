@@ -37,7 +37,8 @@
     <button type="button" id="loop-main-rec" class="lv-big rec" aria-pressed="false">● Record</button>
     <button type="button" id="loop-main-play" class="lv-big play" aria-pressed="false">▶ Play</button>
     <button type="button" id="input-rec" class="lv-big audio" aria-pressed="false">● Audio</button>
-    <button type="button" id="loop-undo" class="lv-big">↶ Undo</button>
+    <button type="button" id="loop-undo" class="lv-big" title="Undo (⌘Z)">↶ Undo</button>
+    <button type="button" id="loop-redo" class="lv-big" title="Redo (⇧⌘Z)" disabled>↷ Redo</button>
     <div class="lv-pos" id="lv-pos" aria-live="off">—<small>Stopped</small></div>
   </div>
   <div class="bar-tools">
@@ -460,6 +461,8 @@
     <kbd>← →</kbd><span>Previous or next sound</span>
     <kbd>− =</kbd><span>Octave down or up (Synth)</span>
     <kbd>P</kbd><span>Switch between Play and Studio</span>
+    <kbd>⌘ Z</kbd><span>Undo the last change to the loop</span>
+    <kbd>⇧ ⌘ Z</kbd><span>Redo</span>
     <kbd>?</kbd><span>Show this list</span>
   </div>
 </dialog>

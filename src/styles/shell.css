@@ -609,3 +609,13 @@ body[data-studio="song"] .studio-actions,body[data-studio="song"] .studio-sum{di
   .lv-lane{height:62px}
   .lv-group{padding-top:12px}
 }
+/* Undo and Redo: icons on a phone, to keep Studio's row on one line */
+@media (max-width:899px){
+  body[data-view="looper"] #loop-redo{order:3;display:inline-flex}
+  #loop-undo,#loop-redo{min-width:40px;width:40px;padding:0 !important;font-size:0 !important}
+  #loop-undo::before{content:"↶";font-size:18px}
+  #loop-redo::before{content:"↷";font-size:18px}
+}
+@media (min-width:900px){ #loop-redo{display:inline-flex} }
+#loop-redo:disabled,#loop-undo:disabled{opacity:.3}
+@media (max-width:899px){ #loop-redo{display:none} body[data-view="looper"] #loop-redo{display:inline-flex;order:3} }

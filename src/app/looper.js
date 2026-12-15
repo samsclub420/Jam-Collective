@@ -53,8 +53,38 @@ export function initLooper() {
     // Which saved loop this is a working copy of, and whether it has changed since it was saved or loaded.
     let saved = stored.saved && typeof stored.saved.id === 'string' ? { id: stored.saved.id, name: String(stored.saved.name || '') } : null;
     let dirty = stored.dirty === true;
+    /* ---- History: every change to the loop can be undone and redone (in memory, 40 steps) ----
+     * A step is a copy of the loop: settings and tracks, notes and mix copied, takes' audio shared by reference. */
+    const past = [], future = [];
+    let replaying = false;
+    const copyLayer = l => ({ ...l, events: l.events.map(e => ({ ...e })), mix: { ...l.mix }, live: null, stripped: false, src: l.src || l });
+    const snap = () => ({ bars, quant, audioBpm, layers: layers.map(copyLayer) });
+    function remember() {
+      if (replaying) return;
+      past.push(snap()); if (past.length > 41) past.shift();
+      future.length = 0;
+    }
+    function goTo(state) {
+      replaying = true;
+      for (const l of layers) stopAudio(l);
+      Engine.panic('loop-notes');
+      bars = state.bars; quant = state.quant; audioBpm = state.audioBpm;
+      layers = state.layers.map(c => {
+        const l = copyLayer(c); l.src = c.src; l.buf = null; l.peaks = null;
+        if (l.kind === 'audio') {
+          l.pcm = c.pcm || c.src?.pcm || null;
+          if (l.pcm) { AudioStore.put(l.aid, l.pcm); app.partner?.audioShare(l); }
+          else AudioStore.get(l.aid).then(p => { if (p instanceof Float32Array) { l.pcm = p; update(); } });
+        }
+        return l;
+      });
+      persist(); update();
+      replaying = false;
+    }
+    function undoStep() { if (past.length < 2 || busy()) return false; future.push(past.pop()); goTo(past[past.length - 1]); return true; }
+    function redoStep() { if (!future.length || busy()) return false; const s = future.pop(); past.push(s); goTo(s); return true; }
     const persist = (changed = true) => {
-      if (changed) dirty = true;
+      if (changed) { dirty = true; remember(); }
       store.set('loop', { bars, quant, click: clickOn, audioBpm, saved, dirty,
         layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr, mix: l.mix } : { muted: l.muted, solo: l.solo, vol: l.vol, events: l.events, mix: l.mix }) });
       app.library?.refresh();
@@ -204,11 +234,13 @@ export function initLooper() {
       update();
     }
     function undo() {
-      if (overdub && take && take.length) { take = []; held.clear(); }
-      else if (layers.length) dropAudio(layers.pop());
-      persist();
-      if (!layers.length && !overdub) stop(); else update();
+      if (overdub && take && take.length) { take = []; held.clear(); update(); return; } // drop the take you're recording now
+      if (dialogOpen()) return;
+      undoStep();
+      if (!layers.length && state !== 'stopped' && !overdub) stop();
     }
+    function redo() { if (!dialogOpen()) redoStep(); }
+    const dialogOpen = () => Boolean(document.querySelector('dialog[open]')); // editors keep their own copy while open
     function clear() { stop(); layers.forEach(l => { dropAudio(l); Engine.dropStrip(chOf(l)); }); layers = []; audioBpm = null; saved = null; persist(); update(); } // what you record next is a new loop
 
     function noteOn(pad, ev, ago = 0) {
@@ -250,7 +282,8 @@ export function initLooper() {
       mainPlay.setAttribute('aria-pressed', String(running));
       mainPlay.disabled = !has && !running;
       $('lv-bpm').textContent = loopTempo();
-      $('loop-undo').disabled = !has && !(overdub && take && take.length);
+      $('loop-undo').disabled = !(overdub && take && take.length) && (past.length < 2 || busy());
+      $('loop-redo').disabled = !future.length || busy();
       $('loop-clear').disabled = !has && !running;
       dialog.querySelectorAll('[data-bars]').forEach(b => {
         b.setAttribute('aria-pressed', String(+b.dataset.bars === bars)); b.disabled = has || running;
@@ -710,6 +743,13 @@ export function initLooper() {
     recBtn.addEventListener('click', () => { app.enable(); overdubToggle(); });
     playBtn.addEventListener('click', () => { app.enable(); state === 'stopped' ? play() : stop(); });
     $('loop-undo').addEventListener('click', undo);
+    $('loop-redo').addEventListener('click', redo);
+    document.addEventListener('keydown', e => { // ⌘Z / Ctrl+Z undo, ⇧⌘Z / Ctrl+Y redo
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.target.closest?.('input,select,textarea')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
+    });
     $('loop-clear').addEventListener('click', () => { if (!layers.length || confirm('Clear all ' + layers.length + ' tracks? This can’t be undone.')) clear(); });
     dialog.querySelectorAll('[data-bars]').forEach(b => b.addEventListener('click', () => { bars = +b.dataset.bars; persist(); update(); }));
     dialog.querySelectorAll('[data-quant]').forEach(b => b.addEventListener('click', () => { quant = +b.dataset.quant; persist(); update(); }));
@@ -763,11 +803,12 @@ export function initLooper() {
       }
       if (layers.some(l => l.kind === 'audio')) audioBpm = Number(loop.audioBpm) > 0 ? Number(loop.audioBpm) : app.metro.tempo();
       saved = from ? { id: from.id, name: from.name } : null;
-      dirty = false; persist(false);
+      dirty = false; persist(false); remember();
       update(); // sends the new track list to a linked partner
       for (const l of layers) if (l.kind === 'audio') app.partner?.audioShare(l); // and the audio, ready for when the loop plays
       return layers.length;
     }
+    past.push(snap()); // the loop as it opened: the first step undo can return to
     update();
     return {
       noteOn, noteOff, state: () => state, layers: () => layers,
