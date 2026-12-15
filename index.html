@@ -446,19 +446,35 @@
     <div class="smx-col"><span class="mx-title">Level</span>
       <label class="smx-row" data-k="vol"><span>Volume<small>how loud</small></span><input type="range" min="0" max="1.25" step="0.01"><b></b></label>
       <label class="smx-row" data-k="pan"><span>Pan<small>left ↔ right</small></span><input type="range" min="-1" max="1" step="0.05"><b></b></label>
+      <label class="smx-row" data-k="gate"><span>Gate<small>silence between phrases</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
     </div>
     <div class="smx-col"><span class="mx-title">Tone</span>
       <label class="smx-row" data-k="low"><span>Low<small>bass, body</small></span><input type="range" min="-12" max="12" step="0.5"><b></b></label>
       <label class="smx-row" data-k="mid"><span>Mid<small>presence</small></span><input type="range" min="-12" max="12" step="0.5"><b></b></label>
       <label class="smx-row" data-k="high"><span>High<small>air, sparkle</small></span><input type="range" min="-12" max="12" step="0.5"><b></b></label>
+      <label class="smx-row" data-k="lowcut"><span>Low cut<small>removes rumble</small></span><input type="range" min="0" max="300" step="5"><b></b></label>
+      <label class="smx-row" data-k="deess"><span>De-esser<small>softens harsh “s”</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
     </div>
     <div class="smx-col"><span class="mx-title">Effects</span>
       <label class="smx-row" data-k="rev"><span>Reverb<small>space</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
       <label class="smx-row" data-k="dly"><span>Delay<small>echoes</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
+      <label class="smx-row" data-k="warmth"><span>Warmth<small>gentle saturation</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
+      <label class="smx-row" data-k="dbl"><span>Doubler<small>wider, double-tracked</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
       <button type="button" class="action smx-comp" id="smx-comp" aria-pressed="false">Compressor <small>evens out loud and soft</small></button>
     </div>
+    <div class="smx-col smx-pitch"><span class="mx-title">Pitch &amp; voice</span>
+      <div class="smx-row"><span>Pitch<small id="smx-semi-hint">semitones</small></span>
+        <div class="smx-steps"><button type="button" class="action" data-semi="-12">−12</button><button type="button" class="action" data-semi="-1">−1</button><b id="smx-semi">0</b><button type="button" class="action" data-semi="1">+1</button><button type="button" class="action" data-semi="12">+12</button></div></div>
+      <div id="smx-tune-wrap">
+        <button type="button" class="action smx-comp" id="smx-tune" aria-pressed="false">Auto-tune <small id="smx-tune-key">to the song’s key</small></button>
+        <label class="smx-row smx-tune-row"><span>Amount<small>natural ↔ hard</small></span><input type="range" id="smx-amt" min="0.2" max="1" step="0.05"><b id="smx-amt-n"></b></label>
+        <label class="smx-row smx-tune-row"><span>Speed<small>snappy ↔ smooth</small></span><input type="range" id="smx-spd" min="0" max="1" step="0.05"><b id="smx-spd-n"></b></label>
+      </div>
+      <p class="note-small" id="smx-tune-note"></p>
+      <button type="button" class="action" id="smx-vocal">✦ Vocal preset<small> a clean starting sound</small></button>
+    </div>
   </div>
-  <div class="form-actions"><button type="button" class="action" id="smx-reset">Reset</button><button type="button" class="action primary" id="smx-done">Done</button></div>
+  <div class="form-actions"><span class="smx-busy" id="smx-busy" role="status"></span><button type="button" class="action" id="smx-reset">Reset</button><button type="button" class="action primary" id="smx-done">Done</button></div>
 </dialog>
 <dialog id="song-pick-dialog" class="song-pick-dialog" aria-labelledby="song-pick-title">
   <div class="dialog-title"><h2 id="song-pick-title">Add a part</h2><button type="button" class="close" aria-label="Close">×</button></div>
@@ -641,7 +657,6 @@
   <div class="keys-list">
     <kbd>A S D F G H J K L ; ’</kbd><span>Keys &amp; Bass: the white keys, like a piano (C D E F G A B C…)</span>
     <kbd>W E · T Y U · O P</kbd><span>Keys &amp; Bass: the black keys</span>
-    <kbd>Z X</kbd><span>Keys &amp; Bass: octave down or up</span>
     <kbd>1–4 Q–R A–F Z–V</kbd><span>Drums: the 16 pads, row by row</span>
     <kbd>Space</kbd><span>Play or stop the loop</span>
     <kbd>L</kbd><span>Record a loop, or overdub a new layer (⇧ L on Keys &amp; Bass)</span>
@@ -649,7 +664,7 @@
     <kbd>⇧ 1–9</kbd><span>Mute or unmute loop layer 1 to 9</span>
     <kbd>M</kbd><span>Metronome on or off</span>
     <kbd>↑ ↓</kbd><span>Tempo up or down by 5</span>
-    <kbd>T</kbd><span>Switch between Drums and notes (⇧ T on Keys &amp; Bass)</span>
+    <kbd>Tab</kbd><span>Switch instrument: Drums → Bass → Keys</span>
     <kbd>← →</kbd><span>Previous or next sound</span>
     <kbd>− =</kbd><span>Octave down or up (Synth)</span>
     <kbd>P</kbd><span>Switch between Play and Make (⇧ P on Keys &amp; Bass)</span>

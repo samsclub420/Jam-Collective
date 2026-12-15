@@ -25,6 +25,7 @@ export const Engine = (() => {
     masterFader = ctx.createGain(); masterFader.gain.value = fader(master.vol);
     masterMeter = ctx.createAnalyser(); masterMeter.fftSize = 512;
     mix.connect(masterFader); masterFader.connect(ceiling); ceiling.connect(level); level.connect(ctx.destination); ceiling.connect(masterMeter);
+    loadGate(ctx);
     clickBus = ctx.createGain(); clickBus.gain.value = muted ? 0 : 1; // metronome and loop clicks
     clickBus.connect(ctx.destination);
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -484,7 +485,38 @@ export const Engine = (() => {
    * reverb and delay sends after the pan. Every change ramps over ~30 ms, so moving a control never clicks.
    */
   let strips = new Map();
-  const MIX = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0 };
+  const MIX = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0, lowcut: 0, gate: 0, deess: 0, warmth: 0, dbl: 0 };
+  /* ---- Noise gate: an AudioWorklet (there's no built-in gate node). Silence under the threshold, quick to open, gentle to close. ---- */
+  const GATE_SRC = `class G extends AudioWorkletProcessor {
+    static get parameterDescriptors() { return [{ name: 'amount', defaultValue: 0, minValue: 0, maxValue: 1 }]; }
+    constructor() { super(); this.env = 0; this.g = 1; }
+    process(ins, outs, p) {
+      const inp = ins[0], out = outs[0]; if (!inp || !inp.length) return true;
+      const am = p.amount[0], thr = am <= 0 ? 0 : Math.pow(10, (-62 + am * 44) / 20);
+      const ea = Math.exp(-1 / (0.002 * sampleRate)), er = Math.exp(-1 / (0.1 * sampleRate)), ga = Math.exp(-1 / (0.002 * sampleRate)), gr = Math.exp(-1 / (0.09 * sampleRate));
+      for (let i = 0; i < inp[0].length; i++) {
+        let x = 0; for (const c of inp) { const v = Math.abs(c[i]); if (v > x) x = v; }
+        this.env = x > this.env ? ea * this.env + (1 - ea) * x : er * this.env + (1 - er) * x;
+        const want = thr === 0 || this.env >= thr ? 1 : 0;
+        this.g = want > this.g ? ga * this.g + (1 - ga) * want : gr * this.g + (1 - gr) * want;
+        for (let c = 0; c < out.length; c++) out[c][i] = (inp[c] || inp[0])[i] * this.g;
+      }
+      return true;
+    }
+  }
+  registerProcessor('cj-gate', G);`;
+  const gateReady = new WeakMap(); // context -> true once the gate module is loaded
+  async function loadGate(c) {
+    if (!c?.audioWorklet || gateReady.get(c)) return;
+    try { const url = URL.createObjectURL(new Blob([GATE_SRC], { type: 'text/javascript' })); await c.audioWorklet.addModule(url); gateReady.set(c, true); } catch {}
+  }
+  // Warmth: a soft saturation curve (0 = clean)
+  function warmCurve(a) {
+    const k = a * 9, n = 2049, c = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = i / 1024 - 1; c[i] = k ? Math.tanh((1 + k) * x) / Math.tanh(1 + k) : x; }
+    return c;
+  }
+
   const master = { vol: 1, rev: 1, dly: 1 };
   let fx = null;
   function impulse(sec) { // a smooth stereo hall, made from decaying noise (no file needed)
@@ -509,13 +541,24 @@ export const Engine = (() => {
     if (strips.has(id)) return strips.get(id);
     const b = fxBuses(), g = v => { const n = ctx.createGain(); n.gain.value = v; return n; };
     const eq = (type, hz, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = hz; if (q) n.Q.value = q; return n; };
-    const s = { input: g(1), low: eq('lowshelf', 120), mid: eq('peaking', 1000, 0.8), high: eq('highshelf', 7500),
+    const s = { input: g(1), hp: eq('highpass', 20, 0.7), low: eq('lowshelf', 120), mid: eq('peaking', 1000, 0.8), high: eq('highshelf', 7500),
+      ds: eq('peaking', 6800, 1.4), warm: ctx.createWaveShaper(), gIn: g(1), gOut: g(1), gate: null,
       dry: g(1), wet: g(0), comp: ctx.createDynamicsCompressor(), makeup: g(1.7),
       pan: ctx.createStereoPanner ? ctx.createStereoPanner() : g(1), out: g(1), meter: ctx.createAnalyser(), rev: g(0), dly: g(0), m: { ...MIX } };
     s.comp.threshold.value = -26; s.comp.ratio.value = 4; s.comp.knee.value = 8; s.comp.attack.value = 0.006; s.comp.release.value = 0.16;
-    s.meter.fftSize = 256;
-    s.input.connect(s.low); s.low.connect(s.mid); s.mid.connect(s.high);
-    s.high.connect(s.dry); s.high.connect(s.comp); s.comp.connect(s.makeup); s.makeup.connect(s.wet);
+    s.meter.fftSize = 256; s.warm.curve = warmCurve(0); s.warm.oversample = '2x';
+    s.input.connect(s.hp); s.hp.connect(s.low); s.low.connect(s.mid); s.mid.connect(s.high); s.high.connect(s.ds); s.ds.connect(s.warm); s.warm.connect(s.gIn);
+    s.gIn.connect(s.gOut); // the gate slots in here when it's turned on
+    s.gOut.connect(s.dry); s.gOut.connect(s.comp); s.comp.connect(s.makeup); s.makeup.connect(s.wet);
+    // doubler: two slightly late, slowly wavering copies, one each side
+    s.dblOut = g(0);
+    for (const [ms, rate, side] of [[17, 0.27, -0.75], [26, 0.21, 0.75]]) {
+      const d = ctx.createDelay(0.1), lfo = ctx.createOscillator(), depth = g(0.0022), p = ctx.createStereoPanner ? ctx.createStereoPanner() : g(1);
+      d.delayTime.value = ms / 1000; lfo.frequency.value = rate; lfo.connect(depth); depth.connect(d.delayTime); lfo.start();
+      if (p.pan) p.pan.value = side;
+      s.gOut.connect(d); d.connect(p); p.connect(s.dblOut);
+    }
+    s.dblOut.connect(s.out);
     s.dry.connect(s.pan); s.wet.connect(s.pan); s.pan.connect(s.out);
     s.out.connect(mix); s.out.connect(s.meter); s.out.connect(s.rev); s.out.connect(s.dly);
     s.rev.connect(b.rvIn); s.dly.connect(b.dlIn);
@@ -536,6 +579,14 @@ export const Engine = (() => {
   function setStrip(id, m) {
     if (!ctx) return; const s = strip(id), t = ctx.currentTime, to = (p, v) => p.setTargetAtTime(v, t, 0.03);
     const x = s.m = { ...MIX, ...s.m, ...m };
+    to(s.hp.frequency, x.lowcut > 0 ? x.lowcut : 20);
+    to(s.ds.gain, -Math.max(0, Math.min(1, x.deess)) * 12);
+    if (s.warmAt !== x.warmth) { s.warmAt = x.warmth; s.warm.curve = warmCurve(Math.max(0, Math.min(1, x.warmth))); }
+    to(s.dblOut.gain, Math.max(0, Math.min(1, x.dbl)) * 0.7);
+    if (x.gate > 0 && !s.gate && gateReady.get(ctx)) { // switch the gate in
+      try { s.gate = new AudioWorkletNode(ctx, 'cj-gate', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] }); s.gIn.disconnect(s.gOut); s.gIn.connect(s.gate); s.gate.connect(s.gOut); } catch { s.gate = null; }
+    }
+    if (s.gate) s.gate.parameters.get('amount').setValueAtTime(Math.max(0, Math.min(1, x.gate)), t);
     to(s.low.gain, x.low); to(s.mid.gain, x.mid); to(s.high.gain, x.high);
     to(s.dry.gain, x.comp ? 0 : 1); to(s.wet.gain, x.comp ? 1 : 0);
     if (s.pan.pan) to(s.pan.pan, Math.max(-1, Math.min(1, x.pan)));
@@ -567,6 +618,7 @@ export const Engine = (() => {
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!OAC) throw new Error('This browser can’t export audio.');
     const off = new OAC(2, Math.max(1, Math.ceil(seconds * rate)), rate);
+    await loadGate(off); // so a song's gates work in the export too
     const live = { ctx, mix, level, clickBus, masterFader, masterMeter, fx, strips, buses, voices, stringWaves, noise };
     try {
       ctx = off; offline = true; fx = null; strips = new Map(); buses = new Map(); voices = new Set(); stringWaves = null;

@@ -1362,3 +1362,18 @@ body[data-view="song"] .bar{gap:12px}
 body[data-view="song"] .bar .proj{flex:none;max-width:170px}
 @media (max-width:1250px){ .song-deck.in-bar #song-keys{display:none} .song-deck.in-bar .song-clock small{display:none} .song-deck.in-bar .song-clock{min-width:40px} }
 @media (max-width:1250px){ .song-deck.in-bar .song-src .lbl{display:none} }
+/* Mix panel: four columns, with Pitch & voice */
+.song-mix-dialog{width:min(1040px,96vw)}
+.smx-grid{grid-template-columns:repeat(4,1fr)}
+.smx-steps{display:flex;align-items:center;gap:4px}
+.smx-steps .action{min-height:30px;padding:0 8px;font-size:12px}
+.smx-steps b{min-width:34px;text-align:center;font:600 14px/1 var(--sans);color:var(--text)}
+#smx-tune-wrap{display:grid;gap:8px}
+#smx-tune-wrap[hidden]{display:none}
+.smx-row[hidden]{display:none}
+#smx-vocal{display:grid;gap:2px;justify-items:start;text-align:left;min-height:44px}
+#smx-vocal small{font-size:11px;color:var(--quiet);font-weight:400}
+.smx-busy{margin-right:auto;font-size:12.5px;color:var(--accent)}
+.smx-pitch .note-small{margin:0;font-size:11.5px}
+@media (max-width:1100px){ .smx-grid{grid-template-columns:repeat(2,1fr)} }
+@media (max-width:899px){ .smx-grid{grid-template-columns:1fr} }

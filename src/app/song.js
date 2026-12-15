@@ -3,6 +3,7 @@ import { Engine } from '../audio/engine.js';
 import { Input } from '../audio/input.js';
 import { AudioStore } from '../audio/audio-store.js';
 import { LoopLibrary, newId } from '../audio/loop-library.js';
+import { process as pitchProcess } from '../audio/pitch.js';
 import { app } from './app.js';
 
 /* ================= Song: an arrangement of tracks and blocks, at one tempo =================
@@ -57,6 +58,9 @@ export function initSong() {
         regions: (Array.isArray(t.regions) ? t.regions : []).filter(r => r && Number.isFinite(r.start) && r.len > 0).map(r => ({
           id: String(r.id || newId()), start: Math.max(0, r.start), len: r.len, fin: +r.fin || 0, fout: +r.fout || 0, muted: r.muted === true, gain: Number.isFinite(r.gain) ? r.gain : 1, offset: +r.offset || 0,
           ...(r.mix && typeof r.mix === 'object' && Object.keys(r.mix).length ? { mix: { ...r.mix } } : {}),
+          ...(Number.isInteger(r.semi) && r.semi ? { semi: Math.max(-24, Math.min(24, r.semi)) } : {}),
+          ...(r.tune && r.tune.on ? { tune: { on: true, amount: +r.tune.amount || 0.8, speed: +r.tune.speed || 0, key: r.tune.key | 0, scale: Array.isArray(r.tune.scale) ? r.tune.scale : [0, 2, 4, 5, 7, 9, 11] } } : {}),
+          ...(typeof r.src === 'string' && r.src ? { src: r.src } : {}),
           ...(t.kind === 'notes' ? { loopLen: r.loopLen > 0 ? r.loopLen : r.len, events: (r.events || []).filter(e => e && Number.isFinite(e.b) && Number.isInteger(e.n)).map(copyEv) }
             : { aid: String(r.aid || ''), sr: +r.sr || 48000 }) })) }));
       return s;
@@ -140,7 +144,7 @@ export function initSong() {
       return s;
     }
 
-    async function loadAudio() { for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio' && !pcms.has(r.aid)) { const p = await AudioStore.get(r.aid).catch(() => null); if (p instanceof Float32Array) pcms.set(r.aid, p); } }
+    async function loadAudio() { for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const id of [r.aid, r.src]) if (id && !pcms.has(id)) { const p = await AudioStore.get(id).catch(() => null); if (p instanceof Float32Array) pcms.set(id, p); } }
     async function boot() {
       const s2 = store.get('song2', null);
       if (s2) { song = cleanSong(s2); dirty = s2.dirty === true; }
@@ -253,7 +257,7 @@ export function initSong() {
       }
       return lane;
     }
-    const blockLabel = (t, r) => t.name + (Math.abs((r.gain ?? 1) - 1) > 0.004 ? ' · ' + Math.round(Math.sqrt(r.gain) * 100) + '%' : '') + (hasMix(r) ? ' · mixed' : '');
+    const blockLabel = (t, r) => t.name + (Math.abs((r.gain ?? 1) - 1) > 0.004 ? ' · ' + Math.round(Math.sqrt(r.gain) * 100) + '%' : '') + (hasMix(r) ? ' · mixed' : '') + (r.semi ? ' · ' + (r.semi > 0 ? '+' : '') + r.semi : '') + (r.tune?.on ? ' · tuned' : '');
     // what's in each block: notes as little bars, audio as a waveform, with the repeats marked
     const peakCache = new Map();
     function peaks(aid) {
@@ -362,8 +366,10 @@ export function initSong() {
     /* ---- Mix: a whole track, or just one block (one section of one instrument) ---- */
     const mixDlg = $('song-mix-dialog');
     let mixing = null; // { t, rs: [blocks] } — rs is null for the whole track
-    const MIX0 = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0 };
-    const fmtMix = { vol: v => Math.round(v * 100) + '%', pan: v => (Math.abs(v) < 0.03 ? 'Centre' : Math.round(Math.abs(v) * 100) + (v < 0 ? ' L' : ' R')), low: v => (v > 0 ? '+' : '') + v + ' dB', mid: v => (v > 0 ? '+' : '') + v + ' dB', high: v => (v > 0 ? '+' : '') + v + ' dB', rev: v => Math.round(v * 100) + '%', dly: v => Math.round(v * 100) + '%' };
+    const MIX0 = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0, lowcut: 0, gate: 0, deess: 0, warmth: 0, dbl: 0 };
+    const fmtMix = { vol: v => Math.round(v * 100) + '%', pan: v => (Math.abs(v) < 0.03 ? 'Centre' : Math.round(Math.abs(v) * 100) + (v < 0 ? ' L' : ' R')), low: v => (v > 0 ? '+' : '') + v + ' dB', mid: v => (v > 0 ? '+' : '') + v + ' dB', high: v => (v > 0 ? '+' : '') + v + ' dB', rev: v => Math.round(v * 100) + '%', dly: v => Math.round(v * 100) + '%',
+      lowcut: v => (v <= 0 ? 'Off' : Math.round(v) + ' Hz'), gate: v => (v <= 0 ? 'Off' : Math.round(v * 100) + '%'), deess: v => (v <= 0 ? 'Off' : Math.round(v * 100) + '%'),
+      warmth: v => (v <= 0 ? 'Off' : Math.round(v * 100) + '%'), dbl: v => (v <= 0 ? 'Off' : Math.round(v * 100) + '%') };
     function mixNow() { // what this track or block sounds like now
       const { t } = mixing, r = mixing.rs?.[0], base = { ...MIX0, ...t.mix, pan: t.pan };
       const m = r ? { ...base, ...(r.mix || {}) } : base;
@@ -379,9 +385,75 @@ export function initSong() {
     }
     function paintMix() {
       const m = mixNow();
-      mixDlg.querySelectorAll('.smx-row').forEach(row => { const k = row.dataset.k, inp = row.querySelector('input'); if (document.activeElement !== inp) inp.value = String(m[k]); row.querySelector('b').textContent = fmtMix[k](+inp.value); });
+      mixDlg.querySelectorAll('.smx-row[data-k]').forEach(row => { const k = row.dataset.k, inp = row.querySelector('input'); if (document.activeElement !== inp) inp.value = String(m[k]); row.querySelector('b').textContent = fmtMix[k](+inp.value); });
       $('smx-comp').setAttribute('aria-pressed', String(Boolean(m.comp)));
+      paintPitch();
     }
+    /* ---- Pitch & voice: move blocks up or down (notes move; audio is pitch-shifted), and auto-tune recorded takes ---- */
+    const targets = () => (mixing.rs || mixing.t.regions);
+    const SCALE_NAME = () => ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'][app.key] + ' ' + (app.scales.get(app.scale)?.[0] || '').toLowerCase();
+    function paintPitch() {
+      const list = targets(), r = list[0], audio = mixing.t.kind === 'audio', drums = mixing.t.role === 'drums' && !audio;
+      const semi = r?.semi || 0;
+      $('smx-semi').textContent = (semi > 0 ? '+' : '') + semi;
+      $('smx-semi-hint').textContent = drums ? 'drum hits don’t change pitch' : semi === 12 ? '1 octave up' : semi === -12 ? '1 octave down' : semi === 24 ? '2 octaves up' : semi === -24 ? '2 octaves down' : 'semitones';
+      mixDlg.querySelectorAll('[data-semi]').forEach(b => { b.disabled = drums || !list.length; });
+      const tu = r?.tune;
+      $('smx-tune-wrap').hidden = !audio;
+      $('smx-tune').setAttribute('aria-pressed', String(Boolean(tu?.on)));
+      $('smx-tune-key').textContent = 'to ' + SCALE_NAME() + ' (change the key with KEY at the top)';
+      mixDlg.querySelectorAll('.smx-tune-row').forEach(x => { x.hidden = !tu?.on; });
+      const amt = tu?.amount ?? 0.8, spd = tu?.speed ?? 0.25;
+      if (document.activeElement !== $('smx-amt')) $('smx-amt').value = String(amt);
+      if (document.activeElement !== $('smx-spd')) $('smx-spd').value = String(spd);
+      $('smx-amt-n').textContent = amt >= 0.95 ? 'Hard' : amt <= 0.45 ? 'Natural' : Math.round(amt * 100) + '%';
+      $('smx-spd-n').textContent = spd <= 0.05 ? 'Instant' : spd >= 0.7 ? 'Smooth' : Math.round(spd * 100) + '%';
+      $('smx-tune-note').textContent = audio ? 'Your original recording is kept: turn these off to hear it again.' : drums ? '' : 'Notes move up or down exactly; auto-tune is for recorded audio.';
+    }
+    // render a take with its pitch settings (kept from the original, cached by settings)
+    const tuneCache = new Map();
+    async function reprocess(r) {
+      if (!r.src) r.src = r.aid;
+      const src = pcms.get(r.src); if (!src) return;
+      const tune = r.tune?.on ? { key: r.tune.key, scale: r.tune.scale, amount: r.tune.amount, speed: r.tune.speed } : null;
+      if (!r.semi && !tune) { r.aid = r.src; return; }
+      const key = r.src + '|' + (r.semi || 0) + '|' + JSON.stringify(tune);
+      if (tuneCache.has(key) && pcms.has(tuneCache.get(key))) { r.aid = tuneCache.get(key); return; }
+      const out = pitchProcess(src, r.sr, { semi: r.semi || 0, tune });
+      const aid = newAid(); pcms.set(aid, out); AudioStore.put(aid, out); tuneCache.set(key, aid); peakCache.delete(aid);
+      r.aid = aid;
+    }
+    let pitchJob = 0;
+    async function applyPitch(change) {
+      const list = targets(); if (!list.length) return;
+      list.forEach(change);
+      paintPitch();
+      if (mixing.t.kind === 'audio') {
+        const job = ++pitchJob; $('smx-busy').textContent = 'Working on the pitch…';
+        await new Promise(r => setTimeout(r, 30));
+        for (const r of list) { if (job !== pitchJob) return; await reprocess(r); await new Promise(x => setTimeout(x, 0)); }
+        if (job !== pitchJob) return;
+        $('smx-busy').textContent = 'Done';
+        setTimeout(() => { if ($('smx-busy').textContent === 'Done') $('smx-busy').textContent = ''; }, 1400);
+      }
+      commit();
+    }
+    mixDlg.querySelectorAll('[data-semi]').forEach(b => b.addEventListener('click', () => {
+      const d = +b.dataset.semi; applyPitch(r => { r.semi = Math.max(-24, Math.min(24, (r.semi || 0) + d)); });
+    }));
+    const tuneSet = () => ({ key: app.key, scale: app.scales.get(app.scale)?.[1] || [0, 2, 4, 5, 7, 9, 11] });
+    $('smx-tune').addEventListener('click', () => { const on = $('smx-tune').getAttribute('aria-pressed') !== 'true'; applyPitch(r => { r.tune = on ? { amount: 0.8, speed: 0.25, ...(r.tune || {}), on: true, ...tuneSet() } : { ...(r.tune || {}), on: false }; }); });
+    for (const [id, k] of [['smx-amt', 'amount'], ['smx-spd', 'speed']]) {
+      $(id).addEventListener('input', () => { targets().forEach(r => { if (r.tune) r.tune[k] = +$(id).value; }); paintPitch(); });
+      $(id).addEventListener('change', () => applyPitch(r => { if (r.tune) { r.tune[k] = +$(id).value; Object.assign(r.tune, tuneSet()); } }));
+    }
+    // a good starting point for a voice: rumble cut, even level, softer esses, a touch of warmth and space
+    $('smx-vocal').addEventListener('click', () => {
+      const preset = { lowcut: 100, comp: true, deess: 0.45, warmth: 0.15, gate: 0.12, rev: 0.18, high: 2 };
+      for (const [k, v] of Object.entries(preset)) setMix(k, v, false);
+      commit(); paintMix();
+      $('smx-busy').textContent = 'Vocal preset on: adjust anything to taste';
+    });
     function setMix(k, v, save) {
       const { t, rs } = mixing;
       if (rs) for (const r of rs) { if (k === 'vol') r.gain = fad(v); else r.mix = { ...(r.mix || {}), [k]: v }; }
@@ -394,7 +466,7 @@ export function initSong() {
       paintMix();
       if (save) commit();
     }
-    mixDlg.querySelectorAll('.smx-row').forEach(row => {
+    mixDlg.querySelectorAll('.smx-row[data-k]').forEach(row => {
       const inp = row.querySelector('input'), k = row.dataset.k;
       inp.addEventListener('input', () => setMix(k, +inp.value, false));
       inp.addEventListener('change', () => setMix(k, +inp.value, true));
@@ -402,6 +474,7 @@ export function initSong() {
     });
     $('smx-comp').addEventListener('click', () => setMix('comp', $('smx-comp').getAttribute('aria-pressed') !== 'true', true));
     $('smx-reset').addEventListener('click', () => { const { t, rs } = mixing; if (rs) for (const r of rs) { delete r.mix; r.gain = 1; } else { t.mix = {}; t.pan = 0; t.vol = 1; } commit(); paintMix(); });
+    mixDlg.addEventListener('close', () => { $('smx-busy').textContent = ''; });
     $('smx-done').addEventListener('click', () => mixDlg.close());
     mixDlg.querySelector('.close').addEventListener('click', () => mixDlg.close());
     mixDlg.addEventListener('close', () => { mixing = null; render(); });
@@ -718,7 +791,7 @@ export function initSong() {
               const lb = k * P + e.b; if (lb < lf - 1e-9 || lb >= lt) continue;
               const beat = r.start - off + lb, at = at0 + beat * s;
               if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, at, g, chOf(t, r));
-              else Engine.synthAt(e.k, e.n, 105, at, Math.max(0.05, Math.min(e.d ?? 0.5, regionEnd(r) - beat) * s), g, chOf(t, r));
+              else Engine.synthAt(e.k, Math.max(0, Math.min(127, e.n + (r.semi || 0))), 105, at, Math.max(0.05, Math.min(e.d ?? 0.5, regionEnd(r) - beat) * s), g, chOf(t, r));
             }
           } else {
             const buf = bufOf(r); if (!buf) continue;
@@ -795,7 +868,8 @@ export function initSong() {
       playing = false; clearInterval(timer); timer = 0; Engine.panic('loop');
       paint(); render();
     }
-    function restart() { const b = nowBeat(); stop(); startAt = Math.max(0, Math.floor(b)); play(); }
+    // after an edit while playing: carry on from about where you were, without moving your start marker
+    async function restart() { const b = nowBeat(), keep = startAt; stop(); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
     playBtn.addEventListener('click', () => (playing ? stop() : play()));
     $('song-home').addEventListener('click', () => { const was = playing && !rec; if (was) stop(); startAt = 0; render(); scroller.scrollLeft = 0; if (was) play(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
@@ -900,8 +974,10 @@ export function initSong() {
       if (mod && k === 'd' && sel) { e.preventDefault(); e.stopImmediatePropagation(); $('rg-dup').click(); return; }
       if (mod && k === 's') { e.preventDefault(); e.stopImmediatePropagation(); if (!saveBtn.disabled) saveBtn.click(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); e.stopImmediatePropagation(); delSel(); return; }
-      if (e.key === ' ' && !mod) { e.preventDefault(); e.stopImmediatePropagation(); if (rec) stop(); else playBtn.click(); }
+      if (e.key === ' ' && !mod) { e.preventDefault(); e.stopImmediatePropagation(); document.activeElement?.blur?.(); if (rec) stop(); else playBtn.click(); }
     }, true);
+    // some browsers also "press" a focused button when Space comes back up: don't let that undo the Space you just pressed
+    document.addEventListener('keyup', e => { if (e.key === ' ' && app.View?.is('song') && !document.querySelector('dialog[open]') && e.target.matches?.('button')) e.preventDefault(); }, true);
     $('song-undo').addEventListener('click', undo);
     $('song-redo').addEventListener('click', redo);
 
@@ -910,8 +986,8 @@ export function initSong() {
       const name = String(nameIn.value || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Untitled song';
       const now = Date.now(), old = song.id ? await LoopLibrary.get(song.id) : null;
       const audio = new Map(), flat = [];
-      for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio' && pcms.has(r.aid) && !audio.has(r.aid)) {
-        audio.set(r.aid, pcms.get(r.aid)); flat.push({ kind: 'audio', id: r.id, name: t.name, aid: r.aid, sr: r.sr, len: pcms.get(r.aid).length });
+      for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const id of [r.aid, r.src]) if (id && pcms.has(id) && !audio.has(id)) {
+        audio.set(id, pcms.get(id)); flat.push({ kind: 'audio', id: r.id + (id === r.src ? '-src' : ''), name: t.name, aid: id, sr: r.sr, len: pcms.get(id).length });
       }
       const x = JSON.parse(snapshot());
       const rec0 = { v: 2, kind: 'song', id: old ? old.id : newId(), name, createdAt: old ? old.createdAt : now, updatedAt: now, bars: 0, bpm: song.bpm, arr: x.tracks, markers: x.markers, tracks: flat };

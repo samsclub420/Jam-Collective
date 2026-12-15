@@ -168,7 +168,7 @@ export function initPads() {
       case 'm': case 'M': return () => app.metro.toggle();
       case 'ArrowUp': return () => app.metro.nudge(5);
       case 'ArrowDown': return () => app.metro.nudge(-5);
-      case 't': case 'T': return () => $(app.role === 'drums' ? 'synth' : 'drums').click();
+      case 'Tab': return () => { const f = familyOf(selected[app.role]); $({ drums: 'bass', bass: 'synth', keys: 'drums' }[f]).click(); }; // Drums → Bass → Keys
       case 'ArrowRight': return () => stepPreset(1);
       case 'ArrowLeft': return () => stepPreset(-1);
       case '-': case '_': case '[': return () => shiftOctave(-1);
@@ -181,9 +181,8 @@ export function initPads() {
   document.addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input,select,dialog')) return;
     if (e.target.closest?.('.pad') && (e.key === ' ' || e.key === 'Enter')) return; // a focused pad plays itself
-    if (app.role === 'synth' && !e.shiftKey) { // Keys and Bass: the keyboard is a piano; Z and X change octave
-      if (app.typing?.has(e.code)) { e.preventDefault(); if (!e.repeat) { Engine.unlock(); app.typing.on(e.code); } return; }
-      if (e.code === 'KeyZ' || e.code === 'KeyX') { e.preventDefault(); if (!e.repeat) shiftOctave(e.code === 'KeyZ' ? -1 : 1); return; }
+    if (app.role === 'synth' && !e.shiftKey && app.typing?.has(e.code)) { // Keys and Bass: the keyboard is a piano (− and = change octave)
+      e.preventDefault(); if (!e.repeat) { Engine.unlock(); app.typing.on(e.code); } return;
     }
     const k = app.role === 'drums' ? KEYS.indexOf(e.key.toLowerCase()) : -1; // Drums: the 4×4 pads
     if (k >= 0 && !e.shiftKey) {
