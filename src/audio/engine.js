@@ -7,7 +7,8 @@ export const Engine = (() => {
   // Track faders (looper and mixer) feel like a mixing desk: 50% is about -12 dB, not -6.
   const fader = g => { const x = Math.max(0, Math.min(1, Number.isFinite(g) ? g : 1)); return x * x; };
   let ctx, mix, level, clickBus, noise, noiseOffset = 0, resumePending, muted = false, masterFader, masterMeter;
-  const voices = new Set(), buses = new Map(), listeners = new Set();
+  let voices = new Set(), buses = new Map(), offline = false; // offline: rendering an export, see render()
+  const listeners = new Set();
   const drumBank = new Map(), synthBank = new Map(), remoteBank = new Map(), loopBank = new Map();
 
   function prepare() {
@@ -63,7 +64,7 @@ export const Engine = (() => {
     for (const s of v.sources) { try { s.stop(v.stopAt); } catch {} }
   }
   function newVoice(note, velocity, bank, at, out) {
-    if (voices.size >= maxVoices) {
+    if (!offline && voices.size >= maxVoices) {
       // Steal the oldest one-shot or released voice first, a held chord last. Fade it, never cut it.
       let victim = null;
       for (const c of voices) if (!c.keep && c.bank.get(c.note) !== c) { victim = c; break; }
@@ -424,13 +425,13 @@ export const Engine = (() => {
   }
   // Looper playback: voices scheduled ahead on the audio clock, released on schedule too.
   function drumAt(kit, pad, velocity, at, gain = 1, ch) {
-    if (!ctx || ctx.state !== 'running' || !(pad >= 0 && pad < 16)) return;
+    if (!ctx || (ctx.state !== 'running' && !offline) || !(pad >= 0 && pad < 16)) return;
     if (pad === 4) for (const v of voices) if (v.bank === drumBank && v.note === 5 && v.born < at) release(v, 0.025, at);
     const v = newVoice(pad, velocity, drumBank, at, inputOf(ch)); v.loop = true; v.gate.gain.value *= fader(gain);
     (KITS[kit] || acoustic)(v, pad);
   }
   function synthAt(preset, note, velocity, at, dur, gain = 1, ch) {
-    if (!ctx || ctx.state !== 'running' || !Number.isInteger(note) || note < 0 || note > 127) return;
+    if (!ctx || (ctx.state !== 'running' && !offline) || !Number.isInteger(note) || note < 0 || note > 127) return;
     const v = newVoice(note, velocity, loopBank, at, inputOf(ch)); v.loop = true; v.release = 0.065; v.gate.gain.value *= fader(gain);
     synthVoice(preset, note, v); // a sampled voice sets its own release
     release(v, v.release, at + dur);
@@ -438,7 +439,7 @@ export const Engine = (() => {
   // Recorded audio (guitar, mic) on the loop clock. It counts as loop sound for stop and mute.
   // loop = true: one source that wraps around by itself on the audio clock, so bar 1 never has a gap.
   function bufferAt(buffer, at, offset = 0, remote = false, loop = false, gain = 1, ch) {
-    if (!ctx || ctx.state !== 'running') return null;
+    if (!ctx || (ctx.state !== 'running' && !offline)) return null;
     if (loop) offset = ((offset % buffer.duration) + buffer.duration) % buffer.duration;
     else if (offset >= buffer.duration) return null;
     const v = newVoice(-1, 127, remote ? remoteBank : loopBank, at, inputOf(ch)); v.loop = !remote; v.keep = true; v.scale = TAKE_LEVEL; v.gate.gain.value = fader(gain) * TAKE_LEVEL;
@@ -475,7 +476,7 @@ export const Engine = (() => {
    * strip: input → low shelf → mid bell → high shelf → [compressor] → pan → output, with a meter and
    * reverb and delay sends after the pan. Every change ramps over ~30 ms, so moving a control never clicks.
    */
-  const strips = new Map();
+  let strips = new Map();
   const MIX = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0 };
   const master = { vol: 1, rev: 1, dly: 1 };
   let fx = null;
@@ -540,7 +541,39 @@ export const Engine = (() => {
   // The delay repeats on a dotted eighth of the loop's tempo.
   function setDelayTime(sec) { if (ctx && Number.isFinite(sec) && sec > 0) fxBuses().dl.delayTime.setTargetAtTime(Math.min(1.9, sec), ctx.currentTime, 0.05); }
 
+  /* ---- Export: render faster than real time into an AudioBuffer ----
+   * For the length of schedule(), the engine points at an OfflineAudioContext with its own copy of the whole
+   * chain (strips, reverb, delay, master, limiter), so loop and song code can schedule exactly as when playing.
+   * Voices are never stolen offline: a whole song is scheduled at once.
+   */
+  async function render(seconds, schedule, rate = 44100) {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OAC) throw new Error('This browser can’t export audio.');
+    const off = new OAC(2, Math.max(1, Math.ceil(seconds * rate)), rate);
+    const live = { ctx, mix, level, clickBus, masterFader, masterMeter, fx, strips, buses, voices, stringWaves, noise };
+    try {
+      ctx = off; offline = true; fx = null; strips = new Map(); buses = new Map(); voices = new Set(); stringWaves = null;
+      if (!noise) { noise = off.createBuffer(1, rate, rate); const d = noise.getChannelData(0); let seed = 7561; for (let i = 0; i < d.length; i++) { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; } }
+      mix = off.createGain(); mix.gain.value = 0.25;
+      const ceiling = off.createWaveShaper();
+      ceiling.curve = Float32Array.from({ length: 4097 }, (_, i) => 0.86 * Math.tanh(4 * (i / 2048 - 1) / 0.86));
+      level = off.createGain(); level.gain.value = 0.8;
+      masterFader = off.createGain(); masterFader.gain.value = fader(master.vol);
+      masterMeter = off.createAnalyser();
+      mix.connect(masterFader); masterFader.connect(ceiling); ceiling.connect(level); level.connect(off.destination);
+      clickBus = off.createGain(); clickBus.gain.value = 0;
+      fxBuses(); // its own reverb and delay
+      schedule();
+    } finally {
+      ({ ctx, mix, level, clickBus, masterFader, masterMeter, fx, strips, buses, voices, stringWaves, noise } = live);
+      offline = false;
+    }
+    return off.startRendering ? await new Promise((res, rej) => {
+      const p = off.startRendering(); off.oncomplete = e => res(e.renderedBuffer);
+      if (p && p.then) p.then(res, rej);
+    }) : null;
+  }
   const setPack = (id, pack) => { if (pack) packs.set(id, pack); else packs.delete(id); };
-  return { setStrip, stripLevel, dropStrip, setMaster, masterLevel, setDelayTime, mixDefaults: () => ({ ...MIX }),
+  return { render, setStrip, stripLevel, dropStrip, setMaster, masterLevel, setDelayTime, mixDefaults: () => ({ ...MIX }),
     setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
 })();

@@ -538,3 +538,74 @@ body[data-studio="song"] .song-panel{display:flex;flex-direction:column;gap:18px
   .mx-fader .fader{width:170px}
   .mx-meter{height:168px}
 }
+
+/* ---- Export ---- */
+.export-dialog{width:min(480px,calc(100vw - 24px));display:none;flex-direction:column;gap:14px}
+.export-dialog[open]{display:flex}
+.export-row{display:grid;gap:8px}
+#export-status:empty{display:none}
+#export-go{min-height:44px;padding:0 24px}
+.song-top #song-export{margin-left:auto}
+
+/* ================= Studio, cleaned up ================= */
+.studio-bar{grid-column:1 / -1;display:flex;align-items:center;gap:14px;min-width:0}
+.studio-bar .studio-modes{grid-column:auto}
+.studio-sum{margin-right:auto;color:var(--quiet);font:500 13px/1.2 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.studio-actions{display:flex;gap:8px;flex:none}
+.studio-actions .action{min-height:34px;padding:0 16px}
+#loop-clear{margin-left:0;color:var(--quiet)}
+body[data-studio="song"] .looper-view>:not(.studio-bar):not(.song-panel){display:none !important}
+body[data-studio="song"] .studio-actions,body[data-studio="song"] .studio-sum{display:none}
+/* one tidy toolbar */
+.lv-top{gap:8px}
+.lv-settings{display:flex;align-items:center;flex-wrap:wrap;gap:8px 0;padding:8px 6px;border:1px solid var(--line);border-radius:16px;background:var(--case)}
+.lv-settings .lv-field{padding:0 16px;border-left:1px solid var(--line)}
+.lv-settings .lv-field:first-child{border-left:0}
+#loop-status:empty{display:none}
+#loop-status{font-size:12.5px;color:var(--quiet)}
+/* the timeline hugs its tracks instead of leaving a big empty box */
+.lv-timeline{align-self:start;max-height:100%;border-radius:18px}
+.looper-view{--lv-head:252px}
+.lv-row{min-height:88px}
+.lv-lane{height:88px}
+.lv-head{grid-template-columns:auto minmax(0,1fr);align-content:center;gap:8px 10px;padding:12px 14px}
+.lv-head b{width:24px;height:24px;font-size:11px}
+.lv-id{display:grid;gap:2px;min-width:0}
+.lv-name{font:500 14.5px/1.2 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-meta{font:500 11.5px/1.2 var(--sans);color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-ctrls{grid-column:1 / -1;display:flex;align-items:center;gap:6px}
+.lv-ctrls .lv-m,.lv-ctrls .lv-s{width:30px;height:30px;border-radius:50%;border:1px solid var(--line-2);background:transparent;color:var(--soft);font:600 11px/1 var(--sans)}
+.lv-ctrls .lv-m[aria-pressed="true"]{background:var(--warn);border-color:var(--warn);color:#24130F}
+.lv-ctrls .lv-e{height:30px;width:auto;padding:0 12px;border-radius:999px;font:600 11.5px/1 var(--sans)}
+.lv-ctrls .lv-x{margin-left:auto;width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:var(--quiet);font-size:17px}
+@media (hover:hover){.lv-ctrls .lv-x:hover{color:var(--rec);background:rgba(232,106,80,.1)}}
+.lv-row.off .lv-name{text-decoration:none;opacity:.5}
+.lv-row.off .lv-lane{opacity:.35}
+.lv-empty{padding:36px 18px}
+@media (max-width:899px){
+  .studio-bar{gap:10px}
+  .studio-sum{display:none}
+  .studio-actions{margin-left:auto}
+  .studio-actions .action{padding:0 12px}
+  .lv-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 0;padding:12px 4px}
+  .lv-settings .lv-field{border-left:0;padding:0 12px}
+  .looper-view{--lv-head:136px}
+  .lv-row{min-height:72px}
+  .lv-lane{height:72px}
+  .lv-head{padding:10px 10px;gap:6px 8px}
+  .lv-ctrls{gap:4px;flex-wrap:wrap}
+  .lv-ctrls .lv-m,.lv-ctrls .lv-s,.lv-ctrls .lv-x{width:28px;height:28px}
+  .lv-ctrls .lv-e{height:28px;padding:0 9px}
+  .lv-ctrls .lv-x{margin-left:0}
+}
+.lv-row.lv-ruler{min-height:0;height:28px}.lv-ruler canvas{height:28px}
+/* phone: each track's name and buttons on one line, its lane full width underneath */
+@media (max-width:899px){
+  .lv-row{grid-template-columns:minmax(0,1fr);min-height:0}
+  .lv-row .lv-head{display:flex;align-items:center;gap:8px;padding:10px 12px 2px;border-right:0}
+  .lv-row .lv-id{flex:1;min-width:0}
+  .lv-row .lv-ctrls{flex:none;flex-wrap:nowrap}
+  .lv-row.lv-ruler .lv-head{display:none}
+  .lv-lane{height:62px}
+  .lv-group{padding-top:12px}
+}

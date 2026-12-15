@@ -80,14 +80,22 @@
     <div id="pads" class="pads" aria-label="Drum kit"></div>
   </section>
   <section id="loop-dialog" class="looper-view" aria-label="Studio" hidden>
-    <div class="studio-modes" id="studio-modes" role="tablist" aria-label="Studio">
-      <button type="button" role="tab" data-mode="loop" aria-selected="true">Loop</button>
-      <button type="button" role="tab" data-mode="song" aria-selected="false">Song</button>
+    <div class="studio-bar">
+      <div class="studio-modes" id="studio-modes" role="tablist" aria-label="Studio">
+        <button type="button" role="tab" data-mode="loop" aria-selected="true">Loop</button>
+        <button type="button" role="tab" data-mode="song" aria-selected="false">Song</button>
+      </div>
+      <span class="studio-sum" id="studio-sum"></span>
+      <div class="studio-actions">
+        <button type="button" id="export-open" class="action">Export…</button>
+        <button type="button" id="loop-clear" class="action">Clear</button>
+      </div>
     </div>
     <div class="song-panel" id="song-panel">
       <div class="song-top">
         <button type="button" id="song-play" class="lv-big play" aria-pressed="false">▶ Play song</button>
         <p id="song-pos" class="song-pos" aria-live="off"></p>
+        <button type="button" id="song-export" class="action">Export song…</button>
       </div>
       <div class="song-strip" id="song-strip" aria-label="Song sections"></div>
       <div class="song-add">
@@ -127,7 +135,6 @@
             <button class="action" type="button" data-click="0">Off</button>
           </div>
         </div>
-        <button type="button" id="loop-clear" class="action">Clear</button>
       </div>
       <p id="loop-status" class="note-small"></p>
     </div>
@@ -385,6 +392,27 @@
     </div>
   </div>
   <p class="note-small notes-help">Changes play in the loop straight away. Reverse works on the selection, or on the whole take when nothing is selected.</p>
+</dialog>
+
+<dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title">
+  <div class="dialog-title"><h2 id="export-title">Export audio</h2><button type="button" class="close" aria-label="Close">×</button></div>
+  <p class="note-small">Makes a WAV file (CD quality, 44.1 kHz stereo) with your mix, effects and instruments, ready to share, post or open in another app.</p>
+  <div class="export-row"><span class="eyebrow">What</span>
+    <div class="seg-btns" role="group" aria-label="What to export">
+      <button class="action" type="button" data-what="loop">This loop</button>
+      <button class="action" type="button" data-what="song">The song</button>
+    </div>
+  </div>
+  <div class="export-row" id="export-reps"><span class="eyebrow">Repeats</span>
+    <div class="seg-btns" role="group" aria-label="How many times the loop plays">
+      <button class="action" type="button" data-reps="1">×1</button>
+      <button class="action" type="button" data-reps="2">×2</button>
+      <button class="action" type="button" data-reps="4">×4</button>
+      <button class="action" type="button" data-reps="8">×8</button>
+    </div>
+  </div>
+  <p id="export-status" class="lib-status" role="status"></p>
+  <div class="form-actions"><button type="button" id="export-go" class="action primary">Export loop</button></div>
 </dialog>
 
 <dialog id="metronome-dialog" aria-labelledby="metronome-title">

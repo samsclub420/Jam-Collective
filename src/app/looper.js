@@ -257,9 +257,9 @@ export function initLooper() {
       });
       dialog.querySelectorAll('[data-quant]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.quant === quant)));
       dialog.querySelectorAll('[data-click]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.click === '1') === clickOn)));
-      $('loop-status').textContent = has
-        ? layers.length + (layers.length === 1 ? ' track' : ' tracks') + ' · ' + bars + (bars === 1 ? ' bar' : ' bars') + ' at ' + loopTempo() + ' BPM' + (audioBpm ? ' (locked to the audio)' : '') + '. Overdub to add a track: play pads (switch tabs or use your keyboard) or record audio.'
-        : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. Or tap Audio to start with your guitar.';
+      $('loop-status').textContent = has ? (audioBpm ? 'Tempo is locked to your recorded audio.' : '')
+        : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. Or record your instrument in Record.';
+      $('studio-sum').textContent = has ? layers.length + (layers.length === 1 ? ' track' : ' tracks') + ' · ' + bars + (bars === 1 ? ' bar' : ' bars') + ' · ' + loopTempo() + ' BPM' : '';
       const conn = Input.connected(), ab = $('loop-audio'), ir = $('input-rec');
       $('input-connect').textContent = conn ? 'Disconnect' : 'Connect';
       $('input-panel').hidden = !conn;
@@ -360,8 +360,12 @@ export function initLooper() {
     }
     function paintLane(cv, kind, L, events, peaks) {
       const c = prep(cv); if (!c) return; const { g, w, h } = c;
+      const col = KIND_COLOR[kind] || KIND_COLOR.drums;
+      // the track as one clip across the loop: a tinted, rounded block
+      g.fillStyle = col + '14'; g.strokeStyle = col + '40'; g.lineWidth = 1;
+      g.beginPath(); g.roundRect ? g.roundRect(1.5, 4.5, w - 3, h - 9, 9) : g.rect(1.5, 4.5, w - 3, h - 9); g.fill(); g.stroke();
       grid(g, w, h, L);
-      g.fillStyle = KIND_COLOR[kind] || KIND_COLOR.drums;
+      g.fillStyle = col;
       if (peaks) { // waveform, mirrored around the middle
         const mid = h / 2;
         for (let x = 0; x < w; x++) {
@@ -373,12 +377,12 @@ export function initLooper() {
           const ns = events.map(e => e[1]), lo = Math.min(...ns), hi = Math.max(...ns), span = Math.max(1, hi - lo);
           for (const [b, nn, d] of events) {
             const x = b / L * w, y = 6 + (1 - (nn - lo) / span) * (h - 16);
-            g.beginPath(); g.roundRect ? g.roundRect(x, y, Math.max(4, (d || 0.25) / L * w), 5, 2) : g.rect(x, y, Math.max(4, (d || 0.25) / L * w), 5); g.fill();
+            g.beginPath(); g.roundRect ? g.roundRect(x, y, Math.max(4, (d || 0.25) / L * w), 6, 3) : g.rect(x, y, Math.max(4, (d || 0.25) / L * w), 6); g.fill();
           }
         } else { // drum hits as dots: pad 01 at the bottom, pad 16 at the top
-          for (const [b, nn] of events) {
-            const x = b / L * w, y = 6 + (1 - nn / 15) * (h - 12);
-            g.beginPath(); g.arc(Math.max(4, Math.min(w - 4, x + 2)), y, 3.2, 0, 2 * Math.PI); g.fill();
+          for (const [b, nn] of events) { // a short upright mark per hit
+            const x = Math.max(4, Math.min(w - 7, b / L * w + 2)), y = 10 + (1 - nn / 15) * (h - 30);
+            g.beginPath(); g.roundRect ? g.roundRect(x, y, 4, 12, 2) : g.rect(x, y, 4, 12); g.fill();
           }
         }
       }
@@ -412,17 +416,17 @@ export function initLooper() {
       const box = $('lv-tracks'), L = len(), out = [];
       layers.forEach((l, i) => {
         const kind = l.kind || l.events[0].r, head = document.createElement('div'); head.className = 'lv-head';
-        head.innerHTML = '<b></b><span class="lv-name"></span><div class="lv-ctrls"><button type="button" class="lv-m">M</button><button type="button" class="lv-s">S</button>'
-          + '<input type="range" min="0" max="100">' + (kind === 'audio' ? '<button type="button" class="lv-e">Edit</button>' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-x">×</button></div>';
+        head.innerHTML = '<b></b><div class="lv-id"><span class="lv-name"></span><small class="lv-meta"></small></div><div class="lv-ctrls"><button type="button" class="lv-m">M</button><button type="button" class="lv-s">S</button>'
+          + (kind === 'audio' ? '<button type="button" class="lv-e">Edit</button>' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-x">×</button></div>';
         head.querySelector('b').textContent = i + 1;
         head.querySelector('.lv-name').textContent = l.name;
-        head.querySelector('.lv-name').title = l.name + (kind === 'audio' && l.pcm ? ' · ' + (l.pcm.length / (l.sr || 48000)).toFixed(1) + ' s' : ' · ' + l.events.length + (l.events.length === 1 ? ' hit' : ' hits'));
-        const m = head.querySelector('.lv-m'), so = head.querySelector('.lv-s'), vol = head.querySelector('input'), x = head.querySelector('.lv-x');
+        const n = l.events.length;
+        head.querySelector('.lv-meta').textContent = kind === 'audio' ? 'Audio' + (l.pcm ? ' · ' + (l.pcm.length / (l.sr || 48000)).toFixed(1) + ' s' : '')
+          : (kind === 'drums' ? 'Drums · ' + n + (n === 1 ? ' hit' : ' hits') : (l.events.some(e => /^(kalimba|housesub|reese|808)$/.test(e.k)) ? 'Bass · ' : 'Keys · ') + n + (n === 1 ? ' note' : ' notes'));
+        head.querySelector('.lv-name').title = l.name;
+        const m = head.querySelector('.lv-m'), so = head.querySelector('.lv-s'), x = head.querySelector('.lv-x');
         m.setAttribute('aria-pressed', String(l.muted)); m.setAttribute('aria-label', 'Mute ' + l.name); m.onclick = () => setMuted(l.id, !l.muted);
         so.setAttribute('aria-pressed', String(Boolean(l.solo))); so.setAttribute('aria-label', 'Solo ' + l.name); so.onclick = () => setSolo(l.id);
-        vol.value = String(Math.round(volOf(l) * 100)); vol.setAttribute('aria-label', 'Volume, ' + l.name);
-        vol.oninput = () => setVol(l.id, +vol.value / 100, false);
-        vol.onchange = () => { setVol(l.id, +vol.value / 100, true); vol.blur(); };
         x.setAttribute('aria-label', 'Delete ' + l.name); x.onclick = () => removeLayer(l.id);
         const ed = head.querySelector('.lv-e');
         const openEditor = () => (kind === 'audio' ? app.takeEditor?.open(l.id) : app.notesEditor?.open(l.id));

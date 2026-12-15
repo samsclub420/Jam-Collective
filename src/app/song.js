@@ -182,6 +182,6 @@ export function initSong() {
     document.querySelectorAll('#studio-modes [data-mode]').forEach(b => b.addEventListener('click', () => mode(b.dataset.mode)));
     for (const n of NAMES) nameSel.add(new Option(n, n));
     mode(store.get('studioMode', 'loop') === 'song' ? 'song' : 'loop');
-    return { stop, playing: () => playing, refresh: () => refreshLoops().then(render) };
+    return { stop, playing: () => playing, sections: () => sections.map(s => ({ ...s })), refresh: () => refreshLoops().then(render) };
   })();
 }
