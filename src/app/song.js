@@ -14,19 +14,38 @@ export function initSong() {
     const panel = $('song-panel'), strip = $('song-strip'), playBtn = $('song-play'), pos = $('song-pos');
     const pick = $('song-loop'), nameSel = $('song-name'), addBtn = $('song-add');
     const saved = store.get('song', {}) || {};
-    let sections = Array.isArray(saved.sections) ? saved.sections.filter(s => s && typeof s.loopId === 'string').map(s => ({
-      id: String(s.id || newId()), loopId: s.loopId, name: NAMES.includes(s.name) ? s.name : 'Verse', reps: Math.max(1, Math.min(16, s.reps | 0 || 1)) })) : [];
+    const clean = list => (Array.isArray(list) ? list.filter(s => s && typeof s.loopId === 'string').map(s => ({
+      id: String(s.id || newId()), loopId: s.loopId, name: NAMES.includes(s.name) ? s.name : 'Verse', reps: Math.max(1, Math.min(16, s.reps | 0 || 1)) })) : []);
+    let sections = clean(saved.sections);
+    // The song on screen: saved in Projects as a library record { kind: 'song', sections, tracks: [] } once you tap Save.
+    let songId = typeof saved.id === 'string' ? saved.id : null, songName = String(saved.name || 'Untitled song'), dirty = saved.dirty === true;
+    const nameIn = $('song-title'), saveBtn = $('song-save');
     let loops = new Map();          // loop id -> saved loop record (from the library)
     let plan = [], total = 0;        // the song laid out in seconds: [{ sec, start, dur, loop, period, beats, buffers }]
     let playing = false, origin = 0, cursor = 0, timer = 0, raf = 0, busy = false;
-    const persist = () => store.set('song', { sections });
+    const persist = (changed = true) => {
+      if (changed) dirty = true;
+      store.set('song', { id: songId, name: songName, dirty, sections });
+      paintSave();
+    };
+    function paintSave() {
+      if (document.activeElement !== nameIn) nameIn.value = songName;
+      saveBtn.textContent = songId && !dirty ? 'Saved' : 'Save';
+      saveBtn.disabled = !sections.length || (songId && !dirty);
+    }
     const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
     const tempoOf = l => (l.tracks.some(t => t.kind === 'audio') && l.audioBpm) || l.bpm || 90;
     const secLen = (s, l) => (l.bars * 4 * 60 / tempoOf(l)) * s.reps;
     const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
     async function refreshLoops() {
-      try { loops = new Map((await LoopLibrary.list()).map(l => [l.id, l])); } catch { loops = new Map(); }
+      let all = [];
+      try { all = await LoopLibrary.list(); } catch {}
+      loops = new Map(all.filter(l => l.kind !== 'song').map(l => [l.id, l]));
+      // the open song changed elsewhere (another device, or Projects) and has no edits here: take that version
+      const mine = songId && all.find(l => l.id === songId);
+      if (songId && !mine && !dirty) { songId = null; }
+      else if (mine && !dirty && mine.updatedAt !== songAt) { sections = clean(mine.sections); songName = mine.name; songAt = mine.updatedAt; persist(false); }
     }
 
     /* ---- the arrangement on screen ---- */
@@ -173,6 +192,31 @@ export function initSong() {
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
 
     /* ---- Loop | Song switch at the top of Studio ---- */
+    let songAt = 0;
+    async function save() {
+      const name = String(nameIn.value || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Untitled song';
+      const now = Date.now(), old = songId ? await LoopLibrary.get(songId) : null;
+      const rec = { v: 1, kind: 'song', id: old ? old.id : newId(), name, createdAt: old ? old.createdAt : now, updatedAt: now,
+        bars: 0, bpm: 0, tracks: [], sections: sections.map(s => ({ ...s })) };
+      await LoopLibrary.put(rec, new Map());
+      songId = rec.id; songName = name; songAt = now; dirty = false; persist(false);
+      app.library?.reload(); app.library?.say('Saved the song “' + name + '”.');
+    }
+    function newSong() {
+      if (dirty && sections.length && !confirm('Your changes to “' + songName + '” aren’t saved. Start a new song anyway?')) return;
+      stop(); sections = []; songId = null; songName = 'Untitled song'; dirty = false; persist(false); render();
+    }
+    async function open(id) {
+      const rec = await LoopLibrary.get(id); if (!rec || rec.kind !== 'song') return;
+      if (dirty && sections.length && songId !== id && !confirm('Your changes to “' + songName + '” aren’t saved. Open “' + rec.name + '” anyway?')) return;
+      stop(); sections = clean(rec.sections); songId = rec.id; songName = rec.name; songAt = rec.updatedAt; dirty = false; persist(false);
+      app.View.show('looper'); mode('song');
+    }
+    saveBtn.addEventListener('click', () => save().catch(e => app.library?.say(e.message || 'Saving the song didn’t work.', true)));
+    nameIn.addEventListener('input', () => { songName = nameIn.value; dirty = true; store.set('song', { id: songId, name: songName, dirty, sections }); saveBtn.textContent = 'Save'; saveBtn.disabled = !sections.length; });
+    nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); nameIn.blur(); if (!saveBtn.disabled) saveBtn.click(); } });
+    $('song-new').addEventListener('click', newSong);
+
     function mode(m) {
       document.body.dataset.studio = m;
       document.querySelectorAll('#studio-modes [data-mode]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
@@ -182,6 +226,9 @@ export function initSong() {
     document.querySelectorAll('#studio-modes [data-mode]').forEach(b => b.addEventListener('click', () => mode(b.dataset.mode)));
     for (const n of NAMES) nameSel.add(new Option(n, n));
     mode(store.get('studioMode', 'loop') === 'song' ? 'song' : 'loop');
-    return { stop, playing: () => playing, sections: () => sections.map(s => ({ ...s })), refresh: () => refreshLoops().then(render) };
+    paintSave();
+    return { stop, open, playing: () => playing, sections: () => sections.map(s => ({ ...s })), currentId: () => songId,
+      renamed(id, name) { if (id === songId) { songName = name; persist(false); } },
+      refresh: () => refreshLoops().then(render) };
   })();
 }

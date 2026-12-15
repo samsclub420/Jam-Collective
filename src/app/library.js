@@ -81,9 +81,14 @@ export function initLibrary() {
           const sy = document.createElement('span'); sy.className = 'lib-sync';
           title.append(b, sy);
         }
+        const song = l.kind === 'song';
+        if (song) li.classList.add('lib-song');
         const audio = l.tracks.filter(t => t.kind === 'audio').length;
         const meta = document.createElement('small');
-        meta.textContent = plural(l.tracks.length, 'track') + (audio ? ' (' + audio + ' audio)' : '') + ' · ' + plural(l.bars, 'bar')
+        if (song) {
+          const secs = Array.isArray(l.sections) ? l.sections : [], uses = [...new Set(secs.map(s => loops.find(x => x.id === s.loopId)?.name).filter(Boolean))];
+          meta.textContent = 'Song · ' + plural(secs.length, 'section') + (uses.length ? ' · uses ' + uses.slice(0, 3).join(', ') + (uses.length > 3 ? '…' : '') : '') + ' · ' + when(l.updatedAt);
+        } else meta.textContent = plural(l.tracks.length, 'track') + (audio ? ' (' + audio + ' audio)' : '') + ' · ' + plural(l.bars, 'bar')
           + ' · ' + Math.round(l.audioBpm || l.bpm) + ' BPM · ' + when(l.updatedAt);
         const btns = document.createElement('div'); btns.className = 'lib-btns';
         const btn = (label, cls, aria, fn) => {
@@ -91,10 +96,11 @@ export function initLibrary() {
           b.setAttribute('aria-label', aria + ' ' + l.name); b.disabled = working;
           b.addEventListener('click', fn); btns.append(b);
         };
-        btn('Load', 'lib-load', 'Load', () => load(l));
+        if (song) btn('Open', 'lib-load', 'Open', () => app.song?.open(l.id));
+        else btn('Load', 'lib-load', 'Load', () => load(l));
         btn('Rename', 'lib-rename', 'Rename', () => { editing = l.id; render(); });
         btn('Duplicate', 'lib-dup', 'Duplicate', () => duplicate(l));
-        btn('Export', 'lib-export', 'Export', () => exportLoop(l));
+        if (!song) btn('Export', 'lib-export', 'Export', () => exportLoop(l));
         btn('Delete', 'lib-del', 'Delete', () => remove(l));
         li.append(title, meta, btns);
         return li;
@@ -202,7 +208,7 @@ export function initLibrary() {
       reloadAfterEdit = false;
       act(async () => {
         const rec = await LoopLibrary.rename(l.id, name);
-        if (rec) { looper().libraryChanged(l.id, rec.name); say('Renamed to “' + rec.name + '”.'); }
+        if (rec) { looper().libraryChanged(l.id, rec.name); app.song?.renamed(l.id, rec.name); say('Renamed to “' + rec.name + '”.'); }
       });
     }
     function duplicate(l) {

@@ -93,6 +93,11 @@
       </div>
     </div>
     <div class="song-panel" id="song-panel">
+      <div class="song-head">
+        <input type="text" id="song-title" class="song-title" maxlength="60" placeholder="Name this song" aria-label="Song name" autocomplete="off" enterkeyhint="done">
+        <button type="button" id="song-save" class="action primary">Save</button>
+        <button type="button" id="song-new" class="action">New song</button>
+      </div>
       <div class="song-top">
         <button type="button" id="song-play" class="lv-big play" aria-pressed="false">▶ Play song</button>
         <p id="song-pos" class="song-pos" aria-live="off"></p>
@@ -104,7 +109,7 @@
         <label><span class="eyebrow">Plays loop</span><select id="song-loop"></select></label>
         <button type="button" id="song-add" class="action primary">Add section</button>
       </div>
-      <p class="note-small">A song plays its sections in order. Each section repeats a saved loop at that loop's tempo. Change a loop in Loop, save it, and the song uses the new version.</p>
+      <p class="note-small">A song plays its sections in order. Each section repeats a saved loop at that loop's tempo. Change a loop in Loop, save it, and the song uses the new version. Save the song to keep it in Projects and on your other signed-in devices.</p>
     </div>
     <div class="lv-top">
       <div class="lv-settings">
@@ -356,12 +361,22 @@
         <button class="action" type="button" data-snap="0.25" aria-pressed="true">1/16</button>
         <button class="action" type="button" data-snap="0" aria-pressed="false">Free</button>
       </div>
+      <div class="notes-len" id="notes-len" role="group" aria-labelledby="notes-len-label">
+        <span class="eyebrow" id="notes-len-label">Length of new notes</span>
+        <div class="seg-btns">
+          <button class="action" type="button" data-len="0.25">1/16</button>
+          <button class="action" type="button" data-len="0.5">1/8</button>
+          <button class="action" type="button" data-len="1">1/4</button>
+          <button class="action" type="button" data-len="2">1/2</button>
+          <button class="action" type="button" data-len="4">1 bar</button>
+        </div>
+      </div>
       <button type="button" id="notes-del" class="action" disabled>Delete note</button>
       <button type="button" id="notes-revert" class="action">Revert</button>
       <button type="button" id="notes-done" class="action primary">Done</button>
     </div>
   </div>
-  <p class="note-small notes-help">Tap to add a note. Drag a note to move it; drag its right edge to make it longer. Select one and press Delete to remove it.</p>
+  <p class="note-small notes-help">Tap to add a note. Drag a note to move it; drag its right edge, or pick a Length, to make it longer or shorter. Select one and press Delete to remove it.</p>
   <div class="notes-scroll" id="notes-scroll">
     <div class="notes-keys" id="notes-keys"></div>
     <div class="notes-grid" id="notes-grid"></div>

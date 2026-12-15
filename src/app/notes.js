@@ -1,4 +1,4 @@
-import { $ } from '../lib/dom.js';
+import { $, store } from '../lib/dom.js';
 import { Engine } from '../audio/engine.js';
 import { app } from './app.js';
 
@@ -10,12 +10,16 @@ import { app } from './app.js';
  */
 const PITCH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 const BLACK = new Set([1, 3, 6, 8, 10]);
+const EDGE_MIN = 34; // px: notes at least this wide get a stretch handle
 
 export function initNotes() {
   const dialog = $('notes-dialog'), scroller = $('notes-scroll'), keys = $('notes-keys'), grid = $('notes-grid');
   const title = $('notes-title'), delBtn = $('notes-del'), info = $('notes-info');
   let layerId = null, events = [], original = [], role = 'synth', sound = '', beats = 8, rows = [], sel = null;
   let snap = 0.25, pxBeat = 72, rowH = 22, drag = null;
+  // How long new notes are, in beats: the last length you picked or stretched to (a quarter note to start).
+  let lastLen = [0.25, 0.5, 1, 2, 4].includes(+store.get('noteLen', 1)) ? +store.get('noteLen', 1) : 1;
+  const setLast = d => { lastLen = d; store.set('noteLen', d); };
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const label = n => PITCH[n % 12] + (Math.floor(n / 12) - 1);
   const q = x => snap ? Math.round(x / snap) * snap : Math.round(x * 100) / 100;
@@ -56,12 +60,18 @@ export function initNotes() {
       const n = el('div', 'nn' + (sel === i ? ' sel' : ''));
       n.dataset.i = i;
       n.style.left = e.b * pxBeat + 'px'; n.style.top = r * rowH + 1 + 'px';
-      n.style.width = Math.max(8, d * pxBeat - 2) + 'px'; n.style.height = rowH - 2 + 'px';
-      if (role !== 'drums') n.append(el('i', 'nn-edge'));
+      const wpx = Math.max(8, d * pxBeat - 2);
+      n.style.width = wpx + 'px'; n.style.height = rowH - 2 + 'px';
+      if (role !== 'drums' && wpx >= EDGE_MIN) n.append(el('i', 'nn-edge')); // short notes have no handle: they're all for moving
       return n;
     }).filter(Boolean);
     grid.replaceChildren(shade, bars, ...notes);
     delBtn.disabled = sel == null;
+    // Length buttons: the selected note's length, or the length for new notes
+    $('notes-len').hidden = role === 'drums';
+    const cur = sel != null ? (events[sel]?.d ?? 0.5) : lastLen;
+    $('notes-len').querySelectorAll('[data-len]').forEach(b => b.setAttribute('aria-pressed', String(Math.abs(+b.dataset.len - cur) < 1e-6)));
+    $('notes-len-label').textContent = sel != null ? 'Length of this note' : 'Length of new notes';
     info.textContent = events.length + (events.length === 1 ? ' note' : ' notes') + ' · ' + beats / 4 + (beats === 4 ? ' bar' : ' bars');
   }
 
@@ -90,18 +100,20 @@ export function initNotes() {
     if (hit) {
       const i = +hit.dataset.i, e = events[i];
       sel = i;
-      const edge = ev.target.classList.contains('nn-edge');
+      // Stretch only from the last few pixels of a note wide enough to have a handle; anywhere else moves it.
+      const r = hit.getBoundingClientRect(), fromRight = r.right - ev.clientX;
+      const edge = role !== 'drums' && r.width >= EDGE_MIN && fromRight <= (ev.pointerType === 'touch' ? 18 : 12);
       drag = { mode: edge ? 'size' : 'move', i, x0: p.x, row0: p.row, b0: e.b, n0: e.n, d0: e.d ?? 0.5, moved: false };
     } else {
       const n = rows[Math.max(0, Math.min(rows.length - 1, p.row))];
       const b = Math.max(0, Math.min(beats - (snap || 0.25), snap ? Math.floor(p.x / snap) * snap : q(p.x)));
       const e = { b: +b.toFixed(4), r: role, k: sound, n };
-      if (role !== 'drums') e.d = snap || 0.25;
+      if (role !== 'drums') e.d = Math.min(lastLen, beats - e.b);
       events.push(e); sel = events.length - 1;
       drag = { mode: role === 'drums' ? 'none' : 'size', i: sel, x0: p.x, row0: p.row, b0: e.b, n0: n, d0: e.d, moved: true, added: true };
       hear(e);
     }
-    grid.setPointerCapture(ev.pointerId);
+    try { grid.setPointerCapture(ev.pointerId); } catch {}
     render();
   });
   grid.addEventListener('pointermove', ev => {
@@ -116,17 +128,17 @@ export function initNotes() {
     } else if (drag.mode === 'size') {
       const end = Math.max(e.b + (snap || 0.05), Math.min(beats, q(p.x)));
       const d = +(end - e.b).toFixed(4);
-      if (d !== e.d) { e.d = Math.max(0.05, d); drag.moved = true; render(); }
+      if (d !== e.d) { e.d = Math.max(0.05, d); drag.moved = true; drag.sized = true; render(); }
     }
   });
-  const end = () => { if (!drag) return; const changed = drag.moved; drag = null; Engine.panic('live'); if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = null; commit(); } render(); };
+  const end = () => { if (!drag) return; const changed = drag.moved; if (drag.sized) setLast(events[drag.i].d); drag = null; Engine.panic('live'); if (changed) { events.sort((a, b) => a.b - b.b || a.n - b.n); sel = null; commit(); } render(); };
   grid.addEventListener('pointerup', ev => {
     if (tap && tap.id === ev.pointerId) { // a tap on empty space: add a note there
       const moved = Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > 8; tap = null;
       if (moved) return;
       const p = at(ev), n = rows[Math.max(0, Math.min(rows.length - 1, p.row))];
       const b = Math.max(0, Math.min(beats - (snap || 0.25), snap ? Math.floor(p.x / snap) * snap : q(p.x)));
-      const e = { b: +b.toFixed(4), r: role, k: sound, n }; if (role !== 'drums') e.d = snap || 0.25;
+      const e = { b: +b.toFixed(4), r: role, k: sound, n }; if (role !== 'drums') e.d = Math.min(lastLen, beats - e.b);
       events.push(e); sel = null; hear(e); events.sort((a, c) => a.b - c.b || a.n - c.n); commit(); render();
       return;
     }
@@ -147,6 +159,12 @@ export function initNotes() {
   dialog.querySelectorAll('[data-snap]').forEach(b => b.addEventListener('click', () => {
     snap = +b.dataset.snap;
     dialog.querySelectorAll('[data-snap]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  $('notes-len').querySelectorAll('[data-len]').forEach(b => b.addEventListener('click', () => {
+    const d = +b.dataset.len;
+    setLast(d);
+    if (sel != null && events[sel]) { const e = events[sel]; e.d = Math.max(0.05, Math.min(d, beats - e.b)); hear(e); commit(); }
+    render();
   }));
   $('notes-revert').addEventListener('click', () => {
     events = original.map(e => ({ ...e })); sel = null; rows = rowsFor(); commit(); render();
