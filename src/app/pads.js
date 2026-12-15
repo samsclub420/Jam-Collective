@@ -24,12 +24,18 @@ export function initPads() {
       { id: 'studio', name: 'Acoustic Kit', labels: ['Kick', 'Rim', 'Snare', 'Timbale', 'Closed hat', 'Open hat', 'Floor tom', 'Shaker',
         'Rack tom', 'Woodblock', 'Cowbell', 'Ride', 'Conga', 'Claves', 'Tambourine', 'Crash'] },
       { id: 'foundry', name: 'House & Darbuka', labels: ['House kick', 'Rim click', 'Club snare', 'Clap', 'Closed hat', 'Open hat', 'Low tom', 'Shaker',
-        'Darbuka doum', 'Darbuka tek', 'Darbuka ka', 'Riq shake', 'Bendir', 'Finger cymbals', 'Riq slap', 'Splash'] }
+        'Darbuka doum', 'Darbuka tek', 'Darbuka ka', 'Riq shake', 'Bendir', 'Finger cymbals', 'Riq slap', 'Splash'] },
+      { id: 'house', name: 'House Kit', labels: ['Kick', 'Rim', 'Clap', 'Snare', 'Closed hat', 'Open hat', 'Low tom', 'Shaker',
+        'Mid tom', 'Ride', 'Crash', 'Cowbell', 'Deep kick', 'Conga', 'Tambourine', 'Snap'] },
+      { id: 'breaks', name: 'Breakbeat Kit', labels: ['Kick', 'Ghost snare', 'Snare', 'Rim', 'Closed hat', 'Open hat', 'Ride', 'Shaker',
+        'Low tom', 'Mid tom', 'High tom', 'Crash', 'Sub kick', 'Clap', 'Tambourine', 'Riser'] },
+      { id: 'tr808', name: '808 Kit', labels: ['808 kick', 'Rim', 'Clap', 'Snare', 'Closed hat', 'Open hat', 'Low tom', 'Cowbell',
+        'Mid tom', 'High tom', 'Conga', 'Claves', 'Long 808', 'Maracas', 'Cymbal', 'Shaker'] }
     ],
     synth: [
       { id: 'strings', name: 'Velvet Strings' }, { id: 'lead', name: 'Fuzz Lead' },
-      { id: 'glass', name: 'Glass Chimes' }, { id: 'kalimba', name: 'Picked Bass' },
-      { id: 'housesub', name: 'House Sub', octave: 1 }, { id: 'reese', name: 'Reese Bass', octave: 1 }, { id: '808', name: '808 Bass', octave: 1 }
+      { id: 'glass', name: 'Glass Chimes' }, { id: 'kalimba', name: 'Picked Bass', family: 'bass' },
+      { id: 'housesub', name: 'House Sub', octave: 1, family: 'bass' }, { id: 'reese', name: 'Reese Bass', octave: 1, family: 'bass' }, { id: '808', name: '808 Bass', octave: 1, family: 'bass' }
     ]
   };
   const colors = ['#D9BC8C', '#9FB4C7', '#B9A6C9', '#E2A27E'];
@@ -226,10 +232,16 @@ export function initPads() {
     $('tune').setAttribute('aria-label', 'Synth tuning, ' + t);
     $('pads').setAttribute('aria-label', app.role === 'drums' ? 'Drum kit' : 'Synth pads');
   }
+  // Three families on the switch: Drums, Bass and Keys. Bass and Keys both play notes (role 'synth').
+  const familyOf = s => (app.role === 'drums' ? 'drums' : s && s.family === 'bass' ? 'bass' : 'keys');
+  const lastSound = store.get('lastSound', {}) || {};
   function showInstrument() {
     document.body.dataset.instrument = app.role;
-    for (const name of ['drums', 'synth']) $(name).setAttribute('aria-pressed', String(app.role === name));
-    $('preset-label').textContent = app.role === 'drums' ? 'Drum kit' : 'Instrument';
+    const fam = familyOf(selected[app.role]);
+    document.body.dataset.family = fam;
+    for (const [btn, f] of [['drums', 'drums'], ['bass', 'bass'], ['synth', 'keys']]) $(btn).setAttribute('aria-pressed', String(fam === f));
+    if (fam !== 'drums') { lastSound[fam] = selected.synth.id; store.set('lastSound', lastSound); }
+    $('preset-label').textContent = fam === 'drums' ? 'Drum kit' : fam === 'bass' ? 'Bass' : 'Instrument';
     const preset = $('preset');
     preset.replaceChildren(...catalogs[app.role].map(s => new Option(s.name, s.id)));
     preset.value = selected[app.role].id;
@@ -244,10 +256,15 @@ export function initPads() {
     releaseAll(); selected[app.role] = s; renderPads(); save(); enable(); toOctave(s);
     if (s.pack) app.packs?.load(s.pack);
   });
-  for (const name of ['drums', 'synth']) $(name).addEventListener('click', () => {
-    if (app.role !== name) { releaseAll(); app.role = name; showInstrument(); app.partner?.shareSettings(); }
-    else if (name === 'synth') { releaseAll(); $('tuning-dialog').showModal(); } // tap Synth again to tune
+  $('drums').addEventListener('click', () => {
+    if (app.role !== 'drums') { releaseAll(); app.role = 'drums'; showInstrument(); app.partner?.shareSettings(); }
     enable();
+  });
+  for (const [btn, fam] of [['bass', 'bass'], ['synth', 'keys']]) $(btn).addEventListener('click', () => {
+    if (app.role === 'synth' && familyOf(selected.synth) === fam) { releaseAll(); $('tuning-dialog').showModal(); enable(); return; } // tap again to tune
+    const list = catalogs.synth.filter(s => (s.family === 'bass') === (fam === 'bass'));
+    const pick = list.find(s => s.id === lastSound[fam]) || list[0];
+    if (pick) selectSound('synth', pick.id);
   });
   pitches.forEach((n, i) => $('key').add(new Option(n, String(i))));
   for (const [id, [label]] of scales) $('scale').add(new Option(label, id));
@@ -274,7 +291,7 @@ export function initPads() {
   /* ---- installed packs and your own sounds join the Synth list as 'pack:<id>' ---- */
   const builtIn = catalogs.synth.slice();
   function setPackSounds(list) {
-    catalogs.synth = [...builtIn, ...list.map(p => ({ id: 'pack:' + p.id, name: p.name, pack: p.id }))];
+    catalogs.synth = [...builtIn, ...list.map(p => ({ id: 'pack:' + p.id, name: p.name, pack: p.id, family: p.category === 'Bass' ? 'bass' : 'keys', octave: p.category === 'Bass' ? 1 : undefined }))];
     const want = selected.synth.id === builtIn[0].id && saved.synth ? saved.synth : selected.synth.id; // restore a pack picked last time
     selected.synth = catalogs.synth.find(x => x.id === want) || catalogs.synth.find(x => x.id === selected.synth.id) || builtIn[0];
     if (app.role === 'synth') showInstrument();
@@ -297,5 +314,5 @@ export function initPads() {
   }
   const currentSound = () => selected[app.role];
 
-  Object.assign(app, { setPackSounds, selectSound, currentSound, catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
+  Object.assign(app, { familyOf, setPackSounds, selectSound, currentSound, catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
 }

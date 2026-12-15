@@ -1,4 +1,5 @@
-import { $ } from '../lib/dom.js';
+import { $, store } from '../lib/dom.js';
+import { Engine } from '../audio/engine.js';
 import { Packs } from '../audio/packs.js';
 import { app } from './app.js';
 
@@ -51,9 +52,10 @@ export function initPlaces() {
     function render() {
       const out = [];
       out.push(el('h3', 'sounds-group', 'On this device'));
-      for (const [role, title] of [['drums', 'Drum kit'], ['synth', 'Synth']])
-        for (const s of app.catalogs[role]) if (!s.pack)
-          out.push(row({ mark: s.name[0], role, name: s.name, sub: title + ' · Built in', action: isCurrent(role, s.id) ? 'Playing' : 'Play', current: isCurrent(role, s.id), onAction: play(role, s.id) }));
+      for (const s of app.catalogs.drums)
+        out.push(row({ mark: s.name[0], role: 'drums', name: s.name, sub: 'Drum kit · Built in', action: isCurrent('drums', s.id) ? 'Playing' : 'Play', current: isCurrent('drums', s.id), onAction: play('drums', s.id) }));
+      for (const bass of [true, false]) for (const s of app.catalogs.synth) if (!s.pack && (s.family === 'bass') === bass)
+        out.push(row({ mark: s.name[0], role: 'synth', name: s.name, sub: (bass ? 'Bass' : 'Synth') + ' · Built in', action: isCurrent('synth', s.id) ? 'Playing' : 'Play', current: isCurrent('synth', s.id), onAction: play('synth', s.id) }));
       for (const p of installed.filter(p => p.kind === 'pack'))
         out.push(row({ mark: p.name[0], role: 'pack', name: p.name, sub: p.category + ' · ' + mb(p.size), extra: removeBtn(p),
           action: isCurrent('synth', 'pack:' + p.id) ? 'Playing' : 'Play', current: isCurrent('synth', 'pack:' + p.id), onAction: play('synth', 'pack:' + p.id) }));
@@ -102,34 +104,101 @@ export function initPlaces() {
 
   app.mixer = (() => {
     const box = $('mixer-strips');
+    const saved = store.get('master', {}) || {};
+    const mst = { vol: Number.isFinite(saved.vol) ? saved.vol : 1, rev: Number.isFinite(saved.rev) ? saved.rev : 1, dly: Number.isFinite(saved.dly) ? saved.dly : 1 };
+    Engine.setMaster(mst);
+    let raf = 0;
+    const holds = new Map();
+    const dbOfFader = v => (v <= 0.001 ? '−∞ dB' : (40 * Math.log10(v) >= -0.05 ? '0.0' : (40 * Math.log10(v)).toFixed(1).replace('-', '−')) + ' dB');
+    const panText = p => (Math.abs(p) < 0.02 ? 'Centre' : (p < 0 ? 'L ' : 'R ') + Math.round(Math.abs(p) * 100));
+    const dbText = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + ' dB';
+    const pct = v => Math.round(v * 100) + '%';
+
+    // one labelled slider with its value written beside it
+    function knob(label, min, max, step, value, fmt, onInput, onChange) {
+      const row = el('label', 'mx-row'), name = el('span', 'mx-label', label), val = el('span', 'mx-val', fmt(value));
+      const r = el('input'); r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = String(value);
+      r.setAttribute('aria-label', label);
+      r.addEventListener('input', () => { val.textContent = fmt(+r.value); onInput(+r.value); });
+      r.addEventListener('change', () => onChange(+r.value));
+      r.addEventListener('dblclick', () => { const d = label === 'Pan' || /Low|Mid|High/.test(label) ? 0 : null; if (d == null) return; r.value = '0'; val.textContent = fmt(0); onInput(0); onChange(0); }); // double-click resets
+      row.append(name, r, val);
+      return row;
+    }
+    function fader(value, onInput, onChange, label) {
+      const wrap = el('div', 'mx-fader');
+      const meter = el('div', 'mx-meter'); meter.append(el('i'));
+      const r = el('input'); r.type = 'range'; r.min = '0'; r.max = '1'; r.step = '0.005'; r.value = String(value); r.className = 'fader';
+      r.setAttribute('aria-label', label);
+      const val = el('b', 'mx-fval', dbOfFader(value)), peak = el('small', 'mx-peak', '—');
+      r.addEventListener('input', () => { val.textContent = dbOfFader(+r.value); onInput(+r.value); });
+      r.addEventListener('change', () => onChange(+r.value));
+      const well = el('div', 'fader-well'); well.append(r);
+      wrap.append(well, meter);
+      return { wrap, val, peak, meter };
+    }
+
     function render() {
       const lp = app.looper; if (!lp) return;
-      const layers = lp.layers();
-      if (!layers.length) {
-        box.replaceChildren(el('p', 'page-lede', 'Your loop has no tracks yet. Record in Studio, then mix them here.'));
-        return;
-      }
-      box.replaceChildren(...layers.map((l, n) => {
-        const kind = l.kind || l.events?.[0]?.r || 'drums';
-        const strip = el('div', 'strip'); strip.dataset.kind = kind;
-        if (!lp.audibleLayer(l)) strip.classList.add('off');
-        const vol = el('input'); vol.type = 'range'; vol.min = '0'; vol.max = '1'; vol.step = '0.01';
-        vol.value = String(l.vol ?? 1); vol.className = 'fader';
-        vol.setAttribute('aria-label', 'Volume of ' + l.name);
-        vol.addEventListener('input', () => { lp.setLayerVol(l.id, +vol.value, false); readout.textContent = Math.round(vol.value * 100); });
-        vol.addEventListener('change', () => lp.setLayerVol(l.id, +vol.value, true));
-        const readout = el('span', 'strip-val', String(Math.round((l.vol ?? 1) * 100)));
+      const layers = lp.layers(), out = [];
+      layers.forEach((l, n) => {
+        const kind = l.kind || l.events?.[0]?.r || 'drums', m = l.mix || Engine.mixDefaults(), ch = lp.channelOf(l);
+        const st = el('section', 'strip'); st.dataset.kind = kind; st.dataset.ch = ch;
+        st.setAttribute('aria-label', 'Track ' + (n + 1) + ', ' + l.name);
+        if (!lp.audibleLayer(l)) st.classList.add('off');
+        const head = el('div', 'strip-name'); head.append(el('b', null, l.name), el('small', null, 'Track ' + (n + 1) + ' · ' + (kind === 'audio' ? 'Audio' : kind === 'drums' ? 'Drums' : 'Keys')));
+        const set = (k, save) => v => lp.setLayerMix(l.id, { [k]: v }, save);
+        const pan = knob('Pan', -1, 1, 0.01, m.pan, panText, set('pan'), set('pan', true));
+        const eq = el('div', 'mx-group'); eq.append(el('span', 'mx-title', 'EQ'),
+          knob('Low', -12, 12, 0.5, m.low, dbText, set('low'), set('low', true)),
+          knob('Mid', -12, 12, 0.5, m.mid, dbText, set('mid'), set('mid', true)),
+          knob('High', -12, 12, 0.5, m.high, dbText, set('high'), set('high', true)));
+        const comp = el('button', 'mx-comp', 'Compressor'); comp.type = 'button'; comp.setAttribute('aria-pressed', String(Boolean(m.comp)));
+        comp.title = 'Evens out loud and soft moments';
+        comp.addEventListener('click', () => { const on = comp.getAttribute('aria-pressed') !== 'true'; comp.setAttribute('aria-pressed', String(on)); lp.setLayerMix(l.id, { comp: on }, true); });
+        const fxg = el('div', 'mx-group'); fxg.append(el('span', 'mx-title', 'Effects'), comp,
+          knob('Reverb', 0, 1, 0.01, m.rev, pct, set('rev'), set('rev', true)),
+          knob('Delay', 0, 1, 0.01, m.dly, pct, set('dly'), set('dly', true)));
+        const f = fader(l.vol ?? 1, v => lp.setLayerVol(l.id, v, false), v => lp.setLayerVol(l.id, v, true), 'Volume of ' + l.name);
         const btns = el('div', 'strip-btns');
-        const m = el('button', 'strip-m', 'M'); m.type = 'button'; m.setAttribute('aria-pressed', String(Boolean(l.muted)));
-        m.setAttribute('aria-label', (l.muted ? 'Unmute ' : 'Mute ') + l.name); m.addEventListener('click', () => lp.setLayerMuted(l.id, !l.muted));
-        const so = el('button', 'strip-s', 'S'); so.type = 'button'; so.setAttribute('aria-pressed', String(Boolean(l.solo)));
-        so.setAttribute('aria-label', 'Solo ' + l.name); so.addEventListener('click', () => lp.setLayerSolo(l.id));
-        btns.append(m, so);
-        const name = el('div', 'strip-name'); name.append(el('b', null, l.name), el('small', null, 'Track ' + (n + 1)));
-        strip.append(readout, el('div', 'fader-well'), btns, name);
-        strip.querySelector('.fader-well').append(vol);
-        return strip;
-      }));
+        const mb = el('button', 'strip-m', 'M'); mb.type = 'button'; mb.setAttribute('aria-pressed', String(Boolean(l.muted)));
+        mb.setAttribute('aria-label', (l.muted ? 'Unmute ' : 'Mute ') + l.name); mb.addEventListener('click', () => lp.setLayerMuted(l.id, !l.muted));
+        const sb = el('button', 'strip-s', 'S'); sb.type = 'button'; sb.setAttribute('aria-pressed', String(Boolean(l.solo)));
+        sb.setAttribute('aria-label', 'Solo ' + l.name); sb.addEventListener('click', () => lp.setLayerSolo(l.id));
+        btns.append(mb, sb);
+        const readout = el('div', 'mx-readout'); readout.append(f.val, f.peak);
+        st.append(head, pan, eq, fxg, readout, f.wrap, btns);
+        out.push(st);
+      });
+      if (!layers.length) out.push(el('p', 'page-lede mx-empty', 'Your loop has no tracks yet. Record in Studio or Record, then mix them here.'));
+      // the master strip: everything you hear
+      const ms = el('section', 'strip master'); ms.dataset.ch = 'master'; ms.setAttribute('aria-label', 'Master');
+      const mh = el('div', 'strip-name'); mh.append(el('b', null, 'Master'), el('small', null, 'Everything you hear'));
+      const save = () => store.set('master', mst);
+      const fxr = el('div', 'mx-group'); fxr.append(el('span', 'mx-title', 'Effect returns'),
+        knob('Reverb', 0, 1.5, 0.01, mst.rev, pct, v => { mst.rev = v; Engine.setMaster(mst); }, save),
+        knob('Delay', 0, 1.5, 0.01, mst.dly, pct, v => { mst.dly = v; Engine.setMaster(mst); }, save));
+      const mf = fader(mst.vol, v => { mst.vol = v; Engine.setMaster(mst); }, save, 'Master volume');
+      const mr = el('div', 'mx-readout'); mr.append(mf.val, mf.peak);
+      ms.append(mh, fxr, mr, mf.wrap);
+      out.push(ms);
+      box.replaceChildren(...out);
+      if (!raf) raf = requestAnimationFrame(meters);
+    }
+
+    // Live meters: a bar beside each fader, and the peak written under the volume. Red once a track gets near clipping.
+    function meters(t) {
+      if (!app.View.is('mixer')) { raf = 0; return; }
+      raf = requestAnimationFrame(meters);
+      box.querySelectorAll('.strip[data-ch]').forEach(st => {
+        const ch = st.dataset.ch, pk = ch === 'master' ? Engine.masterLevel() : Engine.stripLevel(ch);
+        const db = pk > 0 ? 20 * Math.log10(pk) : -100;
+        const h = Math.max(db, (holds.get(ch) ?? -100) - 0.5); holds.set(ch, h);
+        const bar = st.querySelector('.mx-meter i'); if (!bar) return;
+        bar.style.height = Math.max(0, Math.min(100, (h + 60) / 60 * 100)) + '%';
+        bar.dataset.hot = String(h > -3);
+        st.querySelector('.mx-peak').textContent = h > -60 ? 'Peak ' + Math.round(h).toString().replace('-', '−') + ' dB' : 'Silent';
+      });
     }
     return { render };
   })();

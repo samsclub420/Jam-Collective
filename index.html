@@ -64,8 +64,9 @@
         <label class="sr-only"><span>Sound</span><select id="preset" tabindex="-1"></select></label>
       </div>
       <div class="play-tools">
-        <div class="instrument-switch" role="group" aria-label="Drums or synth">
+        <div class="instrument-switch" role="group" aria-label="Drums, bass or keys">
           <button id="drums" type="button" aria-pressed="true">Drums</button>
+          <button id="bass" type="button" aria-pressed="false">Bass</button>
           <button id="synth" type="button" aria-pressed="false">Keys</button>
         </div>
         <div class="oct-shift" id="oct-shift" role="group" aria-label="Octave" hidden>
@@ -230,6 +231,7 @@
   </section>
   <section id="view-mixer" class="view page-view" aria-labelledby="mixer-title" hidden>
     <div class="page-head"><span class="eyebrow">Loop</span><h2 id="mixer-title">Mixer</h2></div>
+    <p class="page-lede">Every track has its own EQ, compressor, pan, reverb and delay. Double-click a pan or EQ slider to reset it. Settings save with the loop.</p>
     <div id="mixer-strips" class="mixer-strips"></div>
   </section>
   <section id="view-projects" class="view page-view" aria-labelledby="projects-title" hidden>
@@ -328,6 +330,7 @@
   <div class="dialog-title"><h2 id="sound-dialog-title">Choose a sound</h2><button type="button" class="close" aria-label="Close">×</button></div>
   <div class="picker-tabs" role="tablist" aria-label="Kind of sound">
     <button type="button" role="tab" data-role="drums" aria-selected="true">Drums</button>
+    <button type="button" role="tab" data-role="bass" aria-selected="false">Bass</button>
     <button type="button" role="tab" data-role="synth" aria-selected="false">Keys</button>
   </div>
   <p id="picker-status" class="lib-status" role="status"></p>
@@ -425,7 +428,7 @@
     <kbd>⇧ 1–9</kbd><span>Mute or unmute loop layer 1 to 9</span>
     <kbd>M</kbd><span>Metronome on or off</span>
     <kbd>↑ ↓</kbd><span>Tempo up or down by 5</span>
-    <kbd>T</kbd><span>Switch Drums and Keys</span>
+    <kbd>T</kbd><span>Switch between Drums and notes (Bass or Keys)</span>
     <kbd>← →</kbd><span>Previous or next sound</span>
     <kbd>− =</kbd><span>Octave down or up (Synth)</span>
     <kbd>P</kbd><span>Switch between Play and Studio</span>

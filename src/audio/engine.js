@@ -6,7 +6,7 @@ export const Engine = (() => {
   const TAKE_LEVEL = 0.45;
   // Track faders (looper and mixer) feel like a mixing desk: 50% is about -12 dB, not -6.
   const fader = g => { const x = Math.max(0, Math.min(1, Number.isFinite(g) ? g : 1)); return x * x; };
-  let ctx, mix, level, clickBus, noise, noiseOffset = 0, resumePending, muted = false;
+  let ctx, mix, level, clickBus, noise, noiseOffset = 0, resumePending, muted = false, masterFader, masterMeter;
   const voices = new Set(), buses = new Map(), listeners = new Set();
   const drumBank = new Map(), synthBank = new Map(), remoteBank = new Map(), loopBank = new Map();
 
@@ -21,7 +21,9 @@ export const Engine = (() => {
     const ceiling = ctx.createWaveShaper();
     ceiling.curve = Float32Array.from({ length: 4097 }, (_, i) => 0.86 * Math.tanh(4 * (i / 2048 - 1) / 0.86));
     level = ctx.createGain(); level.gain.value = muted ? 0 : 0.8;
-    mix.connect(ceiling); ceiling.connect(level); level.connect(ctx.destination);
+    masterFader = ctx.createGain(); masterFader.gain.value = fader(master.vol);
+    masterMeter = ctx.createAnalyser(); masterMeter.fftSize = 512;
+    mix.connect(masterFader); masterFader.connect(ceiling); ceiling.connect(level); level.connect(ctx.destination); ceiling.connect(masterMeter);
     clickBus = ctx.createGain(); clickBus.gain.value = muted ? 0 : 1; // metronome and loop clicks
     clickBus.connect(ctx.destination);
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -60,7 +62,7 @@ export const Engine = (() => {
     g.setTargetAtTime(0, now, dur / 5);
     for (const s of v.sources) { try { s.stop(v.stopAt); } catch {} }
   }
-  function newVoice(note, velocity, bank, at) {
+  function newVoice(note, velocity, bank, at, out) {
     if (voices.size >= maxVoices) {
       // Steal the oldest one-shot or released voice first, a held chord last. Fade it, never cut it.
       let victim = null;
@@ -70,7 +72,7 @@ export const Engine = (() => {
     }
     const gate = ctx.createGain();
     gate.gain.value = 0.1 + 0.9 * (velocity / 127) ** 1.3;
-    gate.connect(mix);
+    gate.connect(out || mix);
     const v = { note, bank, gate, born: at ?? ctx.currentTime, sources: [], nodes: [gate], pending: 0, stopAt: Infinity, release: 0.14 };
     voices.add(v);
     return v;
@@ -246,6 +248,71 @@ export const Engine = (() => {
     }
   }
 
+
+  /* ---- Electronic kits. Shared pieces: a pitched body (t), filtered noise (n), metal from detuned squares (metal). ---- */
+  function electronic(v, style, pad) {
+    const t = (hz, peak, decay, o) => oscillator(v, { hz, peak, decay, attack: 0.001, ...o });
+    const n = (hz, peak, decay, o) => hiss(v, { type: 'bandpass', hz, q: 0.9, peak, decay, ...o });
+    const hp = (hz, peak, decay, o) => hiss(v, { type: 'highpass', hz, peak, decay, ...o });
+    const metal = (peak, decay, cut) => { for (const hz of [205, 304, 369, 522, 540, 800]) t(hz * 1.4, peak / 6, decay, { type: 'square', filter: filter(v, 'highpass', cut, 0.7) }); };
+    const clap = (peak, tail) => { for (const d of [0, 0.011, 0.023]) n(1150, peak, 0.022, { delay: d, q: 1.6 }); n(1250, peak * 0.8, tail, { delay: 0.033, q: 1.3 }); };
+    const kick = (from, to, sweep, decay, peak, click) => { t(from, peak, decay, { endHz: to, sweep }); if (click) n(3200, click, 0.012); };
+    if (style === 'house') switch (pad) { // a 909-style house kit
+      case 0: kick(155, 47, 0.06, 0.42, 1.0, 0.45); t(56, 0.55, 0.38, { endHz: 46, sweep: 0.2, attack: 0.004 }); break;
+      case 1: t(1720, 0.5, 0.028, { type: 'triangle' }); n(2400, 0.5, 0.018); break;
+      case 2: clap(1.0, 0.19); break;
+      case 3: t(188, 0.6, 0.11, { endHz: 162, sweep: 0.04, type: 'triangle' }); hp(1900, 0.85, 0.2); break;
+      case 4: metal(0.7, 0.045, 7000); hp(8200, 0.55, 0.04); break;
+      case 5: metal(0.6, 0.36, 6500); hp(7600, 0.5, 0.34); break;
+      case 6: t(108, 0.8, 0.34, { endHz: 82, sweep: 0.1 }); break;
+      case 7: n(6200, 0.8, 0.075, { attack: 0.012, q: 1.4 }); break;
+      case 8: t(158, 0.78, 0.29, { endHz: 120, sweep: 0.09 }); break;
+      case 9: metal(0.45, 0.9, 4800); hp(6800, 0.3, 0.7); break;
+      case 10: metal(0.5, 1.3, 3800); hp(4200, 0.6, 1.2); break;
+      case 11: t(560, 0.45, 0.16, { type: 'square', filter: filter(v, 'bandpass', 700, 2) }); t(845, 0.35, 0.12, { type: 'square', filter: filter(v, 'bandpass', 900, 2) }); break;
+      case 12: kick(130, 40, 0.09, 0.9, 1.0, 0.3); break;
+      case 13: t(345, 0.75, 0.16, { endHz: 300, sweep: 0.03 }); n(2600, 0.25, 0.02); break;
+      case 14: for (const d of [0, 0.03]) n(6800, 0.6, 0.09, { delay: d, q: 2 }); metal(0.25, 0.12, 6000); break;
+      default: n(2300, 0.9, 0.035, { q: 1.8 }); t(1500, 0.18, 0.03); // finger snap
+    }
+    else if (style === 'breaks') switch (pad) { // drum & bass breakbeat kit: tight, bright, fast
+      case 0: kick(190, 56, 0.035, 0.22, 1.0, 0.6); break;
+      case 1: t(235, 0.22, 0.06, { endHz: 205, sweep: 0.02, type: 'triangle' }); n(4200, 0.35, 0.07, { q: 0.7 }); break; // ghost snare
+      case 2: t(235, 0.75, 0.1, { endHz: 200, sweep: 0.03, type: 'triangle' }); n(4200, 1.0, 0.16, { q: 0.7 }); hp(6500, 0.5, 0.12); break;
+      case 3: t(1900, 0.5, 0.025, { type: 'triangle' }); n(3100, 0.55, 0.016); break;
+      case 4: metal(0.55, 0.03, 8000); hp(9000, 0.5, 0.028); break;
+      case 5: metal(0.5, 0.24, 7000); hp(8200, 0.45, 0.22); break;
+      case 6: metal(0.4, 0.75, 5000); hp(7000, 0.28, 0.55); break;
+      case 7: n(7000, 0.7, 0.05, { attack: 0.008, q: 1.5 }); break;
+      case 8: t(120, 0.75, 0.22, { endHz: 92, sweep: 0.06 }); break;
+      case 9: t(170, 0.72, 0.2, { endHz: 132, sweep: 0.06 }); break;
+      case 10: t(235, 0.7, 0.18, { endHz: 185, sweep: 0.05 }); break;
+      case 11: metal(0.5, 1.4, 3600); hp(4000, 0.65, 1.3); break;
+      case 12: kick(120, 38, 0.12, 0.7, 1.0, 0.25); break; // sub kick
+      case 13: clap(0.95, 0.15); break;
+      case 14: for (const d of [0, 0.028]) n(7200, 0.55, 0.08, { delay: d, q: 2 }); break;
+      default: hp(2500, 0.7, 0.55, { attack: 0.45 }); // a short noise rise into the drop
+    }
+    else switch (pad) { // an 808 kit
+      case 0: kick(108, 46, 0.11, 1.15, 1.0, 0.2); break;
+      case 1: t(1680, 0.55, 0.022, { type: 'triangle' }); t(470, 0.3, 0.02, { type: 'triangle' }); break;
+      case 2: clap(1.0, 0.22); break;
+      case 3: t(238, 0.55, 0.13, { endHz: 180, sweep: 0.04 }); t(476, 0.25, 0.08); hp(2600, 0.75, 0.17); break;
+      case 4: metal(0.65, 0.05, 7500); break;
+      case 5: metal(0.6, 0.45, 7000); break;
+      case 6: t(92, 0.85, 0.42, { endHz: 72, sweep: 0.12 }); break;
+      case 7: t(540, 0.45, 0.22, { type: 'square', filter: filter(v, 'bandpass', 720, 2.2) }); t(800, 0.38, 0.18, { type: 'square', filter: filter(v, 'bandpass', 900, 2.2) }); break;
+      case 8: t(138, 0.82, 0.36, { endHz: 108, sweep: 0.1 }); break;
+      case 9: t(196, 0.78, 0.3, { endHz: 158, sweep: 0.09 }); break;
+      case 10: t(370, 0.75, 0.2, { endHz: 320, sweep: 0.04 }); break;
+      case 11: t(2500, 0.6, 0.05, { type: 'triangle' }); break;
+      case 12: kick(96, 41, 0.18, 2.2, 1.0, 0.12); break; // the long 808, for basslines made of kicks
+      case 13: n(6400, 0.65, 0.04, { attack: 0.004, q: 2 }); break;
+      case 14: metal(0.55, 1.6, 4200); hp(5200, 0.45, 1.4); break;
+      default: n(5400, 0.6, 0.12, { attack: 0.03, q: 1.2 });
+    }
+  }
+  const KITS = { studio: acoustic, foundry, house: (v, p) => electronic(v, 'house', p), breaks: (v, p) => electronic(v, 'breaks', p), tr808: (v, p) => electronic(v, '808', p) };
   /* ---- Synth presets ---- */
   let fuzzCurve, stringWaves;
   function overdrive() {
@@ -338,7 +405,7 @@ export const Engine = (() => {
     // Closing the hi-hat chokes the open hat, tail included.
     if (pad === 4) for (const v of voices) if (v.bank === drumBank && v.note === 5) release(v, 0.025);
     const v = newVoice(pad, velocity, drumBank);
-    (kit === 'foundry' ? foundry : acoustic)(v, pad);
+    (KITS[kit] || acoustic)(v, pad);
     return true;
   }
   function synthOn(preset, note, velocity = 105, remote = false) {
@@ -356,25 +423,25 @@ export const Engine = (() => {
     if (v) release(v, v.release, v.born + 0.022);
   }
   // Looper playback: voices scheduled ahead on the audio clock, released on schedule too.
-  function drumAt(kit, pad, velocity, at, gain = 1) {
+  function drumAt(kit, pad, velocity, at, gain = 1, ch) {
     if (!ctx || ctx.state !== 'running' || !(pad >= 0 && pad < 16)) return;
     if (pad === 4) for (const v of voices) if (v.bank === drumBank && v.note === 5 && v.born < at) release(v, 0.025, at);
-    const v = newVoice(pad, velocity, drumBank, at); v.loop = true; v.gate.gain.value *= fader(gain);
-    (kit === 'foundry' ? foundry : acoustic)(v, pad);
+    const v = newVoice(pad, velocity, drumBank, at, inputOf(ch)); v.loop = true; v.gate.gain.value *= fader(gain);
+    (KITS[kit] || acoustic)(v, pad);
   }
-  function synthAt(preset, note, velocity, at, dur, gain = 1) {
+  function synthAt(preset, note, velocity, at, dur, gain = 1, ch) {
     if (!ctx || ctx.state !== 'running' || !Number.isInteger(note) || note < 0 || note > 127) return;
-    const v = newVoice(note, velocity, loopBank, at); v.loop = true; v.release = 0.065; v.gate.gain.value *= fader(gain);
+    const v = newVoice(note, velocity, loopBank, at, inputOf(ch)); v.loop = true; v.release = 0.065; v.gate.gain.value *= fader(gain);
     synthVoice(preset, note, v); // a sampled voice sets its own release
     release(v, v.release, at + dur);
   }
   // Recorded audio (guitar, mic) on the loop clock. It counts as loop sound for stop and mute.
   // loop = true: one source that wraps around by itself on the audio clock, so bar 1 never has a gap.
-  function bufferAt(buffer, at, offset = 0, remote = false, loop = false, gain = 1) {
+  function bufferAt(buffer, at, offset = 0, remote = false, loop = false, gain = 1, ch) {
     if (!ctx || ctx.state !== 'running') return null;
     if (loop) offset = ((offset % buffer.duration) + buffer.duration) % buffer.duration;
     else if (offset >= buffer.duration) return null;
-    const v = newVoice(-1, 127, remote ? remoteBank : loopBank, at); v.loop = !remote; v.keep = true; v.scale = TAKE_LEVEL; v.gate.gain.value = fader(gain) * TAKE_LEVEL;
+    const v = newVoice(-1, 127, remote ? remoteBank : loopBank, at, inputOf(ch)); v.loop = !remote; v.keep = true; v.scale = TAKE_LEVEL; v.gate.gain.value = fader(gain) * TAKE_LEVEL;
     const src = ctx.createBufferSource(); src.buffer = buffer;
     if (loop) { src.loop = true; src.loopStart = 0; src.loopEnd = buffer.duration; }
     attach(v, src, [], at, loop ? 86400 : buffer.duration - offset, offset);
@@ -404,6 +471,76 @@ export const Engine = (() => {
       if (hit) release(v, 0.012);
     }
   }
+  /* ---- Mixer: a channel strip per track, shared reverb and delay, and the master ----
+   * strip: input → low shelf → mid bell → high shelf → [compressor] → pan → output, with a meter and
+   * reverb and delay sends after the pan. Every change ramps over ~30 ms, so moving a control never clicks.
+   */
+  const strips = new Map();
+  const MIX = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0 };
+  const master = { vol: 1, rev: 1, dly: 1 };
+  let fx = null;
+  function impulse(sec) { // a smooth stereo hall, made from decaying noise (no file needed)
+    const n = Math.round(sec * ctx.sampleRate), b = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c); let seed = 1013 + c * 7919;
+      for (let i = 0; i < n; i++) { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; const t = i / n; d[i] = (seed / 2147483648 - 1) * Math.pow(1 - t, 2.6) * (i < 0.004 * ctx.sampleRate ? i / (0.004 * ctx.sampleRate) : 1); }
+    }
+    return b;
+  }
+  function fxBuses() {
+    if (fx) return fx;
+    const rvIn = ctx.createGain(), conv = ctx.createConvolver(), rvTone = ctx.createBiquadFilter(), rvOut = ctx.createGain();
+    conv.buffer = impulse(2.4); rvTone.type = 'lowpass'; rvTone.frequency.value = 6500; rvOut.gain.value = master.rev * 0.9;
+    rvIn.connect(conv); conv.connect(rvTone); rvTone.connect(rvOut); rvOut.connect(mix);
+    const dlIn = ctx.createGain(), dl = ctx.createDelay(2), fb = ctx.createGain(), dlTone = ctx.createBiquadFilter(), dlOut = ctx.createGain();
+    dl.delayTime.value = 0.5; fb.gain.value = 0.38; dlTone.type = 'lowpass'; dlTone.frequency.value = 3800; dlOut.gain.value = master.dly * 0.8;
+    dlIn.connect(dl); dl.connect(dlTone); dlTone.connect(fb); fb.connect(dl); dlTone.connect(dlOut); dlOut.connect(mix);
+    return (fx = { rvIn, rvOut, dlIn, dl, dlOut });
+  }
+  function strip(id) {
+    if (strips.has(id)) return strips.get(id);
+    const b = fxBuses(), g = v => { const n = ctx.createGain(); n.gain.value = v; return n; };
+    const eq = (type, hz, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = hz; if (q) n.Q.value = q; return n; };
+    const s = { input: g(1), low: eq('lowshelf', 120), mid: eq('peaking', 1000, 0.8), high: eq('highshelf', 7500),
+      dry: g(1), wet: g(0), comp: ctx.createDynamicsCompressor(), makeup: g(1.7),
+      pan: ctx.createStereoPanner ? ctx.createStereoPanner() : g(1), out: g(1), meter: ctx.createAnalyser(), rev: g(0), dly: g(0), m: { ...MIX } };
+    s.comp.threshold.value = -26; s.comp.ratio.value = 4; s.comp.knee.value = 8; s.comp.attack.value = 0.006; s.comp.release.value = 0.16;
+    s.meter.fftSize = 256;
+    s.input.connect(s.low); s.low.connect(s.mid); s.mid.connect(s.high);
+    s.high.connect(s.dry); s.high.connect(s.comp); s.comp.connect(s.makeup); s.makeup.connect(s.wet);
+    s.dry.connect(s.pan); s.wet.connect(s.pan); s.pan.connect(s.out);
+    s.out.connect(mix); s.out.connect(s.meter); s.out.connect(s.rev); s.out.connect(s.dly);
+    s.rev.connect(b.rvIn); s.dly.connect(b.dlIn);
+    strips.set(id, s);
+    return s;
+  }
+  const inputOf = ch => (ch != null && ctx ? strip(ch).input : undefined);
+  function setStrip(id, m) {
+    if (!ctx) return; const s = strip(id), t = ctx.currentTime, to = (p, v) => p.setTargetAtTime(v, t, 0.03);
+    const x = s.m = { ...MIX, ...s.m, ...m };
+    to(s.low.gain, x.low); to(s.mid.gain, x.mid); to(s.high.gain, x.high);
+    to(s.dry.gain, x.comp ? 0 : 1); to(s.wet.gain, x.comp ? 1 : 0);
+    if (s.pan.pan) to(s.pan.pan, Math.max(-1, Math.min(1, x.pan)));
+    to(s.rev.gain, Math.max(0, Math.min(1, x.rev)) ** 2); to(s.dly.gain, Math.max(0, Math.min(1, x.dly)) ** 2 * 0.8);
+  }
+  const peakOf = (an, buf) => { an.getFloatTimeDomainData(buf); let p = 0; for (const v of buf) { const a = Math.abs(v); if (a > p) p = a; } return p; };
+  const scratch = new Float32Array(512);
+  const stripLevel = id => (strips.has(id) ? peakOf(strips.get(id).meter, scratch.subarray(0, 256)) : 0);
+  const masterLevel = () => (masterMeter ? peakOf(masterMeter, scratch) : 0);
+  function dropStrip(id) {
+    const s = strips.get(id); if (!s) return; strips.delete(id);
+    setTimeout(() => { for (const n of Object.values(s)) if (n && n.disconnect) { try { n.disconnect(); } catch {} } }, 4000); // after any tails
+  }
+  function setMaster(m) {
+    Object.assign(master, m);
+    if (!ctx) return; const t = ctx.currentTime;
+    masterFader?.gain.setTargetAtTime(fader(master.vol), t, 0.03);
+    if (fx) { fx.rvOut.gain.setTargetAtTime(master.rev * 0.9, t, 0.03); fx.dlOut.gain.setTargetAtTime(master.dly * 0.8, t, 0.03); }
+  }
+  // The delay repeats on a dotted eighth of the loop's tempo.
+  function setDelayTime(sec) { if (ctx && Number.isFinite(sec) && sec > 0) fxBuses().dl.delayTime.setTargetAtTime(Math.min(1.9, sec), ctx.currentTime, 0.05); }
+
   const setPack = (id, pack) => { if (pack) packs.set(id, pack); else packs.delete(id); };
-  return { setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
+  return { setStrip, stripLevel, dropStrip, setMaster, masterLevel, setDelayTime, mixDefaults: () => ({ ...MIX }),
+    setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
 })();

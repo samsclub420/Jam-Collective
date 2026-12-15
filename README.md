@@ -7,7 +7,7 @@ All sound is made in the browser with the Web Audio API. No audio files, no fram
 
 ## What's in it
 
-- **Pads** — 16 pads. Two drum kits (Acoustic Kit, House & Darbuka) and four synths
+- **Pads** — 16 pads. Five drum kits (Acoustic, House & Darbuka, House, Breakbeat, 808) and four synths
   (Velvet Strings, Fuzz Lead, Glass Chimes, Picked Bass) with key, scale and the full octave range.
 - **Looper** — its own screen. Record pad takes and audio takes (guitar, mic or interface) as tracks,
   with mute, solo, volume, a timeline and a playhead. Loops are 1, 2, 4 or 8 bars and run seamlessly.
@@ -57,7 +57,7 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     src/app/pads.js            pads, keyboard shortcuts, sounds and tuning
     src/app/metronome.js       metronome panel
     src/app/view.js            the five places: Studio, Play, Sounds, Mixer, Projects
-    src/app/places.js          the Sounds and Mixer screens
+    src/app/places.js          the Sounds and Mixer screens (Mixer: per-track EQ, compressor, pan, reverb and delay sends, meters; Master)
     src/app/picker.js          the sound picker (tap the instrument name on Play)
     src/app/notes.js           the note editor (piano roll): Studio → a track's Notes button
     src/app/takes.js           the audio take editor: Studio → an audio track's Edit button

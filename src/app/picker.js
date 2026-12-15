@@ -41,10 +41,14 @@ export function initPicker() {
     if (tab === 'drums') {
       group('Drum kits', app.catalogs.drums.map(s => card({ name: s.name, sub: '16 pads · Built in', current: app.role === 'drums' && cur.id === s.id, onPick: () => choose('drums', s.id) })));
     } else {
+      const bass = tab === 'bass', fits = cat => (cat === 'Bass') === bass;
       let installed = [], catalog = [];
       try { [installed, catalog] = await Promise.all([Packs.installed(), Packs.catalog()]); } catch {}
+      installed = installed.filter(p => p.kind === 'user' ? !bass : fits(p.category));
+      catalog = catalog.filter(c => fits(c.category));
       const on = id => app.role === 'synth' && cur.id === id;
-      group('Synths', app.catalogs.synth.filter(s => !s.pack).map(s => card({ name: s.name, sub: 'Built in', current: on(s.id), onPick: () => choose('synth', s.id) })));
+      group(bass ? 'Bass synths' : 'Synths', app.catalogs.synth.filter(s => !s.pack && (s.family === 'bass') === bass)
+        .map(s => card({ name: s.name, sub: 'Built in', current: on(s.id), onPick: () => choose('synth', s.id) })));
       const packs = installed.filter(p => p.kind === 'pack');
       for (const cat of [...new Set(packs.map(p => p.category))])
         group(cat, packs.filter(p => p.category === cat).map(p => card({ name: p.name, sub: 'On this device', current: on('pack:' + p.id), onPick: () => choose('synth', 'pack:' + p.id) })));
@@ -55,7 +59,8 @@ export function initPicker() {
     list.replaceChildren(...out);
   }
 
-  $('sound-btn').addEventListener('click', () => { app.releaseAll(); tab = app.role; status.textContent = ''; render(); dialog.showModal(); });
+  const tabOf = () => { const f = app.familyOf(app.currentSound()); return f === 'keys' ? 'synth' : f; };
+  $('sound-btn').addEventListener('click', () => { app.releaseAll(); tab = tabOf(); status.textContent = ''; render(); dialog.showModal(); });
   dialog.querySelectorAll('.picker-tabs [data-role]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.role; render(); }));
   dialog.querySelector('.close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', e => { // a tap outside the panel closes it

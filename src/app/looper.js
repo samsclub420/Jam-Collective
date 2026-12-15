@@ -19,15 +19,24 @@ export function initLooper() {
     const soundName = id => [...app.catalogs.drums, ...app.catalogs.synth].find(s => s.id === id)?.name || id;
     const nameFor = events => [...new Set(events.map(e => soundName(e.k)))].join(' + ');
     let nextId = 1;
-    const makeLayer = (events, muted = false, vol = 1) => ({ id: nextId++, name: nameFor(events), muted, solo: false, vol, events });
-    const audioLayer = (aid, name, muted, sr, pcm, vol = 1) => ({ id: nextId++, kind: 'audio', aid, name, muted, solo: false, vol, sr, pcm, events: [] });
+    // Mixer settings per track: pan -1..1, EQ low/mid/high in dB (-12..12), compressor on/off, reverb and delay sends 0..1.
+    const cleanMix = m => {
+      const d = Engine.mixDefaults(), n = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : undefined);
+      if (!m || typeof m !== 'object') return d;
+      return { pan: n(m.pan, -1, 1) ?? d.pan, low: n(m.low, -12, 12) ?? d.low, mid: n(m.mid, -12, 12) ?? d.mid, high: n(m.high, -12, 12) ?? d.high,
+        comp: m.comp === true, rev: n(m.rev, 0, 1) ?? d.rev, dly: n(m.dly, 0, 1) ?? d.dly };
+    };
+    const makeLayer = (events, muted = false, vol = 1, mix) => ({ id: nextId++, name: nameFor(events), muted, solo: false, vol, events, mix: cleanMix(mix) });
+    const audioLayer = (aid, name, muted, sr, pcm, vol = 1, mix) => ({ id: nextId++, kind: 'audio', aid, name, muted, solo: false, vol, sr, pcm, events: [], mix: cleanMix(mix) });
+    const chOf = l => 'L' + l.id; // the track's channel strip in the engine
+    function strip(l) { if (!l.stripped) { Engine.setStrip(chOf(l), l.mix); l.stripped = Boolean(Engine.ctx()); } }
     const volOf = l => Number.isFinite(l.vol) ? Math.max(0, Math.min(1, l.vol)) : 1;
     let audioBpm = Number.isFinite(stored.audioBpm) && stored.audioBpm > 0 ? stored.audioBpm : null; // audio can't stretch, so it holds the tempo
     let layers = Array.isArray(stored.layers) ? stored.layers
       .map(l => {
         const x = Array.isArray(l) ? makeLayer(l.filter(okEvent))
-          : l && l.kind === 'audio' && typeof l.aid === 'string' ? audioLayer(l.aid, String(l.name || 'Audio'), Boolean(l.muted), +l.sr || 0, null, volOf(l))
-          : l && Array.isArray(l.events) ? makeLayer(l.events.filter(okEvent), Boolean(l.muted), volOf(l)) : null;
+          : l && l.kind === 'audio' && typeof l.aid === 'string' ? audioLayer(l.aid, String(l.name || 'Audio'), Boolean(l.muted), +l.sr || 0, null, volOf(l), l.mix)
+          : l && Array.isArray(l.events) ? makeLayer(l.events.filter(okEvent), Boolean(l.muted), volOf(l), l.mix) : null;
         if (x && l.solo === true) x.solo = true;
         return x;
       })
@@ -47,7 +56,7 @@ export function initLooper() {
     const persist = (changed = true) => {
       if (changed) dirty = true;
       store.set('loop', { bars, quant, click: clickOn, audioBpm, saved, dirty,
-        layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr } : { muted: l.muted, solo: l.solo, vol: l.vol, events: l.events }) });
+        layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr, mix: l.mix } : { muted: l.muted, solo: l.solo, vol: l.vol, events: l.events, mix: l.mix }) });
       app.library?.refresh();
     };
     const loopTempo = () => audioBpm || app.metro.tempo();
@@ -64,10 +73,10 @@ export function initLooper() {
       o.onended = () => { o.disconnect(); g.disconnect(); };
       o.start(t); o.stop(t + 0.035);
     }
-    function fire(e, at, g = 1) {
+    function fire(e, at, g = 1, ch) {
       const c = ctx(), t = Math.max(at, c.currentTime);
-      if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, t, g);
-      else Engine.synthAt(e.k, e.n, 105, t, Math.max(0.05, (e.d ?? 0.5) * period), g);
+      if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, t, g, ch);
+      else Engine.synthAt(e.k, e.n, 105, t, Math.max(0.05, (e.d ?? 0.5) * period), g, ch);
       const dur = (e.d ?? 0.5) * period;
       setTimeout(() => {
         if (state === 'stopped') return;
@@ -88,6 +97,7 @@ export function initLooper() {
       if (Math.abs(p - period) > 1e-6) { // tempo changed: keep our place in the bar
         const pos = (c.currentTime - origin) / period;
         period = p; origin = c.currentTime - pos * period;
+        Engine.setDelayTime(period * 0.75); // delay repeats on a dotted eighth
       }
       const nowBeat = (c.currentTime - origin) / period;
       if (state === 'count' && nowBeat >= 0) { state = firstTake ? 'record' : 'play'; update(); }
@@ -104,15 +114,16 @@ export function initLooper() {
         if (k < 0 || state === 'record' || state === 'count' || overdub || clickOn || inTake) clickAt(at, ((k % 4) + 4) % 4 === 0);
       }
       const pool = [];
-      for (const l of layers) if (audible(l)) for (const e of l.events) pool.push([e, volOf(l)]);
+      for (const l of layers) strip(l);
+      for (const l of layers) if (audible(l)) for (const e of l.events) pool.push([e, volOf(l), chOf(l)]);
       if (overdub && take) for (const e of take) pool.push([e, 1]);
       const from = Math.max(cursor, 0);
       for (let cyc = Math.floor(from / L); cyc * L < end; cyc++) {
-        for (const [e, g] of pool) {
+        for (const [e, g, ch] of pool) {
           const abs = cyc * L + e.b;
           if (abs < from || abs >= end) continue;
           if (e.at !== undefined && abs < e.at + 0.5) continue; // a hit you just played isn't echoed back instantly
-          fire(e, origin + abs * period, g);
+          fire(e, origin + abs * period, g, ch);
         }
       }
       for (const l of layers) if (l.kind === 'audio' && l.live && !audible(l)) { stopAudio(l); app.partner?.audioStop(l.aid); }
@@ -139,7 +150,7 @@ export function initLooper() {
       const c = ctx(); if (!c) return false;
       Click.stop(); // the looper keeps its own click, locked to the loop
       halt();
-      period = 60 / loopTempo();
+      period = 60 / loopTempo(); Engine.setDelayTime(period * 0.75);
       origin = c.currentTime + 0.08 + (countIn ? 4 * period : 0);
       cursor = countIn ? -4 : 0;
       timer = setInterval(tick, 25); tick();
@@ -198,7 +209,7 @@ export function initLooper() {
       persist();
       if (!layers.length && !overdub) stop(); else update();
     }
-    function clear() { stop(); layers.forEach(dropAudio); layers = []; audioBpm = null; saved = null; persist(); update(); } // what you record next is a new loop
+    function clear() { stop(); layers.forEach(l => { dropAudio(l); Engine.dropStrip(chOf(l)); }); layers = []; audioBpm = null; saved = null; persist(); update(); } // what you record next is a new loop
 
     function noteOn(pad, ev, ago = 0) {
       if (!take || !(state === 'record' || state === 'count' || overdub)) return;
@@ -294,7 +305,7 @@ export function initLooper() {
     function removeLayer(id) {
       const gone = layers.find(x => x.id === id);
       layers = layers.filter(x => x.id !== id);
-      if (gone) { dropAudio(gone); stopAudio(gone); }
+      if (gone) { dropAudio(gone); stopAudio(gone); Engine.dropStrip(chOf(gone)); }
       Engine.panic('loop-notes'); persist();
       if (!layers.length && !overdub) stop(); else update();
     }
@@ -503,7 +514,8 @@ export function initLooper() {
       const c = ctx(); if (!c || !l.pcm) return null;
       if (!l.buf) { l.buf = c.createBuffer(1, l.pcm.length, l.sr || c.sampleRate); l.buf.copyToChannel(l.pcm, 0); }
       const offset = Math.max(0, (((t - origin) / period) % len()) * period);
-      const v = Engine.bufferAt(l.buf, t, offset, false, true, volOf(l));
+      strip(l);
+      const v = Engine.bufferAt(l.buf, t, offset, false, true, volOf(l), chOf(l));
       cuePartner(l, t, offset);
       return v;
     }
@@ -710,8 +722,8 @@ export function initLooper() {
           const pcm = l.pcm || await AudioStore.get(l.aid);
           if (!(pcm instanceof Float32Array) || !pcm.length) throw new Error('“' + l.name + '” hasn’t finished loading. Try again in a moment.');
           audio.set(l.aid, pcm);
-          tracks.push({ kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), sr: l.sr || ctx()?.sampleRate || 48000, len: pcm.length });
-        } else tracks.push({ kind: 'beat', name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l),
+          tracks.push({ kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix }, sr: l.sr || ctx()?.sampleRate || 48000, len: pcm.length });
+        } else tracks.push({ kind: 'beat', name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix },
           events: l.events.map(e => { const o = { b: e.b, r: e.r, k: e.k, n: e.n }; if (e.d !== undefined) o.d = e.d; return o; }) });
       }
       return { loop: { bars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, tracks }, audio };
@@ -719,7 +731,7 @@ export function initLooper() {
     // Replace the working loop with a saved one. Audio gets fresh ids, so the library copy and the working copy never share storage.
     function restore(loop, audio, from) {
       stop();
-      layers.forEach(dropAudio); layers = [];
+      layers.forEach(l => { dropAudio(l); Engine.dropStrip(chOf(l)); }); layers = [];
       audioBpm = null; Engine.panic('loop');
       bars = [1, 2, 4, 8].includes(loop.bars) ? loop.bars : 2;
       quant = [0, 2, 4].includes(loop.quant) ? loop.quant : quant;
@@ -734,12 +746,12 @@ export function initLooper() {
           const pcm = audio.get(t.aid);
           if (!(pcm instanceof Float32Array) || !pcm.length) continue;
           const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-          l = audioLayer(aid, String(t.name || 'Audio').slice(0, 60), Boolean(t.muted), +t.sr || ctx()?.sampleRate || 48000, pcm, vol);
+          l = audioLayer(aid, String(t.name || 'Audio').slice(0, 60), Boolean(t.muted), +t.sr || ctx()?.sampleRate || 48000, pcm, vol, t.mix);
           AudioStore.put(aid, pcm);
         } else if (Array.isArray(t.events)) {
           const events = t.events.filter(okEvent).map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}) }));
           if (!events.length) continue;
-          l = makeLayer(events, Boolean(t.muted), vol);
+          l = makeLayer(events, Boolean(t.muted), vol, t.mix);
         }
         if (!l) continue;
         l.solo = Boolean(t.solo);
@@ -788,7 +800,13 @@ export function initLooper() {
         persist(); update();
         return l.id;
       },
-      setLayerSolo: id => setSolo(id), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
+      setLayerSolo: id => setSolo(id),
+      setLayerMix(id, patch, save) { // from the Mixer
+        const l = layers.find(x => x.id === id); if (!l) return;
+        l.mix = cleanMix({ ...l.mix, ...patch }); Engine.setStrip(chOf(l), l.mix); l.stripped = true;
+        if (save) persist();
+      },
+      channelOf: l => chOf(l), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
       tempoLocked: () => Boolean(audioBpm || arec),
       busy, snapshot, restore,
       newLoop() { restore({ bars, quant, tracks: [] }, new Map(), null); },

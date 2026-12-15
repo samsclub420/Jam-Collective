@@ -87,7 +87,10 @@ export function initSong() {
         }
         const period = 60 / tempoOf(rec), beats = rec.bars * 4, dur = beats * period * s.reps;
         const solo = rec.tracks.some(x => x.solo);
-        const tracks = rec.tracks.filter(x => !x.muted && (!solo || x.solo));
+        const tracks = rec.tracks.filter(x => !x.muted && (!solo || x.solo)).map((x, i) => {
+          const ch = 'S' + plan.length + ':' + i; Engine.setStrip(ch, x.mix || {}); // each section's tracks keep their mix
+          return { ...x, ch };
+        });
         plan.push({ sec: s, start: t, dur, rec, period, beats, buffers, tracks });
         t += dur;
       }
@@ -106,13 +109,13 @@ export function initSong() {
             const g = Number.isFinite(tr.vol) ? tr.vol : 1;
             if (tr.kind === 'audio') {
               const buf = p.buffers.get(tr.aid);
-              if (buf && rs >= from && rs < to) Engine.bufferAt(buf, origin + rs, 0, false, false, g);
+              if (buf && rs >= from && rs < to) Engine.bufferAt(buf, origin + rs, 0, false, false, g, tr.ch);
               continue;
             }
             for (const e of tr.events) {
               const at = rs + e.b * p.period; if (at < from || at >= to) continue;
-              if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, origin + at, g);
-              else Engine.synthAt(e.k, e.n, 105, origin + at, Math.max(0.05, (e.d ?? 0.5) * p.period), g);
+              if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, origin + at, g, tr.ch);
+              else Engine.synthAt(e.k, e.n, 105, origin + at, Math.max(0.05, (e.d ?? 0.5) * p.period), g, tr.ch);
             }
           }
         }
@@ -148,6 +151,7 @@ export function initSong() {
           if (e.r === 'synth' && typeof e.k === 'string' && e.k.startsWith('pack:')) app.packs?.load(e.k.slice(5));
         if (!plan.length) return;
         const c = Engine.ctx();
+        Engine.setDelayTime(plan[0].period * 0.75);
         origin = c.currentTime + 0.15; cursor = 0; playing = true;
         timer = setInterval(tick, 25); tick();
         if (!raf) raf = requestAnimationFrame(draw);
