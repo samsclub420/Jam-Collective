@@ -26,8 +26,10 @@ export function initLooper() {
       return { pan: n(m.pan, -1, 1) ?? d.pan, low: n(m.low, -12, 12) ?? d.low, mid: n(m.mid, -12, 12) ?? d.mid, high: n(m.high, -12, 12) ?? d.high,
         comp: m.comp === true, rev: n(m.rev, 0, 1) ?? d.rev, dly: n(m.dly, 0, 1) ?? d.dly };
     };
-    const makeLayer = (events, muted = false, vol = 1, mix) => ({ id: nextId++, name: nameFor(events), muted, solo: false, vol, events, mix: cleanMix(mix) });
-    const audioLayer = (aid, name, muted, sr, pcm, vol = 1, mix) => ({ id: nextId++, kind: 'audio', aid, name, muted, solo: false, vol, sr, pcm, events: [], mix: cleanMix(mix) });
+    // sid: the track's id shared with a partner in a room (local ids differ per device)
+    const newSid = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const makeLayer = (events, muted = false, vol = 1, mix) => ({ id: nextId++, sid: newSid(), name: nameFor(events), muted, solo: false, vol, events, mix: cleanMix(mix) });
+    const audioLayer = (aid, name, muted, sr, pcm, vol = 1, mix) => ({ id: nextId++, sid: newSid(), kind: 'audio', aid, name, muted, solo: false, vol, sr, pcm, events: [], mix: cleanMix(mix) });
     const chOf = l => 'L' + l.id; // the track's channel strip in the engine
     function strip(l) { if (!l.stripped) { Engine.setStrip(chOf(l), l.mix); l.stripped = Boolean(Engine.ctx()); } }
     const volOf = l => Number.isFinite(l.vol) ? Math.max(0, Math.min(1, l.vol)) : 1;
@@ -38,6 +40,7 @@ export function initLooper() {
           : l && l.kind === 'audio' && typeof l.aid === 'string' ? audioLayer(l.aid, String(l.name || 'Audio'), Boolean(l.muted), +l.sr || 0, null, volOf(l), l.mix)
           : l && Array.isArray(l.events) ? makeLayer(l.events.filter(okEvent), Boolean(l.muted), volOf(l), l.mix) : null;
         if (x && l.solo === true) x.solo = true;
+        if (x && typeof l.sid === 'string') x.sid = l.sid;
         return x;
       })
       .filter(l => l && (l.kind === 'audio' || l.events.length)) : [];
@@ -87,10 +90,12 @@ export function initLooper() {
     const persist = (changed = true) => {
       if (changed) { dirty = true; remember(); }
       store.set('loop', { bars, quant, click: clickOn, audioBpm, saved, dirty,
-        layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr, mix: l.mix } : { muted: l.muted, solo: l.solo, vol: l.vol, events: l.events, mix: l.mix }) });
+        layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', sid: l.sid, aid: l.aid, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr, mix: l.mix } : { sid: l.sid, muted: l.muted, solo: l.solo, vol: l.vol, events: l.events, mix: l.mix }) });
       app.library?.refresh();
+      if (!applyingRemote) app.partner?.loopChanged?.(); // in a room: your partner gets the change
     };
     const loopTempo = () => audioBpm || app.metro.tempo();
+    let applyingRemote = false, remoteTransport = false;
     // What you hear: not muted, and if anything is soloed, only the soloed tracks.
     // audition: a track the note editor is playing on its own (not saved, not part of undo)
     let audition = null;
@@ -119,7 +124,7 @@ export function initLooper() {
       else Engine.synthAt(e.k, e.n, 105, t, Math.max(0.05, (e.d ?? 0.5) * period), g, ch);
       const dur = (e.d ?? 0.5) * period;
       setTimeout(() => {
-        if (state === 'stopped') return;
+        if (state === 'stopped' || app.partner?.shared?.()) { if (state !== 'stopped' && e.r === app.role) { const i = e.r === 'drums' ? e.n : app.notes.indexOf(e.n); if (e.r === 'synth') app.flashNote?.(e.n); if (i >= 0) app.flash(i, 'loop'); } return; }
         // Your partner hears the loop as it plays here.
         const note = e.r === 'drums' ? 36 + e.n : e.n;
         app.partner?.note('on', e.r, e.k, note, true);
@@ -191,15 +196,34 @@ export function initLooper() {
       cursor = end;
     }
     function draw() {
-      if (state === 'stopped') { raf = 0; return; }
+      if (state === 'stopped') { raf = 0; paintBeat(null); return; }
       const c = ctx(), beat = (c.currentTime - origin) / period;
       if (beat < 0) btn.textContent = 'Count ' + Math.min(4, Math.ceil(-beat));
       else {
         const pos = beat % len();
         btn.textContent = (state === 'record' || overdub || (arec && arec.live) ? '● ' : '▶ ') + (Math.floor(pos / 4) + 1) + '.' + (Math.floor(pos % 4) + 1);
       }
-      drawView();
+      drawView(); paintBeat(beat);
       raf = requestAnimationFrame(draw);
+    }
+    // The count-in and the beat you're on, in every view: a big 4-3-2-1, then four dots in the top bar
+    let beatKey = '';
+    function paintBeat(beat) {
+      const dots = $('beat-dots'), ci = $('count-in');
+      if (beat === null) { dots.hidden = true; ci.hidden = true; ci.textContent = ''; beatKey = ''; return; }
+      let count = beat < 0 ? Math.min(4, Math.ceil(-beat)) : 0;
+      if (!count && arec && !arec.live) { const left = (arec.start - ctx().currentTime) / period; if (left > 0 && left <= 4) count = Math.ceil(left); } // an audio take about to start
+      const rec = state === 'record' || overdub || Boolean(arec) || (state === 'count' && firstTake);
+      const p = beat < 0 ? null : loopBeat(beat), on = count ? 4 - count : Math.floor(p % 4);
+      const key = count + '|' + on + '|' + (p === null ? '' : Math.floor(p / 4)) + '|' + rec;
+      if (key === beatKey) return;
+      beatKey = key;
+      dots.hidden = false; dots.dataset.rec = rec ? '1' : '0'; dots.dataset.count = count ? '1' : '0';
+      $('beat-bar').textContent = count ? 'Count' : (Math.floor(p / 4) + 1) + '/' + bars;
+      dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === on));
+      ci.hidden = !count; ci.dataset.rec = rec ? '1' : '0';
+      if (count && ci.textContent !== String(count)) { ci.textContent = count; ci.classList.remove('beat'); void ci.offsetWidth; ci.classList.add('beat'); }
+      if (!count) ci.textContent = '';
     }
     function run(countIn) {
       if (app.song?.playing()) app.song.stop(); // one thing plays at a time
@@ -210,6 +234,7 @@ export function initLooper() {
       period = 60 / loopTempo(); Engine.setDelayTime(period * 0.75);
       origin = c.currentTime + 0.08 + (countIn ? 4 * period : 0);
       cursor = countIn ? -4 : 0;
+      if (!remoteTransport) app.partner?.loopGo?.(Date.now() + (origin - c.currentTime) * 1000); // in a room: both loops start on the same beat
       timer = setInterval(tick, 25); tick();
       if (!raf) raf = requestAnimationFrame(draw);
       return true;
@@ -255,6 +280,7 @@ export function initLooper() {
       if (run(false)) { state = 'play'; update(); }
     }
     function stop() {
+      if (!remoteTransport && state !== 'stopped') app.partner?.loopStop?.();
       if (arec) { arec = null; Input.capture(false); }
       app.partner?.audioStop();
       if (overdub && state !== 'count') finalize(ctx().currentTime);
@@ -294,6 +320,7 @@ export function initLooper() {
 
     function update() {
       const has = layers.length > 0, running = state !== 'stopped';
+      if (!running) paintBeat(null);
       btn.dataset.state = state === 'record' || state === 'count' || overdub || (arec && arec.live) ? 'rec' : running ? 'play' : 'off';
       if (!running) btn.textContent = has ? 'Loop · ' + layers.length : 'Loop';
       else if (state === 'count') btn.textContent = 'Count 4';
@@ -593,6 +620,7 @@ export function initLooper() {
     function stopAudio(l) { if (l.live) { Engine.stopVoice(l.live); l.live = null; } }
     // Your partner runs their own copy and uses these cues to stay in step.
     function cuePartner(l, at, offset) {
+      if (app.partner?.shared?.()) return; // in a shared room each device plays its own copy
       setTimeout(() => { if (state !== 'stopped' && audible(l) && layers.includes(l)) app.partner?.audioPlay(l, offset); },
         Math.max(0, (at - ctx().currentTime) * 1000));
     }
@@ -925,6 +953,70 @@ export function initLooper() {
       range: () => range,
       busy, snapshot, restore,
       newLoop() { restore({ bars, quant, tracks: [] }, new Map(), null); },
+      /* ---- a loop shared in a room ---- */
+      sharedState() {
+        return { bars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, layers: layers.map(l => (l.kind === 'audio'
+          ? { sid: l.sid, kind: 'audio', aid: l.aid, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), sr: l.sr, mix: l.mix }
+          : { sid: l.sid, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), mix: l.mix, events: l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) })) })) };
+      },
+      // the partner's version of the loop, applied in place: playback carries on
+      applyShared(s) {
+        if (!s || !Array.isArray(s.layers)) return;
+        applyingRemote = true;
+        try {
+          if ([1, 2, 4, 8].includes(s.bars)) bars = s.bars;
+          if ([0, 2, 4].includes(s.quant)) quant = s.quant;
+          const bySid = new Map(layers.map(l => [l.sid, l])), next = [];
+          for (const t of s.layers.slice(0, 64)) {
+            if (!t || typeof t.sid !== 'string') continue;
+            let l = bySid.get(t.sid);
+            const vol = Number.isFinite(t.vol) ? Math.max(0, Math.min(1, t.vol)) : 1;
+            if (t.kind === 'audio') {
+              if (typeof t.aid !== 'string') continue;
+              if (!l || l.kind !== 'audio' || l.aid !== t.aid) {
+                const pcm = l?.aid === t.aid ? l.pcm : app.partner?.pcmOf?.(t.aid) || null;
+                l = audioLayer(t.aid, 'Audio', false, +t.sr || ctx()?.sampleRate || 48000, pcm, vol, t.mix); l.sid = t.sid;
+                if (pcm) AudioStore.put(t.aid, pcm);
+              }
+            } else {
+              const events = (Array.isArray(t.events) ? t.events : []).filter(okEvent).map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}) }));
+              if (!events.length) continue;
+              if (!l || l.kind === 'audio') { l = makeLayer(events, false, vol, t.mix); l.sid = t.sid; } else l.events = events;
+            }
+            l.name = String(t.name || l.name).slice(0, 60); l.muted = Boolean(t.muted); l.solo = Boolean(t.solo); l.vol = vol;
+            const mix = cleanMix(t.mix); if (JSON.stringify(mix) !== JSON.stringify(l.mix)) { l.mix = mix; l.stripped = false; }
+            next.push(l);
+          }
+          for (const l of layers) if (!next.includes(l)) { stopAudio(l); Engine.dropStrip(chOf(l)); }
+          layers = next;
+          audioBpm = layers.some(l => l.kind === 'audio') && Number(s.audioBpm) > 0 ? Number(s.audioBpm) : null;
+          if (!audioBpm && Number(s.bpm) > 0 && Math.abs(app.metro.tempo() - s.bpm) > 0.01) app.metro.set(Number(s.bpm));
+          dirty = true; persist(false); update();
+        } finally { applyingRemote = false; }
+      },
+      // a take's audio arrived from the partner
+      fillAudio(aid, pcm) {
+        let hit = false;
+        for (const l of layers) if (l.kind === 'audio' && l.aid === aid && !l.pcm) { l.pcm = pcm; l.buf = null; hit = true; }
+        if (hit) { AudioStore.put(aid, pcm); update(); }
+      },
+      // the partner pressed play (or record): start here on the same beat. at = when beat 1 falls, on our clock (ms)
+      joinAt(at) {
+        const c = ctx(); if (!c || busy()) return;
+        remoteTransport = true;
+        try {
+          if (app.song?.playing()) app.song.stop();
+          Engine.unlock(); Click.stop(); halt();
+          period = 60 / loopTempo(); Engine.setDelayTime(period * 0.75);
+          origin = c.currentTime + (at - Date.now()) / 1000;
+          cursor = Math.max(-4, Math.floor((c.currentTime - origin) / period));
+          state = 'play'; overdub = false; firstTake = false; take = null;
+          timer = setInterval(tick, 25); tick();
+          if (!raf) raf = requestAnimationFrame(draw);
+          update();
+        } finally { remoteTransport = false; }
+      },
+      remoteStop() { if (state === 'stopped' || busy()) return; remoteTransport = true; try { stop(); } finally { remoteTransport = false; } },
       saved: () => saved, dirty: () => dirty && layers.length > 0,
       markSaved(s) { saved = s ? { id: s.id, name: s.name } : null; dirty = false; persist(false); },
       // The library changed a loop this one came from: follow a rename, or become unsaved if it was deleted.

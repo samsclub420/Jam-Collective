@@ -1495,3 +1495,21 @@ body[data-instrument="synth"] .play-piano-wrap{display:block}
   .foot:has(#enable-sound:not([hidden])){display:flex;position:fixed;left:12px;right:12px;bottom:calc(64px + env(safe-area-inset-bottom,0px) + 10px);z-index:31;justify-content:center;padding:8px;border-radius:12px;background:rgba(22,22,24,.96);border:1px solid var(--line-2)}
   .foot:has(#enable-sound:not([hidden])) > :not(#enable-sound){display:none}
 }
+
+/* ---- count-in and beat dots: visible in every view while the loop runs ---- */
+.beat-dots{display:flex;align-items:center;gap:6px;margin-left:12px;flex:none}
+.beat-dots[hidden]{display:none}
+.beat-dots b{font:600 12px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--quiet);min-width:40px;text-align:right;margin-right:2px}
+.beat-dots i{width:10px;height:10px;border-radius:50%;background:var(--line);transition:background .04s,box-shadow .04s}
+.beat-dots i:first-of-type{width:14px;height:14px}
+.beat-dots i.on{background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.beat-dots[data-rec="1"] i.on{background:var(--rec);box-shadow:0 0 10px var(--rec)}
+.beat-dots[data-count="1"] b{color:var(--text)}
+body[data-view="song"] .beat-dots{display:none}
+.count-in{position:fixed;inset:0;z-index:80;display:grid;place-items:center;pointer-events:none;font:700 min(42vw,240px)/1 var(--sans);color:var(--text);opacity:.25}
+.count-in[hidden]{display:none}
+.count-in[data-rec="1"]{color:var(--rec)}
+.count-in.beat{animation:count-beat .55s ease-out forwards}
+@keyframes count-beat{from{opacity:.85;transform:scale(1.12)}to{opacity:.22;transform:scale(1)}}
+@media (max-width:899px){ .beat-dots{margin-left:6px;gap:5px} .beat-dots b{min-width:0;font-size:11px} }
+@media (prefers-reduced-motion:reduce){ .count-in.beat{animation:none;opacity:.5} }

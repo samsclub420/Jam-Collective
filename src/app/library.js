@@ -345,6 +345,6 @@ export function initLibrary() {
       if (what === 'loops' && !working) reload();
     });
     reload();
-    return { refresh, reload, say, uniqueName };
+    return { refresh, reload, say, uniqueName, saveLoop: () => quickSave() };
   })();
 }

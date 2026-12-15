@@ -23,6 +23,16 @@ export function initPartner() {
     // Two devices' clocks can disagree by seconds. skew = their clock vs ours plus the fastest trip seen,
     // learned from every message, so lateness and shared start times don't depend on matching clocks.
     let skew = null, warnedVersion = false;
+    // their clock minus ours, measured by pinging (half the round trip is the travel time); best (shortest) trip wins
+    let offset = null, bestRtt = Infinity;
+    const theirToOurs = at => (offset !== null ? at - offset : at + (skew || 0));
+    // a few pings a moment after pairing (both sides need to have noticed each other), then a fresh one every 30 s
+    let pingTimer = 0;
+    function pingSeries() {
+      bestRtt = Infinity; clearInterval(pingTimer);
+      for (let i = 0; i < 8; i++) setTimeout(() => send({ kind: 'ping', p0: Date.now() }), 700 + i * 250);
+      pingTimer = setInterval(() => { if (!paired()) { clearInterval(pingTimer); return; } bestRtt = Math.max(bestRtt, 1) * 1.5; send({ kind: 'ping', p0: Date.now() }); }, 30000);
+    }
     const lateBy = at => Number.isFinite(at) && skew !== null ? Date.now() - at - skew : 0;
     function loopInfo(info) {
       const j = JSON.stringify(info);
@@ -103,6 +113,11 @@ export function initPartner() {
       shareSettings();
       send(transport || { kind: 'transport', mode: Click.mode(), bpm: app.metro.tempo(), start: 0 });
     }
+    // the shared project: the whole loop or song goes over after each change (a moment later, so quick edits travel together)
+    let loopTimer = 0, songTimer = 0;
+    function sendLoop() { if (!paired()) return; send({ kind: 'loop-state', s: app.looper.sharedState() }); for (const l of app.looper.audioLayers()) audioShare(l); }
+    function sendSong() { if (!paired() || !app.song) return; send({ kind: 'song-state', s: app.song.sharedState() }); for (const a of app.song.audioList()) audioShare(a); }
+    function sendProject() { sendLoop(); sendSong(); }
     function lead(mode, bpm) {
       // Start a little ahead so the partner's phone hears the same downbeat.
       transport = { kind: 'transport', mode, bpm, start: Date.now() + 400 };
@@ -138,8 +153,10 @@ export function initPartner() {
           skew = null; warnedVersion = false;
           shared.clear();
           for (const l of app.looper.audioLayers()) audioShare(l);
-          lastInfo = ''; app.looper.refresh(); // send our loop's layer list to the new partner
-          if (index === 0) sendRoomState(); else send({ kind: 'ready' });
+          lastInfo = ''; app.looper.refresh();
+          if (index === 0) { sendRoomState(); sendProject(); } else send({ kind: 'ready' });
+          offset = null; pingSeries(); // line up the two clocks so shared play starts on the same beat
+          $('room-notice').textContent = 'You’re in the room: the loop and song are shared.';
           if (dialog.open) dialog.close();
         }
       } else {
@@ -157,7 +174,7 @@ export function initPartner() {
         $('room-notice').textContent = 'Reload both devices so they run the same version.';
         render();
       }
-      if (d.kind === 'ready' && index === 0) sendRoomState();
+      if (d.kind === 'ready' && index === 0) { sendRoomState(); sendProject(); }
       else if (d.kind === 'note') {
         if (!Number.isSafeInteger(d.seq) || (lastSeq.get(d.instrument + d.note) || 0) >= d.seq) return;
         lastSeq.set(d.instrument + d.note, d.seq);
@@ -199,6 +216,7 @@ export function initPartner() {
           const i16 = new Int16Array(all.buffer, 0, len >> 1), pcm = new Float32Array(i16.length);
           for (let i = 0; i < i16.length; i++) pcm[i] = i16[i] / 32768;
           r.pcm = pcm; r.parts = null;
+          app.looper.fillAudio?.(d.aid, pcm); app.song?.fillAudio?.(d.aid, pcm);
           app.looper.refresh();
           // The loop already cued this audio while it was arriving: join in now at the matching spot, not next bar 1.
           const pend = pendingPlay.get(d.aid), c = Engine.ctx();
@@ -243,9 +261,19 @@ export function initPartner() {
       } else if (d.kind === 'loop-mute' && Number.isInteger(d.id)) {
         app.looper.setLayerMuted(d.id, Boolean(d.muted));
       } else if (d.kind === 'audio-want' && typeof d.aid === 'string') {
-        const l = app.looper.audioLayers().find(x => x.aid === d.aid);
+        const l = app.looper.audioLayers().find(x => x.aid === d.aid) || app.song?.audioList().find(x => x.aid === d.aid);
         if (l) { shared.delete(l.aid); audioShare(l); }
       }
+      /* ---- the shared project: one loop and one song for both of you ---- */
+      else if (d.kind === 'loop-state' && d.s) app.looper.applyShared(d.s);
+      else if (d.kind === 'song-state' && d.s) app.song?.applyShared(d.s);
+      else if (d.kind === 'loop-go' && Number.isFinite(d.at)) app.looper.joinAt(theirToOurs(d.at)); // their beat 1, on our clock
+      else if (d.kind === 'ping' && Number.isFinite(d.p0)) send({ kind: 'pong', p0: d.p0, p1: Date.now() });
+      else if (d.kind === 'pong' && Number.isFinite(d.p0) && Number.isFinite(d.p1)) {
+        const now = Date.now(), rtt = now - d.p0;
+        if (rtt >= 0 && rtt < bestRtt) { bestRtt = rtt; offset = d.p1 - (d.p0 + rtt / 2); }
+      }
+      else if (d.kind === 'loop-stop') app.looper.remoteStop();
       else if (d.kind === 'transport' && index === 1 && ['off', 'count', 'continuous'].includes(d.mode) && Number.isFinite(d.bpm)) {
         transport = d; app.metro.apply(d.mode, d.bpm, d.start ? d.start + (skew || 0) : undefined); // their start time, on our clock
       } else if (d.kind === 'request' && index === 0) lead(d.mode, d.bpm);
@@ -263,12 +291,43 @@ export function initPartner() {
       }
     });
 
-    function begin() {
+    // A room starts with an empty, shared project: offer to save what's here, then clear it
+    const roomDlg = $('room-save-dialog');
+    function cleanSlate() {
+      const lp = app.looper, loopHas = lp.layers().length > 0, songHas = Boolean(app.song?.hasContent());
+      if (!loopHas && !songHas) return Promise.resolve(true);
+      const unsaved = [lp.dirty() ? (lp.saved() ? 'your changes to “' + lp.saved().name + '”' : 'your loop') : null, app.song?.unsaved() ? 'your song' : null].filter(Boolean);
+      const clear = () => { if (lp.state() !== 'stopped') lp.togglePlay(); app.song?.stop(); lp.newLoop(); app.song?.clear(); app.library?.refresh(); };
+      if (!unsaved.length) { clear(); return Promise.resolve(true); } // everything's saved: just start fresh
+      $('room-save-text').textContent = 'A room starts with an empty project you both share. ' + unsaved.join(' and ').replace(/^./, c => c.toUpperCase()) + (unsaved.length > 1 ? ' aren’t' : ' isn’t') + ' saved yet.';
+      return new Promise(res => {
+        const done = async how => {
+          roomDlg.close();
+          if (how === 'cancel') return res(false);
+          if (how === 'save') {
+            try { if (lp.dirty()) await app.library?.saveLoop(); if (app.song?.unsaved()) await app.song.saveNow(); }
+            catch (e) { $('room-notice').textContent = e.message || 'Saving didn’t work.'; return res(false); }
+            if (lp.dirty()) return res(false); // the save didn't happen (it said why)
+          }
+          clear(); res(true);
+        };
+        $('room-save-yes').onclick = () => done('save'); $('room-save-no').onclick = () => done('no');
+        $('room-save-cancel').onclick = () => done('cancel'); roomDlg.querySelector('.close').onclick = () => done('cancel');
+        roomDlg.showModal();
+      });
+    }
+    async function begin() {
       if (code || !Realtime.configured) return;
+      const wasOpen = dialog.open; if (wasOpen) dialog.close();
+      // rejoining the room this project already belongs to (a reload) keeps it; any other room starts clean
+      if (!(invite && store.get('roomOf', null) === invite) && !(await cleanSlate())) { render(); return; }
+      if (code) return;
+      if (wasOpen && !dialog.open) dialog.showModal(); // back to the room window, to see the code and who's connected
       code = invite || String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
       suggest = Boolean(invite);
       app.enable();
       try { history.replaceState(null, '', '?room=' + code); } catch {}
+      store.set('roomOf', code);
       status = 'Connecting to the room…'; render();
       Realtime.connect(code);
     }
@@ -277,7 +336,7 @@ export function initPartner() {
       Realtime.disconnect(); code = null; index = -1; count = 0; transport = null;
       Engine.panic('remote'); Click.stop();
       remoteAudio.clear(); shared.clear(); asked.clear(); pendingPlay.clear(); theirs = null; skew = null; warnedVersion = false; app.looper.refresh();
-      if (forget) { invite = null; try { history.replaceState(null, '', location.pathname); } catch {} }
+      if (forget) { invite = null; store.set('roomOf', null); try { history.replaceState(null, '', location.pathname); } catch {} }
       else invite = prev || invite;
       status = message; render();
     }
@@ -322,6 +381,13 @@ export function initPartner() {
     }
     return {
       paired, transport: requested, shareSettings,
+      shared: () => paired(), // in a room the loop and song are one shared project
+      clock: () => ({ offset, bestRtt, skew }),
+      loopChanged() { if (!paired()) return; clearTimeout(loopTimer); loopTimer = setTimeout(sendLoop, 250); },
+      songChanged() { if (!paired()) return; clearTimeout(songTimer); songTimer = setTimeout(sendSong, 300); },
+      loopGo(at) { if (paired()) send({ kind: 'loop-go', at }); },
+      loopStop() { if (paired()) send({ kind: 'loop-stop' }); },
+      pcmOf: aid => remoteAudio.get(aid)?.pcm || null,
       note(action, instrument, bank, note, fromLoop) {
         if (!paired() || (instrument === 'drums' && action === 'off')) return; // partner drums play to the end
         send({ kind: 'note', action, instrument, bank, note, seq: ++seq, at: Date.now(), loop: fromLoop ? 1 : undefined });
@@ -329,7 +395,7 @@ export function initPartner() {
       silence() { if (paired()) send({ kind: 'panic', seq: ++seq }); },
       audioShare, loopInfo,
       remotePeaks(aid, peaksOf) { const r = remoteAudio.get(aid); if (!r || !r.pcm) return null; return r.peaks || (r.peaks = peaksOf(r.pcm)); },
-      theirLoop: () => theirs,
+      theirLoop: () => (paired() ? null : theirs), // shared rooms show one loop, not two
       muteTheirs(id, muted) {
         if (!paired() || !theirs) return;
         send({ kind: 'loop-mute', id, muted });

@@ -19,6 +19,7 @@
 <script type="module" src="/src/main.js"></script>
 </head>
 <body class="stage" data-instrument="drums">
+<div class="count-in" id="count-in" hidden aria-live="assertive"></div>
 <nav class="nav" id="nav" aria-label="Main">
   <span class="logo" aria-hidden="true">J</span>
   <button type="button" class="nav-btn" data-go="looper" aria-label="Make"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span>Make</span></button>
@@ -38,6 +39,7 @@
     <button type="button" id="loop-undo" class="lv-big" title="Undo (⌘Z)">↶ Undo</button>
     <button type="button" id="loop-redo" class="lv-big" title="Redo (⇧⌘Z)" disabled>↷ Redo</button>
     <div class="lv-pos" id="lv-pos" aria-live="off">—<small>Stopped</small></div>
+    <div class="beat-dots" id="beat-dots" hidden aria-hidden="true"><b id="beat-bar">1/2</b><i></i><i></i><i></i><i></i></div>
   </div>
   <div class="bar-readouts" aria-label="Tempo and key">
     <div class="readout ro-bar"><small id="ro-bar-state">Bar</small><b id="ro-bar">1.1</b></div>
@@ -477,6 +479,15 @@
     </div>
   </div>
   <div class="form-actions"><span class="smx-busy" id="smx-busy" role="status"></span><button type="button" class="action" id="smx-reset">Reset</button><button type="button" class="action primary" id="smx-done">Done</button></div>
+</dialog>
+<dialog id="room-save-dialog" class="newloop-dialog" aria-labelledby="room-save-title">
+  <div class="dialog-title"><h2 id="room-save-title">Before you join the room</h2><button type="button" class="close" aria-label="Cancel">×</button></div>
+  <p class="note-small" id="room-save-text">A room starts with an empty project that you both share.</p>
+  <div class="newloop-choices">
+    <button type="button" class="action primary" id="room-save-yes">Save my work, then join</button>
+    <button type="button" class="action" id="room-save-no">Join without saving</button>
+    <button type="button" class="action" id="room-save-cancel">Cancel</button>
+  </div>
 </dialog>
 <dialog id="newloop-dialog" class="newloop-dialog" aria-labelledby="newloop-title">
   <div class="dialog-title"><h2 id="newloop-title">Start a new loop?</h2><button type="button" class="close" aria-label="Cancel">×</button></div>

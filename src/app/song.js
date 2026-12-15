@@ -66,7 +66,11 @@ export function initSong() {
       return s;
     }
     const snapshot = () => JSON.stringify({ bpm: song.bpm, tracks: song.tracks, markers: song.markers });
-    function persist() { store.set('song2', { ...JSON.parse(snapshot()), id: song.id, name: song.name, dirty }); paintSave(); }
+    let applyingRemote = false;
+    function persist() {
+      store.set('song2', { ...JSON.parse(snapshot()), id: song.id, name: song.name, dirty }); paintSave();
+      if (!applyingRemote) app.partner?.songChanged?.(); // in a room: your partner gets the change
+    }
     function commit() { hist.push(base); if (hist.length > 80) hist.shift(); fut = []; base = snapshot(); dirty = true; persist(); render(); if (playing && !rec) restart(); }
     function restore(json) { const x = cleanSong(JSON.parse(json)); song.bpm = x.bpm; song.tracks = x.tracks; song.markers = x.markers; base = json; sel = null; dirty = true; persist(); render(); }
     function undo() { if (!hist.length || rec) return; fut.push(snapshot()); restore(hist.pop()); paintHist(); }
@@ -1003,11 +1007,11 @@ export function initSong() {
     saveBtn.addEventListener('click', () => save().catch(e => say(e.message || 'Saving the song didn’t work.', true)));
     nameIn.addEventListener('input', () => { song.name = nameIn.value; dirty = true; persist(); });
     nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); nameIn.blur(); if (!saveBtn.disabled) saveBtn.click(); } });
-    function newSong() {
-      if (dirty && song.tracks.length && !confirm('Your changes to “' + song.name + '” aren’t saved. Start a new song anyway?')) return;
+    function newSong(force) {
+      if (!force && dirty && song.tracks.length && !confirm('Your changes to “' + song.name + '” aren’t saved. Start a new song anyway?')) return;
       stop(); song = blank(); dirty = false; startAt = 0; sel = null; hist = []; fut = []; base = snapshot(); persist(); render();
     }
-    $('song-new').addEventListener('click', newSong);
+    $('song-new').addEventListener('click', () => newSong(false));
     async function open(id) {
       const r = await LoopLibrary.get(id); if (!r || r.kind !== 'song') return;
       if (dirty && song.tracks.length && song.id !== id && !confirm('Your changes to “' + song.name + '” aren’t saved. Open “' + r.name + '” anyway?')) return;
@@ -1040,6 +1044,30 @@ export function initSong() {
     return {
       stop, open, onView, noteOn, noteOff, playing: () => playing, recording: () => Boolean(rec), currentId: () => song.id,
       renamed(id, name) { if (id === song.id) { song.name = name; persist(); } },
+      /* ---- a song shared in a room ---- */
+      unsaved: () => dirty && song.tracks.some(t => t.regions.length),
+      hasContent: () => song.tracks.length > 0,
+      saveNow: () => save(),
+      clear: () => newSong(true),
+      sharedState: () => ({ ...JSON.parse(snapshot()), name: song.name }),
+      // every take the song uses, for sending to the partner
+      audioList: () => { const out = []; for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of [r.aid, r.src]) if (aid && pcms.has(aid) && !out.some(x => x.aid === aid)) out.push({ aid, pcm: pcms.get(aid), sr: r.sr }); return out; },
+      applyShared(s) {
+        if (!s || !Array.isArray(s.tracks)) return;
+        applyingRemote = true;
+        try {
+          const x = cleanSong({ ...s, id: song.id });
+          song.bpm = x.bpm; song.tracks = x.tracks; song.markers = x.markers; if (s.name) song.name = String(s.name).slice(0, 60);
+          for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of [r.aid, r.src]) if (aid && !pcms.has(aid)) { const p = app.partner?.pcmOf?.(aid); if (p) { pcms.set(aid, p); AudioStore.put(aid, p); } }
+          if (sel && !song.tracks.includes(sel.t)) sel = null;
+          dirty = true; base = snapshot(); persist(); render();
+        } finally { applyingRemote = false; }
+      },
+      fillAudio(aid, pcm) {
+        const used = song.tracks.some(t => t.regions.some(r => r.aid === aid || r.src === aid));
+        if (!used || pcms.has(aid)) return;
+        pcms.set(aid, pcm); AudioStore.put(aid, pcm); peakCache.delete(aid); render();
+      },
       refresh: () => render(),
       // from Make: add a saved loop at the end of the song
       addPart: async loopId => { const at = Math.ceil(songBeats() / 4) * 4; const ok = await addLoop(loopId, at); if (ok) { startAt = at; render(); } return ok; },
