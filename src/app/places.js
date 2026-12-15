@@ -138,10 +138,9 @@ export function initPlaces() {
       return { wrap, val, peak, meter };
     }
 
-    function render() {
-      const lp = app.looper; if (!lp) return;
-      const layers = lp.layers(), out = [];
-      layers.forEach((l, n) => {
+    // One track's channel strip: used by the Mixer and by the channel pop-up in Studio
+    function buildStrip(l, n) {
+        const lp = app.looper;
         const kind = l.kind || l.events?.[0]?.r || 'drums', m = l.mix || Engine.mixDefaults(), ch = lp.channelOf(l);
         const st = el('section', 'strip'); st.dataset.kind = kind; st.dataset.ch = ch;
         st.setAttribute('aria-label', 'Track ' + (n + 1) + ', ' + l.name);
@@ -168,8 +167,13 @@ export function initPlaces() {
         btns.append(mb, sb);
         const readout = el('div', 'mx-readout'); readout.append(f.val, f.peak);
         st.append(head, pan, eq, fxg, readout, f.wrap, btns);
-        out.push(st);
-      });
+        return st;
+    }
+    function render() {
+      const lp = app.looper; if (!lp) return;
+      const layers = lp.layers(), out = [];
+      layers.forEach((l, n) => out.push(buildStrip(l, n)));
+      if ($('channel-dialog').open) renderChannel();
       if (!layers.length) out.push(el('p', 'page-lede mx-empty', 'Your loop has no tracks yet. Record in Studio or Record, then mix them here.'));
       // the master strip: everything you hear
       const ms = el('section', 'strip master'); ms.dataset.ch = 'master'; ms.setAttribute('aria-label', 'Master');
@@ -188,9 +192,9 @@ export function initPlaces() {
 
     // Live meters: a bar beside each fader, and the peak written under the volume. Red once a track gets near clipping.
     function meters(t) {
-      if (!app.View.is('mixer')) { raf = 0; return; }
+      if (!app.View.is('mixer') && !$('channel-dialog').open) { raf = 0; return; }
       raf = requestAnimationFrame(meters);
-      box.querySelectorAll('.strip[data-ch]').forEach(st => {
+      document.querySelectorAll('#mixer-strips .strip[data-ch], #channel-body .strip[data-ch]').forEach(st => {
         const ch = st.dataset.ch, pk = ch === 'master' ? Engine.masterLevel() : Engine.stripLevel(ch);
         const db = pk > 0 ? 20 * Math.log10(pk) : -100;
         const h = Math.max(db, (holds.get(ch) ?? -100) - 0.5); holds.set(ch, h);
@@ -200,6 +204,22 @@ export function initPlaces() {
         st.querySelector('.mx-peak').textContent = h > -60 ? 'Peak ' + Math.round(h).toString().replace('-', '−') + ' dB' : 'Silent';
       });
     }
-    return { render };
+    // ---- the channel pop-up: one track's strip, opened from its number in Studio
+    let chanId = null;
+    function renderChannel() {
+      const lp = app.looper, layers = lp.layers(), n = layers.findIndex(l => l.id === chanId);
+      if (n < 0) { $('channel-dialog').close(); return; }
+      $('channel-body').replaceChildren(buildStrip(layers[n], n));
+      $('channel-title').textContent = 'Track ' + (n + 1);
+    }
+    function openChannel(id) {
+      chanId = id; renderChannel();
+      if (!$('channel-dialog').open) $('channel-dialog').showModal();
+      if (!raf) raf = requestAnimationFrame(meters);
+    }
+    $('channel-dialog').querySelector('.close').addEventListener('click', () => $('channel-dialog').close());
+    $('channel-dialog').addEventListener('click', e => { const r = $('channel-dialog').getBoundingClientRect(); if (e.target === $('channel-dialog') && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) $('channel-dialog').close(); });
+    $('channel-mixer').addEventListener('click', () => { $('channel-dialog').close(); app.View.show('mixer'); });
+    return { render, openChannel };
   })();
 }

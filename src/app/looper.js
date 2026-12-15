@@ -59,8 +59,9 @@ export function initLooper() {
     let replaying = false;
     const copyLayer = l => ({ ...l, events: l.events.map(e => ({ ...e })), mix: { ...l.mix }, live: null, stripped: false, src: l.src || l });
     const snap = () => ({ bars, quant, audioBpm, layers: layers.map(copyLayer) });
+    let batching = 0;
     function remember() {
-      if (replaying) return;
+      if (replaying || batching) return;
       past.push(snap()); if (past.length > 41) past.shift();
       future.length = 0;
     }
@@ -91,7 +92,9 @@ export function initLooper() {
     };
     const loopTempo = () => audioBpm || app.metro.tempo();
     // What you hear: not muted, and if anything is soloed, only the soloed tracks.
-    const audible = l => !l.muted && (!layers.some(x => x.solo) || l.solo);
+    // audition: a track the note editor is playing on its own (not saved, not part of undo)
+    let audition = null;
+    const audible = l => (audition != null ? l.id === audition : !l.muted && (!layers.some(x => x.solo) || l.solo));
 
     function clickAt(t, accent) {
       const c = ctx(), o = c.createOscillator(), g = c.createGain();
@@ -370,7 +373,7 @@ export function initLooper() {
       strip.replaceChildren(...mine, ...theirChips);
       strip.hidden = !mine.length && !theirChips.length;
       renderTracks();
-      if (app.View?.is('mixer')) app.mixer?.render();
+      if (app.View?.is('mixer') || document.getElementById('channel-dialog')?.open) app.mixer?.render();
     }
 
     /* ================= The Looper screen: tracks drawn on a timeline, with a playhead ================= */
@@ -451,7 +454,11 @@ export function initLooper() {
         const kind = l.kind || l.events[0].r, head = document.createElement('div'); head.className = 'lv-head';
         head.innerHTML = '<b></b><div class="lv-id"><span class="lv-name"></span><small class="lv-meta"></small></div><div class="lv-ctrls"><button type="button" class="lv-m">M</button><button type="button" class="lv-s">S</button>'
           + (kind === 'audio' ? '<button type="button" class="lv-e">Edit</button>' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-x">×</button></div>';
-        head.querySelector('b').textContent = i + 1;
+        const num = head.querySelector('b');
+        num.textContent = i + 1; num.className = 'lv-num'; num.tabIndex = 0; num.setAttribute('role', 'button');
+        num.setAttribute('aria-label', 'Open the channel for track ' + (i + 1) + ', ' + l.name); num.title = 'Volume and mix';
+        num.onclick = () => app.mixer?.openChannel(l.id);
+        num.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); app.mixer?.openChannel(l.id); } };
         head.querySelector('.lv-name').textContent = l.name;
         const n = l.events.length;
         head.querySelector('.lv-meta').textContent = kind === 'audio' ? 'Audio' + (l.pcm ? ' · ' + (l.pcm.length / (l.sr || 48000)).toFixed(1) + ' s' : '')
@@ -836,6 +843,15 @@ export function initLooper() {
         AudioStore.put(aid, pcm); app.partner?.audioShare(l);
         persist(); update();
       },
+      batch(fn) { batching++; try { fn(); } finally { batching--; } remember(); }, // several changes, one undo step
+      addNotes(events, name) { // a new pad/keys track, from Compose
+        const l = makeLayer(events.filter(okEvent));
+        if (!l.events.length) return null;
+        if (name) l.name = name;
+        layers.push(l); persist(); update();
+        return l.id;
+      },
+      setBars(n) { if ([1, 2, 4, 8].includes(n) && !layers.length && state === 'stopped') { bars = n; persist(false); update(); } },
       addAudio(name, pcm, sr, vol = 1, afterId) {
         const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         const l = audioLayer(aid, String(name).slice(0, 60), false, sr, pcm, vol);
@@ -853,6 +869,11 @@ export function initLooper() {
       },
       channelOf: l => chOf(l), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
       tempoLocked: () => Boolean(audioBpm || arec),
+      audition(id) { if (audition === id) return; audition = id; Engine.panic('loop-notes'); for (const l of layers) if (l.kind === 'audio' && !audible(l)) stopAudio(l); update(); },
+      position() { // where the loop is, in beats, or null when stopped
+        const c = ctx(); if (!c || state === 'stopped') return null;
+        const b = (c.currentTime - origin) / period; return b < 0 ? null : b % len();
+      },
       busy, snapshot, restore,
       newLoop() { restore({ bars, quant, tracks: [] }, new Map(), null); },
       saved: () => saved, dirty: () => dirty && layers.length > 0,

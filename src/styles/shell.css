@@ -646,3 +646,40 @@ body[data-studio="song"] .studio-actions,body[data-studio="song"] .studio-sum{di
 }
 .nn-edge{width:12px;pointer-events:none}
 @media (max-width:899px){ .nn-edge{width:16px} }
+
+/* ---- Compose ---- */
+.compose-dialog{width:min(560px,calc(100vw - 24px));display:none;flex-direction:column;gap:14px}
+.compose-dialog[open]{display:flex}
+.compose-styles{display:flex;flex-wrap:wrap;gap:6px}
+.compose-styles .action{min-height:36px;padding:0 16px}
+.compose-styles [aria-pressed="true"]{background:var(--text);border-color:var(--text);color:var(--bg)}
+#compose-status:empty{display:none}
+#compose-go{min-height:44px;padding:0 24px}
+.compose-btn{border-color:rgba(217,188,140,.55) !important;color:var(--accent) !important}
+/* note editor: play and playhead */
+.notes-play{min-width:92px;background:var(--text) !important;border-color:var(--text) !important;color:var(--bg) !important}
+.notes-play[aria-pressed="true"]{background:var(--accent) !important;border-color:var(--accent) !important;color:var(--accent-ink) !important}
+#notes-solo[aria-pressed="true"]{border-color:rgba(217,188,140,.6);color:var(--accent)}
+.notes-hist{width:38px;padding:0 !important;font-size:17px !important}
+.notes-hist:disabled{opacity:.3}
+.notes-ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--accent);box-shadow:0 0 10px rgba(217,188,140,.7);pointer-events:none;z-index:3}
+
+/* ---- channel pop-up from a track's number in Studio ---- */
+.lv-num{cursor:pointer;transition:transform .12s,box-shadow .12s}
+@media (hover:hover){.lv-num:hover{transform:scale(1.12);box-shadow:0 0 0 3px rgba(217,188,140,.25)}}
+.channel-dialog{width:min(300px,calc(100vw - 24px));display:none;flex-direction:column;gap:12px;padding:20px}
+.channel-dialog[open]{display:flex}
+.channel-dialog::backdrop{background:rgba(5,5,6,.55);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.channel-dialog h2{font-size:26px}
+.channel-body .strip{width:auto;border:0;background:transparent;padding:0}
+.channel-body .strip::before{display:none}
+@media (max-width:899px){ .channel-dialog{max-height:92dvh;overflow:auto} }
+/* channel pop-up: controls on the left, the fader and meter beside them */
+.channel-dialog{width:min(520px,calc(100vw - 24px))}
+.channel-body .strip{display:grid;grid-template-columns:minmax(0,1fr) 120px;column-gap:20px;row-gap:12px;align-items:start}
+.channel-body .strip>:nth-child(1){grid-column:1 / -1}
+.channel-body .strip>:nth-child(2),.channel-body .strip>:nth-child(3),.channel-body .strip>:nth-child(4){grid-column:1}
+.channel-body .strip>:nth-child(5){grid-column:2;grid-row:2;flex-direction:column;align-items:center;gap:4px;border-top:0;padding-top:0}
+.channel-body .strip>:nth-child(6){grid-column:2;grid-row:3 / span 2;align-self:center}
+.channel-body .strip>:nth-child(7){grid-column:2;grid-row:5}
+@media (max-width:420px){ .channel-body .strip{grid-template-columns:minmax(0,1fr) 96px;column-gap:12px} }

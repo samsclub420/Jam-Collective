@@ -63,6 +63,7 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     src/app/takes.js           the audio take editor: Studio → an audio track's Edit button
     src/app/record.js          Record: your instruments through an audio interface (input choice, level meter, tuner)
     src/app/export.js          Export: the loop or song rendered offline to a WAV file
+    src/app/compose.js         Compose: a built-in pattern generator (drums, bass, chords, melody by style)
     src/app/song.js            Song: saved loops arranged into sections and played in order (Studio → Song)
     src/app/looper.js          the looper and its screen
     src/app/fullscreen.js      full screen

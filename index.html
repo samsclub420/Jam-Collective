@@ -88,6 +88,7 @@
       </div>
       <span class="studio-sum" id="studio-sum"></span>
       <div class="studio-actions">
+        <button type="button" id="compose-open" class="action compose-btn">✦ Compose</button>
         <button type="button" id="export-open" class="action">Export…</button>
         <button type="button" id="loop-clear" class="action">Clear</button>
       </div>
@@ -355,6 +356,8 @@
   <div class="notes-top">
     <div class="notes-name"><span class="eyebrow">Notes</span><h2 id="notes-title">Track</h2><small id="notes-info"></small></div>
     <div class="notes-tools">
+      <button type="button" id="notes-play" class="action notes-play" aria-pressed="false">▶ Play</button>
+      <button type="button" id="notes-solo" class="action" aria-pressed="true" title="Play only this track, or the whole loop">This track only</button>
       <div class="seg-btns" role="group" aria-label="Snap notes to">
         <button class="action" type="button" data-snap="1" aria-pressed="false">1/4</button>
         <button class="action" type="button" data-snap="0.5" aria-pressed="false">1/8</button>
@@ -372,11 +375,12 @@
         </div>
       </div>
       <button type="button" id="notes-del" class="action" disabled>Delete note</button>
-      <button type="button" id="notes-revert" class="action">Revert</button>
+      <button type="button" id="notes-undo" class="action notes-hist" aria-label="Undo the last change (⌘Z)" title="Undo (⌘Z)" disabled>↶</button>
+      <button type="button" id="notes-redo" class="action notes-hist" aria-label="Redo (⇧⌘Z)" title="Redo (⇧⌘Z)" disabled>↷</button>
       <button type="button" id="notes-done" class="action primary">Done</button>
     </div>
   </div>
-  <p class="note-small notes-help">Tap to add a note. Drag a note to move it; drag its right edge, or pick a Length, to make it longer or shorter. Select one and press Delete to remove it.</p>
+  <p class="note-small notes-help">Tap to add a note. Drag a note to move it; drag its right edge, or pick a Length, to make it longer or shorter. Select one and press Delete to remove it. Play loops this track while you work.</p>
   <div class="notes-scroll" id="notes-scroll">
     <div class="notes-keys" id="notes-keys"></div>
     <div class="notes-grid" id="notes-grid"></div>
@@ -429,6 +433,37 @@
   </div>
   <p id="export-status" class="lib-status" role="status"></p>
   <div class="form-actions"><button type="button" id="export-go" class="action primary">Export loop</button></div>
+</dialog>
+
+<dialog id="compose-dialog" class="compose-dialog" aria-labelledby="compose-title">
+  <div class="dialog-title"><h2 id="compose-title">Compose</h2><button type="button" class="close" aria-label="Close">×</button></div>
+  <p class="note-small">Writes new tracks into your loop in your key, with sounds that suit the style. Everything stays editable, and Undo takes it back.</p>
+  <div class="export-row"><span class="eyebrow">Style</span>
+    <div class="compose-styles" role="group" aria-label="Style">
+      <button class="action" type="button" data-style="house">House</button>
+      <button class="action" type="button" data-style="dnb">Drum &amp; Bass</button>
+      <button class="action" type="button" data-style="hiphop">Hip-hop</button>
+      <button class="action" type="button" data-style="lofi">Lo-fi</button>
+      <button class="action" type="button" data-style="pop">Pop</button>
+    </div>
+  </div>
+  <div class="export-row"><span class="eyebrow">Parts</span>
+    <div class="compose-styles" role="group" aria-label="Parts to write">
+      <button class="action" type="button" data-part="drums">Drums</button>
+      <button class="action" type="button" data-part="bass">Bass</button>
+      <button class="action" type="button" data-part="chords">Chords</button>
+      <button class="action" type="button" data-part="melody">Melody</button>
+    </div>
+  </div>
+  <div class="export-row"><span class="eyebrow">Key</span><span class="note-small" id="compose-key"></span></div>
+  <p id="compose-status" class="lib-status" role="status"></p>
+  <div class="form-actions"><button type="button" id="compose-go" class="action primary">Generate</button></div>
+</dialog>
+
+<dialog id="channel-dialog" class="channel-dialog" aria-labelledby="channel-title">
+  <div class="dialog-title"><h2 id="channel-title">Track</h2><button type="button" class="close" aria-label="Close">×</button></div>
+  <div id="channel-body" class="channel-body"></div>
+  <div class="form-actions"><button type="button" id="channel-mixer" class="action">Open the Mixer</button></div>
 </dialog>
 
 <dialog id="metronome-dialog" aria-labelledby="metronome-title">

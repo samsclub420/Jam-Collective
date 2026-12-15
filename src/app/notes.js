@@ -15,7 +15,12 @@ const EDGE_MIN = 34; // px: notes at least this wide get a stretch handle
 export function initNotes() {
   const dialog = $('notes-dialog'), scroller = $('notes-scroll'), keys = $('notes-keys'), grid = $('notes-grid');
   const title = $('notes-title'), delBtn = $('notes-del'), info = $('notes-info');
-  let layerId = null, events = [], original = [], role = 'synth', sound = '', beats = 8, rows = [], sel = null;
+  let layerId = null, events = [], role = 'synth', sound = '', beats = 8, rows = [], sel = null;
+  // Step-by-step undo inside the editor: hist holds earlier versions of the notes, base the version last applied.
+  let hist = [], fut = [], base = [];
+  const copy = list => list.map(e => ({ ...e }));
+  // Playing the track while you edit: solo plays just this track; started = this editor started the loop.
+  let solo = store.get('notesSolo', true) !== false, started = false, raf = 0;
   let snap = 0.25, pxBeat = 72, rowH = 22, drag = null;
   // How long new notes are, in beats: the last length you picked or stretched to (a quarter note to start).
   let lastLen = [0.25, 0.5, 1, 2, 4].includes(+store.get('noteLen', 1)) ? +store.get('noteLen', 1) : 1;
@@ -65,7 +70,8 @@ export function initNotes() {
       if (role !== 'drums' && wpx >= EDGE_MIN) n.append(el('i', 'nn-edge')); // short notes have no handle: they're all for moving
       return n;
     }).filter(Boolean);
-    grid.replaceChildren(shade, bars, ...notes);
+    const ph = el('div', 'notes-ph'); ph.id = 'notes-ph'; ph.hidden = true;
+    grid.replaceChildren(shade, bars, ...notes, ph);
     delBtn.disabled = sel == null;
     // Length buttons: the selected note's length, or the length for new notes
     $('notes-len').hidden = role === 'drums';
@@ -82,7 +88,36 @@ export function initNotes() {
     const n = e.n;
     Engine.synthOn(e.k, n, 100); setTimeout(() => Engine.synthOff(n), 220);
   }
-  function commit() { app.looper.setLayerEvents(layerId, events.map(e => ({ ...e }))); }
+  function apply() { app.looper.setLayerEvents(layerId, copy(events)); paintHist(); }
+  function commit() { hist.push(base); if (hist.length > 80) hist.shift(); fut = []; base = copy(events); apply(); }
+  function undo() { if (!hist.length) return; fut.push(copy(events)); events = hist.pop(); base = copy(events); sel = null; apply(); render(); }
+  function redo() { if (!fut.length) return; hist.push(copy(events)); events = fut.pop(); base = copy(events); sel = null; apply(); render(); }
+  function paintHist() { $('notes-undo').disabled = !hist.length; $('notes-redo').disabled = !fut.length; }
+
+  // ---- play this track on its own (or the whole loop), with a playhead over the notes
+  function paintPlay() {
+    const on = app.looper.state() !== 'stopped';
+    $('notes-play').textContent = on ? '■ Stop' : '▶ Play'; $('notes-play').setAttribute('aria-pressed', String(on));
+    $('notes-solo').setAttribute('aria-pressed', String(solo));
+  }
+  function frame() {
+    if (!dialog.open) { raf = 0; return; }
+    raf = requestAnimationFrame(frame);
+    const p = app.looper.position(), ph = $('notes-ph');
+    if (ph) { ph.hidden = p == null; if (p != null) ph.style.left = p * pxBeat + 'px'; }
+    paintPlay();
+  }
+  $('notes-play').addEventListener('click', async () => {
+    await Engine.unlock();
+    if (app.looper.state() !== 'stopped') { app.looper.togglePlay(); started = false; }
+    else { app.looper.audition(solo ? layerId : null); app.looper.togglePlay(); started = true; }
+    paintPlay();
+  });
+  $('notes-solo').addEventListener('click', () => {
+    solo = !solo; store.set('notesSolo', solo);
+    if (app.looper.state() !== 'stopped') app.looper.audition(solo ? layerId : null);
+    paintPlay();
+  });
 
   function at(ev) {
     const r = grid.getBoundingClientRect();
@@ -155,7 +190,11 @@ export function initNotes() {
   delBtn.addEventListener('click', del);
   dialog.addEventListener('keydown', ev => {
     if ((ev.key === 'Backspace' || ev.key === 'Delete') && !ev.target.closest('select,input')) { ev.preventDefault(); del(); }
+    if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); ev.stopPropagation(); (ev.shiftKey ? redo : undo)(); }
+    else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); ev.stopPropagation(); redo(); }
   });
+  $('notes-undo').addEventListener('click', undo);
+  $('notes-redo').addEventListener('click', redo);
   dialog.querySelectorAll('[data-snap]').forEach(b => b.addEventListener('click', () => {
     snap = +b.dataset.snap;
     dialog.querySelectorAll('[data-snap]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
@@ -166,25 +205,28 @@ export function initNotes() {
     if (sel != null && events[sel]) { const e = events[sel]; e.d = Math.max(0.05, Math.min(d, beats - e.b)); hear(e); commit(); }
     render();
   }));
-  $('notes-revert').addEventListener('click', () => {
-    events = original.map(e => ({ ...e })); sel = null; rows = rowsFor(); commit(); render();
-  });
-  $('notes-done').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => {
-    if (dialog.open) return; // reopened before this close event ran
+  $('notes-done').addEventListener('click', () => { dialog.close(); closed(); });
+  // Leaving the editor (Done, Escape or the close event, whichever comes first): stop what it started, tidy up.
+  function closed() {
+    if (dialog.open || layerId == null) return; // reopened before this ran, or already done
     Engine.panic('live');
-    if (layerId != null && !events.length) app.looper.removeLayerById(layerId);
+    if (started && app.looper.state() !== 'stopped') app.looper.togglePlay();
+    started = false; app.looper.audition(null);
+    if (!events.length) app.looper.removeLayerById(layerId);
     layerId = null;
-  });
+  }
+  dialog.addEventListener('close', closed);
 
   function open(id) {
     const l = app.looper.layerById(id); if (!l || l.kind === 'audio') return;
     layerId = id; events = l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) }));
-    original = events.map(e => ({ ...e }));
+    hist = []; fut = []; base = copy(events); paintHist();
     role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = app.looper.beats(); sel = null;
     title.textContent = l.name;
     dialog.showModal();
-    rows = rowsFor(); render();
+    rows = rowsFor(); render(); paintPlay();
+    if (app.looper.state() !== 'stopped') app.looper.audition(solo ? id : null);
+    if (!raf) raf = requestAnimationFrame(frame);
     // start at the notes: scroll so the lowest-pitched cluster is in view
     if (events.length && role !== 'drums') {
       const mid = events.reduce((s, e) => s + rowOf(e.n), 0) / events.length;
