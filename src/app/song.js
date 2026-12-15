@@ -31,6 +31,7 @@ export function initSong() {
     let sections = clean(saved.sections), tracks = cleanTracks(saved.tracks);
     let songId = typeof saved.id === 'string' ? saved.id : null, songName = String(saved.name || 'Untitled song'), dirty = saved.dirty === true, songAt = 0;
     let src = store.get('songSrc', 'audio') === 'pads' ? 'pads' : 'audio';
+    let clickOn = store.get('songClick', true) !== false; // a click while recording, at each section's tempo (or the app's)
     // Instrument rows: every track of the loops the sections use, grouped by name. Muting a row mutes it all song long.
     let rowMute = new Set(Array.isArray(saved.rowMute) ? saved.rowMute : []);
     const pcms = new Map(); // aid -> Float32Array of a song take
@@ -128,7 +129,10 @@ export function initSong() {
       trackBox.replaceChildren(...rowEls, ...recEls);
       trackBox.hidden = !rowEls.length && !recEls.length;
       playBtn.disabled = Boolean(rec) || (!secEnd && !tracks.length);
-      recBtn.disabled = !rec && (playing || (!secEnd && !tracks.length));
+      recBtn.disabled = !rec && playing; // you can start recording on an empty song: the click keeps time
+      $('song-hero').hidden = Boolean(sections.length || tracks.length || rec);
+      timeline.hidden = !sections.length && !tracks.length && !rec;
+      paintInput();
       if (!playing) pos.textContent = (sections.length ? sections.length + (sections.length === 1 ? ' section' : ' sections') : '') + (tracks.length ? (sections.length ? ' · ' : '') + tracks.length + (tracks.length === 1 ? ' track' : ' tracks') : '') + (total ? ' · ' + clock(total) : '');
       fromOptions();
       paintSave();
@@ -191,7 +195,7 @@ export function initSong() {
       const r = await LoopLibrary.get(id); if (!r) return;
       stop();
       lp.restore(r, await LoopLibrary.audioOf(r), r);
-      mode('loop');
+      app.View.show('looper');
       app.library?.say('Editing “' + r.name + '”. Save it to update the song.');
     }
     function trackRow(t) {
@@ -310,6 +314,12 @@ export function initSong() {
           else Engine.synthAt(e.k, e.n, 105, origin + at, Math.max(0.05, e.d ?? 0.3), t.vol, 'T' + t.id);
         }
       }
+      if (rec && clickOn) { // a click to play along to: each section's beats, then the app's tempo after the last one
+        let end = 0;
+        for (const p of plan) { for (let k = Math.ceil((from - p.start) / p.period); p.start + k * p.period < Math.min(to, p.start + p.dur); k++) { const at = p.start + k * p.period; if (at >= from) clickAt(origin + at, k % 4 === 0); } end = p.start + p.dur; }
+        const per = 60 / app.metro.tempo();
+        for (let k = Math.max(0, Math.ceil((from - end) / per)); end + k * per < to; k++) { const at = end + k * per; if (at >= from) clickAt(origin + at, k % 4 === 0); }
+      }
       cursor = to;
       if (!rec && from >= total) stop(); // while recording, keep going past the end until you stop
     }
@@ -345,7 +355,7 @@ export function initSong() {
       const c = Engine.ctx();
       from0 = Math.min(+fromSel.value || 0, Math.max(0, total - 0.5));
       const first = plan.find(p => from0 >= p.start && from0 < p.start + p.dur) || plan[0];
-      countBeat = first ? first.period : 0.5;
+      countBeat = first ? first.period : 60 / app.metro.tempo(); // no sections yet: count in at the app's tempo
       if (plan[0]) Engine.setDelayTime(plan[0].period * 0.75);
       const lead = withCount ? 4 * countBeat : 0;
       origin = c.currentTime + 0.15 + lead - from0; cursor = from0; playing = true;
@@ -372,17 +382,39 @@ export function initSong() {
       recBtn.textContent = rec ? '■ Stop recording' : '● Record';
       recBtn.setAttribute('aria-pressed', String(Boolean(rec)));
       panel.querySelectorAll('[data-src]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.src === src)); b.disabled = Boolean(rec); });
+      panel.querySelectorAll('[data-sclick]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.sclick === '1') === clickOn)));
+      paintInput();
       panel.querySelectorAll('.song-ctrls button').forEach(b => { if (playing) b.disabled = true; });
     }
     playBtn.addEventListener('click', () => (playing ? stop() : play()));
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+
+    // Which input a recording uses, right here, with a way to connect it
+    function paintInput() {
+      const on = Input.connected(), row = $('song-input');
+      row.hidden = src !== 'audio';
+      row.dataset.on = String(on);
+      $('song-input-text').textContent = on ? 'Recording from ' + (Input.label() || 'your input') + (Input.channels() >= 2 ? ' · Input ' + (Input.channel() === 'mix' ? '1+2' : Input.channel()) : '') : 'No input connected yet';
+      $('song-input-btn').textContent = on ? 'Change' : 'Connect';
+    }
+    $('song-input-btn').addEventListener('click', () => {
+      if (Input.connected()) { app.View.show('record'); return; }
+      $('input-connect').click(); // the Record screen's Connect: asks for the microphone, opens your last input
+      let n = 0; const t = setInterval(() => { paintInput(); if (Input.connected() || ++n > 40) clearInterval(t); }, 250);
+    });
+    panel.querySelectorAll('[data-sclick]').forEach(b => b.addEventListener('click', () => { clickOn = b.dataset.sclick === '1'; store.set('songClick', clickOn); paint(); }));
+    $('hero-rec').addEventListener('click', () => record());
+    $('hero-loop').addEventListener('click', () => {
+      if (!loops.size) { app.View.show('looper'); app.library?.say('Record a loop and tap Save in Projects, then add it to your song.'); return; }
+      pick.focus(); pick.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
 
     /* ---- recording over the song ---- */
     panel.querySelectorAll('[data-src]').forEach(b => b.addEventListener('click', () => { src = b.dataset.src; store.set('songSrc', src); paint(); }));
     async function record() {
       if (rec) { stop(); return; }
       if (busy || playing) return;
-      if (src === 'audio' && !Input.connected()) { say('Connect your interface first: open Record, pick your input, then come back here.', true); return; }
+      if (src === 'audio' && !Input.connected()) { say('Connect your input first: tap Connect above, or switch to Pads & keys.', true); paintInput(); return; }
       busy = true; say('');
       try {
         rec = { src, from: 0, events: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
@@ -455,28 +487,25 @@ export function initSong() {
       const r = await LoopLibrary.get(id); if (!r || r.kind !== 'song') return;
       if (dirty && (sections.length || tracks.length) && songId !== id && !confirm('Your changes to “' + songName + '” aren’t saved. Open “' + r.name + '” anyway?')) return;
       stop(); await take(r);
-      app.View.show('looper'); mode('song');
+      app.View.show('song');
     }
     saveBtn.addEventListener('click', () => save().catch(e => say(e.message || 'Saving the song didn’t work.', true)));
     nameIn.addEventListener('input', () => { songName = nameIn.value; dirty = true; store.set('song', { id: songId, name: songName, dirty, sections, tracks }); saveBtn.textContent = 'Save'; saveBtn.disabled = !sections.length && !tracks.length; });
     nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); nameIn.blur(); if (!saveBtn.disabled) saveBtn.click(); } });
     $('song-new').addEventListener('click', newSong);
 
-    /* ---- Loop | Song switch at the top of Studio ---- */
-    function mode(m) {
-      document.body.dataset.studio = m;
-      document.querySelectorAll('#studio-modes [data-mode]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
-      store.set('studioMode', m);
-      if (m === 'song') refreshLoops().then(render); else stop();
+    /* ---- Song is its own place in the navigation ---- */
+    let inputTimer = 0;
+    function onView(on) {
+      clearInterval(inputTimer);
+      if (on) { refreshLoops().then(render); inputTimer = setInterval(paintInput, 1000); } // follow the input connecting elsewhere
     }
-    document.querySelectorAll('#studio-modes [data-mode]').forEach(b => b.addEventListener('click', () => mode(b.dataset.mode)));
     for (const n of NAMES) nameSel.add(new Option(n, n));
     if (!store.get('songGuideSeen', false)) { $('song-guide').open = true; store.set('songGuideSeen', true); }
     let lastW = 0;
-    new ResizeObserver(() => { if (document.body.dataset.studio === 'song' && !playing && timeline.clientWidth !== lastW) { lastW = timeline.clientWidth; render(); } }).observe(timeline);
-    mode(store.get('studioMode', 'loop') === 'song' ? 'song' : 'loop');
+    new ResizeObserver(() => { if (app.View?.is('song') && !playing && timeline.clientWidth !== lastW) { lastW = timeline.clientWidth; render(); } }).observe(timeline);
     paint(); paintSave();
-    return { stop, open, noteOn, noteOff, playing: () => playing, recording: () => Boolean(rec),
+    return { stop, open, onView, noteOn, noteOff, playing: () => playing, recording: () => Boolean(rec),
       sections: () => sections.map(s => ({ ...s })), currentId: () => songId,
       // for Export: the song tracks with their audio
       songTracks: () => tracks.filter(t => !t.muted).map(t => ({ ...t, pcm: t.kind === 'audio' ? pcms.get(t.aid) : null })),

@@ -139,7 +139,7 @@ export function initExport() {
   go.addEventListener('click', run);
   dialog.querySelector('.close').addEventListener('click', () => dialog.close());
   for (const id of ['export-open', 'song-export']) $(id).addEventListener('click', () => {
-    what = id === 'song-export' ? 'song' : (document.body.dataset.studio === 'song' ? 'song' : 'loop');
+    what = id === 'song-export' || app.View.is('song') ? 'song' : 'loop';
     status.textContent = ''; paint(); dialog.showModal();
   });
 }

@@ -21,6 +21,7 @@
 <body class="stage" data-instrument="drums">
 <nav class="nav" id="nav" aria-label="Main">
   <span class="logo" aria-hidden="true">J</span>
+  <button type="button" class="nav-btn" data-go="song" aria-label="Song"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h1.5M7 8v8M11 4v16M15 8v8M19 10.5v3M21.5 12H21"/></svg><span>Song</span></button>
   <button type="button" class="nav-btn" data-go="looper" aria-label="Studio"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span>Studio</span></button>
   <button type="button" class="nav-btn" data-go="pads" aria-label="Play"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v10M15 4v10"/></svg><span>Play</span></button>
   <button type="button" class="nav-btn" data-go="record" aria-label="Record"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Record</span></button>
@@ -87,55 +88,12 @@
   </section>
   <section id="loop-dialog" class="looper-view" aria-label="Studio" hidden>
     <div class="studio-bar">
-      <div class="studio-modes" id="studio-modes" role="tablist" aria-label="Studio">
-        <button type="button" role="tab" data-mode="loop" aria-selected="true">Loop</button>
-        <button type="button" role="tab" data-mode="song" aria-selected="false">Song</button>
-      </div>
+      <h2 class="studio-title">Loop</h2>
       <span class="studio-sum" id="studio-sum"></span>
       <div class="studio-actions">
         <button type="button" id="compose-open" class="action compose-btn">✦ Compose</button>
         <button type="button" id="export-open" class="action">Export…</button>
         <button type="button" id="loop-clear" class="action">Clear</button>
-      </div>
-    </div>
-    <div class="song-panel" id="song-panel">
-      <div class="song-head">
-        <input type="text" id="song-title" class="song-title" maxlength="60" placeholder="Name this song" aria-label="Song name" autocomplete="off" enterkeyhint="done">
-        <button type="button" id="song-save" class="action primary">Save</button>
-        <button type="button" id="song-new" class="action">New song</button>
-      </div>
-      <details class="song-guide" id="song-guide">
-        <summary>How to make a song</summary>
-        <ol>
-          <li><b>Make loops.</b> In <em>Loop</em>, record a groove (pads, keys or your instrument) and tap <em>Save</em>. Make one for each part: verse, chorus…</li>
-          <li><b>Arrange.</b> Here, add sections: each plays one of your saved loops as many times as you like.</li>
-          <li><b>Record over the song.</b> Tap <em>● Record</em> to play the whole song and record your guitar, voice or pads straight through, as long as you like.</li>
-          <li><b>Mix and export.</b> Save the song, then <em>Export song…</em> for a WAV file.</li>
-        </ol>
-      </details>
-      <div class="song-top">
-        <button type="button" id="song-play" class="lv-big play" aria-pressed="false">▶ Play song</button>
-        <button type="button" id="song-rec" class="lv-big rec" aria-pressed="false">● Record</button>
-        <div class="seg-btns song-src" role="group" aria-label="Record from">
-          <button class="action" type="button" data-src="audio">Audio input</button>
-          <button class="action" type="button" data-src="pads">Pads &amp; keys</button>
-        </div>
-        <label class="song-from"><span class="eyebrow">From</span><select id="song-from" aria-label="Start playing and recording from"></select></label>
-        <p id="song-pos" class="song-pos" aria-live="off"></p>
-        <button type="button" id="song-export" class="action">Export song…</button>
-      </div>
-      <p id="song-status" class="lib-status" role="status"></p>
-      <div class="song-timeline" id="song-timeline">
-        <div class="song-canvas" id="song-canvas">
-          <div class="song-strip" id="song-strip" aria-label="Song sections"></div>
-          <div class="song-tracks" id="song-tracks" aria-label="Song tracks"></div>
-          <div class="song-ph" id="song-ph" hidden></div>
-        </div>
-      </div>
-      <div class="song-add">
-        <label><span class="eyebrow">Section</span><select id="song-name"></select></label>
-        <label><span class="eyebrow">Plays loop</span><select id="song-loop"></select></label>
-        <button type="button" id="song-add" class="action primary">Add section</button>
       </div>
     </div>
     <section class="drawer" id="drawer" aria-label="Instrument">
@@ -193,6 +151,66 @@
         <div class="lv-row lv-ruler"><div class="lv-head"></div><canvas id="lv-ruler" aria-hidden="true"></canvas></div>
         <div id="lv-tracks"></div>
         <div class="lv-playhead" id="lv-playhead" hidden></div>
+      </div>
+    </div>
+  </section>
+  <section id="view-song" class="view page-view song-view" aria-labelledby="song-view-title" hidden>
+    <div class="page-head"><span class="eyebrow">Your song</span><h2 id="song-view-title" class="sr-only">Song</h2></div>
+    <div class="song-panel" id="song-panel">
+      <div class="song-head">
+        <input type="text" id="song-title" class="song-title" maxlength="60" placeholder="Name this song" aria-label="Song name" autocomplete="off" enterkeyhint="done">
+        <button type="button" id="song-save" class="action primary">Save</button>
+        <button type="button" id="song-new" class="action">New song</button>
+      </div>
+      <div class="song-hero" id="song-hero" hidden>
+        <h3>Start your song</h3>
+        <p>Record your guitar, voice or anything plugged in, straight away, with a click to keep time. Or start with a beat: add one of your saved loops as the first section.</p>
+        <div class="song-hero-btns">
+          <button type="button" id="hero-rec" class="lv-big rec">● Start recording</button>
+          <button type="button" id="hero-loop" class="action">Add a loop</button>
+        </div>
+      </div>
+      <details class="song-guide" id="song-guide">
+        <summary>How to make a song</summary>
+        <ol>
+          <li><b>Make loops.</b> In <em>Loop</em>, record a groove (pads, keys or your instrument) and tap <em>Save</em>. Make one for each part: verse, chorus…</li>
+          <li><b>Arrange.</b> Here, add sections: each plays one of your saved loops as many times as you like.</li>
+          <li><b>Record over the song.</b> Tap <em>● Record</em> to play the whole song and record your guitar, voice or pads straight through, as long as you like.</li>
+          <li><b>Mix and export.</b> Save the song, then <em>Export song…</em> for a WAV file.</li>
+        </ol>
+      </details>
+      <div class="song-top">
+        <button type="button" id="song-play" class="lv-big play" aria-pressed="false">▶ Play song</button>
+        <button type="button" id="song-rec" class="lv-big rec" aria-pressed="false">● Record</button>
+        <div class="seg-btns song-src" role="group" aria-label="Record from">
+          <button class="action" type="button" data-src="audio">Audio input</button>
+          <button class="action" type="button" data-src="pads">Pads &amp; keys</button>
+        </div>
+        <label class="song-from"><span class="eyebrow">From</span><select id="song-from" aria-label="Start playing and recording from"></select></label>
+        <div class="seg-btns song-click" role="group" aria-label="Click while recording">
+          <button class="action" type="button" data-sclick="1">Click on</button>
+          <button class="action" type="button" data-sclick="0">Off</button>
+        </div>
+        <p id="song-pos" class="song-pos" aria-live="off"></p>
+        <button type="button" id="song-export" class="action">Export song…</button>
+      </div>
+      <div class="song-input" id="song-input">
+        <span class="song-input-dot" id="song-input-dot"></span>
+        <span id="song-input-text">No input connected</span>
+        <button type="button" id="song-input-btn" class="action">Connect</button>
+      </div>
+      <p id="song-status" class="lib-status" role="status"></p>
+      <div class="song-timeline" id="song-timeline">
+        <div class="song-canvas" id="song-canvas">
+          <div class="song-strip" id="song-strip" aria-label="Song sections"></div>
+          <div class="song-tracks" id="song-tracks" aria-label="Song tracks"></div>
+          <div class="song-ph" id="song-ph" hidden></div>
+        </div>
+      </div>
+      <div class="song-add">
+        <label><span class="eyebrow">Section</span><select id="song-name"></select></label>
+        <label><span class="eyebrow">Plays loop</span><select id="song-loop"></select></label>
+        <button type="button" id="song-add" class="action primary">Add section</button>
       </div>
     </div>
   </section>

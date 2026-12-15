@@ -821,3 +821,33 @@ body[data-instrument="drums"] .drawer-oct{display:none}
 }
 /* the BAR readout belongs with tempo and key on every wide screen */
 @media (min-width:900px) and (max-width:1180px){ .bar-readouts{display:flex} .readout{min-width:70px;padding:6px 8px} .readout b{font-size:16px} }
+
+/* ================= Song: its own place ================= */
+.song-view{display:flex;flex-direction:column;gap:14px;overflow:hidden;padding-bottom:16px}
+.song-view>*{max-width:none}
+.song-view .page-head{display:none}
+.song-view .song-panel{display:flex;flex-direction:column;gap:16px;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding-bottom:6px}
+.song-view .song-panel>*{flex:none}
+.song-view>.drawer{flex:none}
+@media (min-width:900px){ .song-view>.drawer{display:flex !important;grid-row:auto} }
+.song-hero{border:1px solid rgba(217,188,140,.35);border-radius:22px;padding:26px 28px;background:linear-gradient(160deg,rgba(217,188,140,.10),rgba(217,188,140,.02) 60%)}
+.song-hero h3{margin:0;font:400 34px/1.1 var(--serif);color:var(--text)}
+.song-hero p{margin:8px 0 18px;color:var(--soft);font-size:14.5px;line-height:1.5;max-width:620px}
+.song-hero-btns{display:flex;gap:10px;flex-wrap:wrap}
+#hero-rec{min-height:52px;padding:0 28px;font-size:15px}
+#hero-loop{min-height:52px;padding:0 22px}
+.song-input{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--case);font-size:13.5px;color:var(--soft)}
+.song-input-dot{width:9px;height:9px;border-radius:50%;background:var(--quiet);flex:none}
+.song-input[data-on="true"] .song-input-dot{background:#8FCB8F;box-shadow:0 0 8px rgba(143,203,143,.6)}
+.song-input[data-on="false"]{border-color:rgba(233,180,140,.4)}
+#song-input-btn{margin-left:auto;min-height:32px;padding:0 14px}
+.song-click [aria-pressed="true"]{background:var(--text);border-color:var(--text);color:var(--bg)}
+.song-click .action{min-height:34px;padding:0 12px}
+.studio-title{margin:0;font:400 26px/1 var(--serif);color:var(--text)}
+@media (max-width:899px){
+  .song-view{overflow:auto;padding:10px 14px 16px}
+  .song-view .song-panel{overflow:visible}
+  .song-hero{padding:20px}
+  .song-hero h3{font-size:28px}
+  .nav-btn span{font-size:9.5px}
+}
