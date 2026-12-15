@@ -898,3 +898,8 @@ body[data-instrument="drums"] .drawer-oct{display:none}
 .notes-box{position:absolute;border:1px solid var(--accent);background:rgba(217,188,140,.12);border-radius:4px;pointer-events:none;z-index:4}
 .nn.sel.lead{box-shadow:0 0 0 2px var(--text),0 2px 10px rgba(217,188,140,.4)}
 #notes-del{width:124px;white-space:nowrap;padding:0 8px} /* fixed: its text changes ("Delete 3 notes") and the toolbar must not re-wrap */
+#notes-solo{width:156px;white-space:nowrap} /* two labels, one width: the toolbar must not re-wrap */
+.notes-inst{display:inline-flex;align-items:center;gap:4px;margin:4px 0 2px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;background:var(--case);color:var(--soft);font:500 12.5px/1 var(--sans);cursor:pointer}
+.notes-inst b{color:var(--text);font-weight:600}
+.notes-inst:hover{border-color:var(--accent);color:var(--text)}
+.notes-name small{display:block}

@@ -98,7 +98,10 @@ export function initLooper() {
     let range = null;
     const base = () => (range ? range.a : 0), span = () => (range ? range.b - range.a : len());
     const loopBeat = v => { const S = span(); return base() + (((v % S) + S) % S); }; // beats since the start → place in the loop
-    const audible = l => (audition != null ? l.id === audition : !l.muted && (!layers.some(x => x.solo) || l.solo));
+    let auditionOnly = true; // true: just that track; false: that track plus the rest of the loop
+    const normal = l => !l.muted && (!layers.some(x => x.solo) || l.solo);
+    // the track open in the note editor is always heard, whatever its Studio mute/solo buttons say
+    const audible = l => (audition != null ? l.id === audition || (!auditionOnly && normal(l)) : normal(l));
 
     function clickAt(t, accent) {
       const c = ctx(), o = c.createOscillator(), g = c.createGain();
@@ -894,10 +897,10 @@ export function initLooper() {
       },
       channelOf: l => chOf(l), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
       tempoLocked: () => Boolean(audioBpm || arec),
-      audition(id) {
-        if (audition === id) return;
+      audition(id, only = true) {
+        if (audition === id && (id == null || auditionOnly === only)) return;
         const was = new Set(layers.filter(audible).map(l => l.id));
-        audition = id;
+        audition = id; auditionOnly = only;
         // quiet only the tracks you stop hearing; tracks that start sounding come in at once
         const off = new Set(layers.filter(l => was.has(l.id) && !audible(l)).map(chOf));
         if (off.size) Engine.hush(c => off.has(c));

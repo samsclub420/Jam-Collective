@@ -208,8 +208,9 @@ export function initNotes() {
   }
   function apply() { app.looper.setLayerEvents(layerId, copy(events)); paintHist(); }
   function commit() { hist.push(base); if (hist.length > 80) hist.shift(); fut = []; base = copy(events); apply(); }
-  function undo() { if (!hist.length) return; fut.push(copy(events)); events = hist.pop(); base = copy(events); sel = null; picked.clear(); apply(); render(); }
-  function redo() { if (!fut.length) return; hist.push(copy(events)); events = fut.pop(); base = copy(events); sel = null; picked.clear(); apply(); render(); }
+  function undo() { if (!hist.length) return; fut.push(copy(events)); events = hist.pop(); base = copy(events); sel = null; picked.clear(); apply(); syncSound(); render(); }
+  function redo() { if (!fut.length) return; hist.push(copy(events)); events = fut.pop(); base = copy(events); sel = null; picked.clear(); apply(); syncSound(); render(); }
+  function syncSound() { if (events[0] && events[0].k !== sound) { sound = events[0].k; paintInst(); title.textContent = app.looper.layerById(layerId)?.name || soundName(sound); } }
   function paintHist() { $('notes-undo').disabled = !hist.length; $('notes-redo').disabled = !fut.length; }
 
   // ---- play this track on its own (or the whole loop), with a playhead over the notes
@@ -217,6 +218,8 @@ export function initNotes() {
     const on = app.looper.state() !== 'stopped';
     $('notes-play').textContent = on ? '■ Stop' : '▶ Play'; $('notes-play').setAttribute('aria-pressed', String(on));
     $('notes-solo').setAttribute('aria-pressed', String(solo));
+    $('notes-solo').textContent = solo ? 'This track only' : 'With the whole loop';
+    $('notes-solo').title = solo ? 'Playing just this track. Click to hear it with the rest of the loop.' : 'Playing this track with the rest of the loop. Click to hear just this track.';
   }
   function frame() {
     if (!dialog.open) { raf = 0; return; }
@@ -243,13 +246,13 @@ export function initNotes() {
   $('notes-play').addEventListener('click', async () => {
     await Engine.unlock();
     if (app.looper.state() !== 'stopped') { app.looper.togglePlay(); started = false; }
-    else { app.looper.audition(solo ? layerId : null); app.looper.setRange(range); app.looper.togglePlay(); started = true; }
+    else { app.looper.audition(layerId, solo); app.looper.setRange(range); app.looper.togglePlay(); started = true; }
     paintPlay();
   });
   dialog.querySelectorAll('.notes-tools button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault())); // clicking doesn't leave focus on a button
   $('notes-solo').addEventListener('click', () => {
     solo = !solo; store.set('notesSolo', solo);
-    if (app.looper.state() !== 'stopped') app.looper.audition(solo ? layerId : null);
+    if (app.looper.state() !== 'stopped') app.looper.audition(layerId, solo);
     paintPlay();
   });
 
@@ -453,6 +456,23 @@ export function initNotes() {
     render();
   }));
   $('notes-done').addEventListener('click', () => { dialog.close(); closed(); });
+  // Change the instrument: every note keeps its time, length and pitch, just played by another sound
+  function soundName(id) {
+    if (role === 'drums') return (app.catalogs.drums.find(k => k.id === id) || {}).name || 'Drums';
+    return (app.catalogs.synth.find(s => s.id === id) || {}).name || 'Instrument';
+  }
+  function paintInst() { $('notes-inst-name').textContent = soundName(sound); }
+  $('notes-inst').addEventListener('click', () => {
+    Engine.panic('live');
+    app.pickSound(role, sound, (r, id) => {
+      if (id === sound) return;
+      sound = id; events.forEach(e => { e.k = id; });
+      commit(); render(); paintInst();
+      title.textContent = app.looper.layerById(layerId)?.name || soundName(id);
+      if (events.length) hear(events[sel ?? 0] || events[0]);
+      info.textContent = 'Now played by ' + soundName(id) + ' · ⌘Z to go back';
+    });
+  });
   // Leaving the editor (Done, Escape or the close event, whichever comes first): stop what it started, tidy up.
   function closed() {
     if (dialog.open || layerId == null) return; // reopened before this ran, or already done
@@ -469,10 +489,10 @@ export function initNotes() {
     layerId = id; events = l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) }));
     hist = []; fut = []; base = copy(events); paintHist();
     role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = app.looper.beats(); sel = null;
-    title.textContent = l.name;
+    title.textContent = l.name; paintInst();
     dialog.showModal();
     zoom = 1; range = null; picked = new Set(); rows = rowsFor(); measure(); render(); paintPlay();
-    if (app.looper.state() !== 'stopped') app.looper.audition(solo ? id : null);
+    if (app.looper.state() !== 'stopped') app.looper.audition(id, solo);
     if (!raf) raf = requestAnimationFrame(frame);
     // start at the notes: scroll so the lowest-pitched cluster is in view
     if (events.length && role !== 'drums') {

@@ -8,6 +8,9 @@ export function initPicker() {
   const dialog = $('sound-dialog'), list = $('picker-list'), status = $('picker-status');
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   let tab = app.role, getting = null;
+  // target: when another screen asks for a sound (the note editor changing a track's instrument),
+  // { role, id, done(role, id) }. Otherwise the picker sets what Play plays.
+  let target = null;
   const mb = n => (n / 1048576).toFixed(1) + ' MB';
 
   function card({ name, sub, current, onPick, get }) {
@@ -21,7 +24,10 @@ export function initPicker() {
     b.addEventListener('click', onPick);
     return b;
   }
-  function choose(role, id) { app.selectSound(role, id); dialog.close(); }
+  function choose(role, id) {
+    if (target) { const t = target; target = null; dialog.close(); t.done(role, id); return; }
+    app.selectSound(role, id); dialog.close();
+  }
   async function fetchAndPlay(c) {
     if (getting) return;
     getting = c.id; status.textContent = 'Getting “' + c.name + '”…'; await render();
@@ -35,18 +41,23 @@ export function initPicker() {
   }
 
   async function render() {
-    dialog.querySelectorAll('.picker-tabs [data-role]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.role === tab)));
-    const cur = app.currentSound(), out = [];
+    dialog.querySelectorAll('.picker-tabs [data-role]').forEach(b => {
+      b.setAttribute('aria-selected', String(b.dataset.role === tab));
+      b.hidden = Boolean(target) && (target.role === 'drums') !== (b.dataset.role === 'drums'); // drum notes stay drums, keys stay keys
+    });
+    $('picker-sounds').hidden = Boolean(target);
+    const cur = target ? { id: target.id } : app.currentSound(), out = [];
+    const mine = r => (target ? target.role === r : app.role === r);
     const group = (title, cards) => { if (!cards.length) return; out.push(el('h3', 'pick-group', title)); const g = el('div', 'pick-grid'); g.append(...cards); out.push(g); };
     if (tab === 'drums') {
-      group('Drum kits', app.catalogs.drums.map(s => card({ name: s.name, sub: '16 pads · Built in', current: app.role === 'drums' && cur.id === s.id, onPick: () => choose('drums', s.id) })));
+      group('Drum kits', app.catalogs.drums.map(s => card({ name: s.name, sub: '16 pads · Built in', current: mine('drums') && cur.id === s.id, onPick: () => choose('drums', s.id) })));
     } else {
       const bass = tab === 'bass', fits = cat => (cat === 'Bass') === bass;
       let installed = [], catalog = [];
       try { [installed, catalog] = await Promise.all([Packs.installed(), Packs.catalog()]); } catch {}
       installed = installed.filter(p => p.kind === 'user' ? !bass : fits(p.category));
       catalog = catalog.filter(c => fits(c.category));
-      const on = id => app.role === 'synth' && cur.id === id;
+      const on = id => mine('synth') && cur.id === id;
       group(bass ? 'Bass synths' : 'Synths', app.catalogs.synth.filter(s => !s.pack && (s.family === 'bass') === bass)
         .map(s => card({ name: s.name, sub: 'Built in', current: on(s.id), onPick: () => choose('synth', s.id) })));
       const packs = installed.filter(p => p.kind === 'pack');
@@ -60,7 +71,15 @@ export function initPicker() {
   }
 
   const tabOf = () => { const f = app.familyOf(app.currentSound()); return f === 'keys' ? 'synth' : f; };
-  $('sound-btn').addEventListener('click', () => { app.releaseAll(); tab = tabOf(); status.textContent = ''; render(); dialog.showModal(); });
+  $('sound-btn').addEventListener('click', () => { target = null; app.releaseAll(); tab = tabOf(); status.textContent = ''; render(); dialog.showModal(); });
+  // Pick a sound for something else: opens on the right tab, hands the choice back
+  app.pickSound = (role, id, done) => {
+    target = { role, id, done };
+    const s = app.catalogs.synth.find(x => x.id === id);
+    tab = role === 'drums' ? 'drums' : s && s.family === 'bass' ? 'bass' : 'synth';
+    status.textContent = ''; render(); dialog.showModal();
+  };
+  dialog.addEventListener('close', () => { target = null; });
   dialog.querySelectorAll('.picker-tabs [data-role]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.role; render(); }));
   dialog.querySelector('.close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', e => { // a tap outside the panel closes it
