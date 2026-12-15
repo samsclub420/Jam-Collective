@@ -30,11 +30,16 @@ export function initNotes() {
   const q = x => snap ? Math.round(x / snap) * snap : Math.round(x * 100) / 100;
   const rowOf = n => rows.indexOf(n);
 
-  function layout() {
+  // The zoom is measured once when the editor opens (and when the window really changes size), never while
+  // you edit: a scrollbar appearing must not shift every note.
+  let measuredW = 0;
+  function measure() {
     const phone = matchMedia('(max-width:899px)').matches;
-    pxBeat = phone ? 52 : Math.max(56, Math.min(180, (scroller.clientWidth - 70) / beats)); // short loops fill the width
+    measuredW = scroller.clientWidth;
+    pxBeat = phone ? 52 : Math.max(56, Math.min(180, (measuredW - 90) / beats)); // short loops fill the width
     rowH = role === 'drums' ? (phone ? 34 : 30) : (phone ? 24 : 20);
   }
+  const layout = () => {};
   function rowsFor() {
     if (role === 'drums') return Array.from({ length: 16 }, (_, i) => 15 - i); // pad 16 at the top, the kick at the bottom
     const ns = events.map(e => e.n);
@@ -71,7 +76,9 @@ export function initNotes() {
       return n;
     }).filter(Boolean);
     const ph = el('div', 'notes-ph'); ph.id = 'notes-ph'; ph.hidden = true;
+    const st = scroller.scrollTop, sl = scroller.scrollLeft; // redrawing must never move what you're looking at
     grid.replaceChildren(shade, bars, ...notes, ph);
+    scroller.scrollTop = st; scroller.scrollLeft = sl;
     delBtn.disabled = sel == null;
     // Length buttons: the selected note's length, or the length for new notes
     $('notes-len').hidden = role === 'drums';
@@ -138,14 +145,14 @@ export function initNotes() {
       // Stretch only from the last few pixels of a note wide enough to have a handle; anywhere else moves it.
       const r = hit.getBoundingClientRect(), fromRight = r.right - ev.clientX;
       const edge = role !== 'drums' && r.width >= EDGE_MIN && fromRight <= (ev.pointerType === 'touch' ? 18 : 12);
-      drag = { mode: edge ? 'size' : 'move', i, x0: p.x, row0: p.row, b0: e.b, n0: e.n, d0: e.d ?? 0.5, moved: false };
+      drag = { mode: edge ? 'size' : 'move', i, x0: p.x, row0: p.row, b0: e.b, n0: e.n, d0: e.d ?? 0.5, moved: false, cx: ev.clientX, cy: ev.clientY, live: false };
     } else {
       const n = rows[Math.max(0, Math.min(rows.length - 1, p.row))];
       const b = Math.max(0, Math.min(beats - (snap || 0.25), snap ? Math.floor(p.x / snap) * snap : q(p.x)));
       const e = { b: +b.toFixed(4), r: role, k: sound, n };
       if (role !== 'drums') e.d = Math.min(lastLen, beats - e.b);
       events.push(e); sel = events.length - 1;
-      drag = { mode: role === 'drums' ? 'none' : 'size', i: sel, x0: p.x, row0: p.row, b0: e.b, n0: n, d0: e.d, moved: true, added: true };
+      drag = { mode: role === 'drums' ? 'none' : 'size', i: sel, x0: p.x, row0: p.row, b0: e.b, n0: n, d0: e.d, moved: true, added: true, cx: ev.clientX, cy: ev.clientY, live: false };
       hear(e);
     }
     try { grid.setPointerCapture(ev.pointerId); } catch {}
@@ -153,11 +160,16 @@ export function initNotes() {
   });
   grid.addEventListener('pointermove', ev => {
     if (!drag || drag.mode === 'none') return;
-    const p = at(ev), e = events[drag.i];
+    const p = at(ev), e = events[drag.i], dx = ev.clientX - drag.cx, dy = ev.clientY - drag.cy;
+    if (!drag.live) { // a click that wobbles a pixel or two is still a click
+      if (Math.abs(dx) < (drag.added ? 8 : 5) && Math.abs(dy) < 6) return;
+      drag.live = true;
+    }
     if (drag.mode === 'move') {
       const d = role === 'drums' ? 0.25 : (e.d ?? 0.5);
-      const b = Math.max(0, Math.min(beats - Math.min(d, beats), q(drag.b0 + (p.x - drag.x0))));
-      const r = Math.max(0, Math.min(rows.length - 1, rowOf(drag.n0) + (p.row - drag.row0)));
+      // move by whole grid steps from where the note was, so a note that sits off the grid keeps its feel
+      const b = Math.max(0, Math.min(beats - Math.min(d, beats), drag.b0 + q(dx / pxBeat)));
+      const r = Math.max(0, Math.min(rows.length - 1, rowOf(drag.n0) + Math.round(dy / rowH)));
       const n = rows[r];
       if (b !== e.b || n !== e.n) { drag.moved = true; if (n !== e.n) { e.n = n; hear(e); } e.b = +b.toFixed(4); render(); }
     } else if (drag.mode === 'size') {
@@ -224,7 +236,7 @@ export function initNotes() {
     role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = app.looper.beats(); sel = null;
     title.textContent = l.name;
     dialog.showModal();
-    rows = rowsFor(); render(); paintPlay();
+    rows = rowsFor(); measure(); render(); paintPlay();
     if (app.looper.state() !== 'stopped') app.looper.audition(solo ? id : null);
     if (!raf) raf = requestAnimationFrame(frame);
     // start at the notes: scroll so the lowest-pitched cluster is in view
@@ -234,6 +246,6 @@ export function initNotes() {
     } else scroller.scrollTop = 0;
     scroller.scrollLeft = 0;
   }
-  new ResizeObserver(() => { if (dialog.open) render(); }).observe(scroller);
+  new ResizeObserver(() => { if (dialog.open && Math.abs(scroller.clientWidth - measuredW) > 40) { measure(); render(); } }).observe(scroller);
   app.notesEditor = { open };
 }

@@ -851,3 +851,5 @@ body[data-instrument="drums"] .drawer-oct{display:none}
   .song-hero h3{font-size:28px}
   .nav-btn span{font-size:9.5px}
 }
+.notes-scroll,.notes-grid,.song-timeline,.lv-timeline{overflow-anchor:none}
+#notes-len-label{display:inline-block;width:168px;white-space:nowrap} /* same width for "new notes" and "this note": the toolbar must not re-wrap and nudge the grid */
