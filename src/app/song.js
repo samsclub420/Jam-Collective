@@ -56,6 +56,7 @@ export function initSong() {
         auto: (Array.isArray(t.auto) ? t.auto : []).filter(p => p && Number.isFinite(p.at) && Number.isFinite(p.v)).map(p => ({ at: Math.max(0, p.at), v: Math.max(0, Math.min(1.25, p.v)) })).sort((a, b) => a.at - b.at),
         regions: (Array.isArray(t.regions) ? t.regions : []).filter(r => r && Number.isFinite(r.start) && r.len > 0).map(r => ({
           id: String(r.id || newId()), start: Math.max(0, r.start), len: r.len, fin: +r.fin || 0, fout: +r.fout || 0, muted: r.muted === true, gain: Number.isFinite(r.gain) ? r.gain : 1, offset: +r.offset || 0,
+          ...(r.mix && typeof r.mix === 'object' && Object.keys(r.mix).length ? { mix: { ...r.mix } } : {}),
           ...(t.kind === 'notes' ? { loopLen: r.loopLen > 0 ? r.loopLen : r.len, events: (r.events || []).filter(e => e && Number.isFinite(e.b) && Number.isInteger(e.n)).map(copyEv) }
             : { aid: String(r.aid || ''), sr: +r.sr || 48000 }) })) }));
       return s;
@@ -82,6 +83,8 @@ export function initSong() {
     const kindOf = t => (t.kind === 'audio' ? 'audio' : t.role === 'drums' ? 'drums' : app.catalogs?.synth.find(s => s.id === t.sound)?.family === 'bass' ? 'bass' : 'synth');
     const audibleTrack = t => { const solo = song.tracks.some(x => x.solo); return !t.muted && (!solo || t.solo); };
     const ch = t => 'A' + t.id;
+    const hasMix = r => Boolean(r.mix && Object.keys(r.mix).length);
+    const chOf = (t, r) => (hasMix(r) ? 'A' + t.id + '.' + r.id : ch(t)); // a block with its own mix gets its own channel
 
     /* ---- turning older songs (parts of whole loops) into tracks and blocks ---- */
     const keysOf = r => { const seen = new Map(); return r.tracks.map(t => { const n = t.name || 'Track', k = (seen.get(n) || 0) + 1; seen.set(n, k); return k > 1 ? n + ' ' + k : n; }); };
@@ -218,6 +221,7 @@ export function initSong() {
       const tb = (txt, label, on, fn, cls = '') => { const b = el('button', 'arr-hb ' + cls, txt); b.type = 'button'; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', label); b.title = label; b.addEventListener('click', fn); btns.append(b); };
       tb('●', 'Record onto this track', t.armed, () => { const on = !t.armed; song.tracks.forEach(x => { x.armed = false; }); t.armed = on; if (on) { src = t.kind === 'audio' ? 'audio' : 'pads'; store.set('songSrc', src); } persist(); render(); paint(); }, 'arm');
       tb('〰', 'Volume line: shape this track’s volume over time', autoShown.has(t.id), () => { if (autoShown.has(t.id)) autoShown.delete(t.id); else autoShown.add(t.id); render(); }, 'auto' + (t.auto?.length ? ' has' : ''));
+      tb('Mix', 'Mix this whole track: tone, compressor, reverb, delay', false, () => openMix(t, null), 'mixb' + (Object.keys(t.mix || {}).some(k => k !== 'pan' && t.mix[k]) ? ' has' : ''));
       tb('M', 'Mute this track', t.muted, () => { t.muted = !t.muted; commit(); });
       tb('S', 'Solo this track', t.solo, () => { t.solo = !t.solo; commit(); });
       tb('', 'Delete this track', false, () => { if (!t.regions.length || confirm('Delete the track “' + t.name + '” and all its blocks? ⌘Z brings it back.')) { song.tracks.splice(ti, 1); sel = null; commit(); } }, 'del');
@@ -248,7 +252,7 @@ export function initSong() {
       }
       return lane;
     }
-    const blockLabel = (t, r) => t.name + (Math.abs((r.gain ?? 1) - 1) > 0.004 ? ' · ' + Math.round(Math.sqrt(r.gain) * 100) + '%' : '');
+    const blockLabel = (t, r) => t.name + (Math.abs((r.gain ?? 1) - 1) > 0.004 ? ' · ' + Math.round(Math.sqrt(r.gain) * 100) + '%' : '') + (hasMix(r) ? ' · mixed' : '');
     // what's in each block: notes as little bars, audio as a waveform, with the repeats marked
     const peakCache = new Map();
     function peaks(aid) {
@@ -350,6 +354,53 @@ export function initSong() {
       t.auto.splice(+ev.target.dataset.i, 1); commit();
     }, true);
 
+    /* ---- Mix: a whole track, or just one block (one section of one instrument) ---- */
+    const mixDlg = $('song-mix-dialog');
+    let mixing = null; // { t, r }
+    const MIX0 = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0 };
+    const fmtMix = { vol: v => Math.round(v * 100) + '%', pan: v => (Math.abs(v) < 0.03 ? 'Centre' : Math.round(Math.abs(v) * 100) + (v < 0 ? ' L' : ' R')), low: v => (v > 0 ? '+' : '') + v + ' dB', mid: v => (v > 0 ? '+' : '') + v + ' dB', high: v => (v > 0 ? '+' : '') + v + ' dB', rev: v => Math.round(v * 100) + '%', dly: v => Math.round(v * 100) + '%' };
+    function mixNow() { // what this track or block sounds like now
+      const { t, r } = mixing, base = { ...MIX0, ...t.mix, pan: t.pan };
+      const m = r ? { ...base, ...(r.mix || {}) } : base;
+      return { ...m, vol: Math.sqrt(r ? r.gain ?? 1 : t.vol ?? 1) };
+    }
+    function openMix(t, r) {
+      mixing = { t, r };
+      $('smx-what').textContent = r ? 'Mix just this block' : 'Mix the whole track';
+      $('smx-title').textContent = r ? t.name + ' · bar ' + (Math.floor(r.start / 4) + 1) + ' to ' + (Math.floor(regionEnd(r) / 4) + 1) : t.name;
+      $('smx-note').textContent = r ? 'These settings change only this block. Split a block first to mix a smaller part of it.' : 'These settings apply to the whole track. Tap a block and press Mix… to change just one part.';
+      paintMix(); mixDlg.showModal();
+    }
+    function paintMix() {
+      const m = mixNow();
+      mixDlg.querySelectorAll('.smx-row').forEach(row => { const k = row.dataset.k, inp = row.querySelector('input'); if (document.activeElement !== inp) inp.value = String(m[k]); row.querySelector('b').textContent = fmtMix[k](+inp.value); });
+      $('smx-comp').setAttribute('aria-pressed', String(Boolean(m.comp)));
+    }
+    function setMix(k, v, save) {
+      const { t, r } = mixing;
+      if (k === 'vol') { if (r) r.gain = fad(v); else t.vol = fad(v); }
+      else if (r) { r.mix = { ...(r.mix || {}), [k]: v }; }
+      else if (k === 'pan') t.pan = v; else t.mix = { ...(t.mix || {}), [k]: v };
+      if (playing) { // hear it straight away
+        if (k === 'vol') { if (!r) Engine.automate(ch(t), trackPts(t, origin)); }
+        else if (!r) Engine.setStrip(ch(t), { ...t.mix, pan: t.pan });
+        else if (Engine.ctx() && hasMix(r)) Engine.setStrip(chOf(t, r), { ...t.mix, pan: t.pan, ...r.mix });
+      }
+      paintMix();
+      if (save) commit();
+    }
+    mixDlg.querySelectorAll('.smx-row').forEach(row => {
+      const inp = row.querySelector('input'), k = row.dataset.k;
+      inp.addEventListener('input', () => setMix(k, +inp.value, false));
+      inp.addEventListener('change', () => setMix(k, +inp.value, true));
+      inp.addEventListener('dblclick', () => setMix(k, k === 'vol' ? 1 : 0, true));
+    });
+    $('smx-comp').addEventListener('click', () => setMix('comp', $('smx-comp').getAttribute('aria-pressed') !== 'true', true));
+    $('smx-reset').addEventListener('click', () => { const { t, r } = mixing; if (r) { delete r.mix; r.gain = 1; } else { t.mix = {}; t.pan = 0; t.vol = 1; } commit(); paintMix(); });
+    $('smx-done').addEventListener('click', () => mixDlg.close());
+    mixDlg.querySelector('.close').addEventListener('click', () => mixDlg.close());
+    mixDlg.addEventListener('close', () => { mixing = null; render(); });
+
     /* ---- the block you tapped: its tools ---- */
     const fmtLen = b => (b % 4 === 0 ? b / 4 + (b === 4 ? ' bar' : ' bars') : +b.toFixed(2) + ' beats');
     function paintRegionTools() {
@@ -380,6 +431,7 @@ export function initSong() {
     });
     for (const [id, key] of [['rg-fin', 'fin'], ['rg-fout', 'fout']]) $(id).addEventListener('change', () => { if (!sel) return; sel.r[key] = +$(id).value; commit(); });
     $('rg-edit').addEventListener('click', () => sel && editNotes(sel.t, sel.r));
+    $('rg-mix').addEventListener('click', () => sel && openMix(sel.t, sel.r));
     $('rg-vol').addEventListener('input', () => { if (!sel) return; const v = +$('rg-vol').value; sel.r.gain = fad(v); $('rg-vol-n').textContent = Math.round(v * 100) + '%'; const box = grid.querySelector('[data-rid="' + sel.r.id + '"] .arr-rg-name'); if (box) box.textContent = blockLabel(sel.t, sel.r); });
     $('rg-vol').addEventListener('change', () => commit());
     $('rg-vol').addEventListener('dblclick', () => { if (sel) { sel.r.gain = 1; commit(); } });
@@ -593,8 +645,8 @@ export function initSong() {
               if (e.b >= P) continue;
               const lb = k * P + e.b; if (lb < lf - 1e-9 || lb >= lt) continue;
               const beat = r.start - off + lb, at = at0 + beat * s;
-              if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, at, g, ch(t));
-              else Engine.synthAt(e.k, e.n, 105, at, Math.max(0.05, Math.min(e.d ?? 0.5, regionEnd(r) - beat) * s), g, ch(t));
+              if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, at, g, chOf(t, r));
+              else Engine.synthAt(e.k, e.n, 105, at, Math.max(0.05, Math.min(e.d ?? 0.5, regionEnd(r) - beat) * s), g, chOf(t, r));
             }
           } else {
             const buf = bufOf(r); if (!buf) continue;
@@ -604,7 +656,7 @@ export function initSong() {
               const seg = Math.max(ks, rs);
               const inWin = seg >= from && seg < to, mid = startedAt != null && seg < from && ks + P > from;
               if (!inWin && !mid) continue;
-              const playAt = inWin ? seg : from, v = Engine.bufferAt(buf, at0 + playAt, playAt - ks, false, false, g, ch(t));
+              const playAt = inWin ? seg : from, v = Engine.bufferAt(buf, at0 + playAt, playAt - ks, false, false, g, chOf(t, r));
               const endT = Math.min(ks + P, re); if (v && endT < ks + P - 0.001) Engine.endAt(v, at0 + endT);
             }
           }
@@ -612,7 +664,11 @@ export function initSong() {
       }
     }
     function setupStrips(at0) {
-      for (const t of song.tracks) { Engine.setStrip(ch(t), { ...t.mix, pan: t.pan }); Engine.automate(ch(t), trackPts(t, at0)); }
+      for (const t of song.tracks) {
+        const pts = trackPts(t, at0);
+        Engine.setStrip(ch(t), { ...t.mix, pan: t.pan }); Engine.automate(ch(t), pts);
+        for (const r of t.regions) if (hasMix(r)) { Engine.setStrip(chOf(t, r), { ...t.mix, pan: t.pan, ...r.mix }); Engine.automate(chOf(t, r), pts); }
+      }
       Engine.setDelayTime(spb() * 0.75);
     }
     async function prepare() { // sampled instruments the song uses

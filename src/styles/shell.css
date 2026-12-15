@@ -1299,3 +1299,19 @@ body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-reado
 .arr-hb.auto{font-size:12px;color:var(--soft)}
 .arr-hb.auto.has{color:var(--accent);border-color:rgba(217,188,140,.5)}
 .arr-hb.auto[aria-pressed="true"]{background:var(--text);color:var(--bg)}
+/* Song mix panel (a track, or one block) */
+.song-mix-dialog{width:min(820px,94vw)}
+.song-mix-dialog .dialog-title h2{font:400 26px/1.1 var(--serif)}
+.smx-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:12px 0 16px}
+.smx-col{display:grid;gap:10px;align-content:start;padding:12px;border:1px solid var(--line);border-radius:14px;background:rgba(0,0,0,.18)}
+.smx-row{display:grid;grid-template-columns:1fr;gap:4px}
+.smx-row>span{display:flex;justify-content:space-between;align-items:baseline;font:600 13px/1.2 var(--sans);color:var(--text)}
+.smx-row small{font-weight:400;font-size:11px;color:var(--quiet)}
+.smx-row input{width:100%;accent-color:var(--accent)}
+.smx-row b{font:600 12px/1 var(--sans);color:var(--soft);font-variant-numeric:tabular-nums}
+.smx-comp{display:grid;gap:2px;justify-items:start;text-align:left;min-height:44px}
+.smx-comp small{font-size:11px;color:var(--quiet);font-weight:400}
+.smx-comp[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+.arr-hb.mixb{width:auto;padding:0 5px;font-size:9.5px;letter-spacing:.02em}
+.arr-hb.mixb.has{color:var(--accent);border-color:rgba(217,188,140,.5)}
+@media (max-width:899px){ .smx-grid{grid-template-columns:1fr} }

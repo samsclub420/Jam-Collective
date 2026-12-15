@@ -212,6 +212,7 @@
           <span class="rg-fade"><span class="eyebrow">Fade in</span><select id="rg-fin" class="rg-sel"><option value="0">Off</option><option value="1">1 beat</option><option value="4">1 bar</option><option value="8">2 bars</option></select></span>
           <span class="rg-fade"><span class="eyebrow">Fade out</span><select id="rg-fout" class="rg-sel"><option value="0">Off</option><option value="1">1 beat</option><option value="4">1 bar</option><option value="8">2 bars</option></select></span>
           <label class="rg-vol" title="Volume of just this block"><span class="eyebrow">Vol</span><input type="range" id="rg-vol" min="0" max="1.25" step="0.01" aria-label="Volume of this block"><b id="rg-vol-n">100%</b></label>
+          <button type="button" id="rg-mix" class="action">Mix…</button>
           <button type="button" id="rg-mute" class="action">Mute</button>
           <button type="button" id="rg-del" class="action del-btn" title="Delete this block (Delete key) · ⌘Z brings it back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete</button>
         </div>
@@ -431,6 +432,27 @@
   </div>
 </dialog>
 
+<dialog id="song-mix-dialog" class="song-mix-dialog" aria-labelledby="smx-title">
+  <div class="dialog-title"><div><span class="eyebrow" id="smx-what">Mix</span><h2 id="smx-title">Track</h2></div><button type="button" class="close" aria-label="Close">×</button></div>
+  <p class="note-small" id="smx-note"></p>
+  <div class="smx-grid">
+    <div class="smx-col"><span class="mx-title">Level</span>
+      <label class="smx-row" data-k="vol"><span>Volume<small>how loud</small></span><input type="range" min="0" max="1.25" step="0.01"><b></b></label>
+      <label class="smx-row" data-k="pan"><span>Pan<small>left ↔ right</small></span><input type="range" min="-1" max="1" step="0.05"><b></b></label>
+    </div>
+    <div class="smx-col"><span class="mx-title">Tone</span>
+      <label class="smx-row" data-k="low"><span>Low<small>bass, body</small></span><input type="range" min="-12" max="12" step="0.5"><b></b></label>
+      <label class="smx-row" data-k="mid"><span>Mid<small>presence</small></span><input type="range" min="-12" max="12" step="0.5"><b></b></label>
+      <label class="smx-row" data-k="high"><span>High<small>air, sparkle</small></span><input type="range" min="-12" max="12" step="0.5"><b></b></label>
+    </div>
+    <div class="smx-col"><span class="mx-title">Effects</span>
+      <label class="smx-row" data-k="rev"><span>Reverb<small>space</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
+      <label class="smx-row" data-k="dly"><span>Delay<small>echoes</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
+      <button type="button" class="action smx-comp" id="smx-comp" aria-pressed="false">Compressor <small>evens out loud and soft</small></button>
+    </div>
+  </div>
+  <div class="form-actions"><button type="button" class="action" id="smx-reset">Reset</button><button type="button" class="action primary" id="smx-done">Done</button></div>
+</dialog>
 <dialog id="song-pick-dialog" class="song-pick-dialog" aria-labelledby="song-pick-title">
   <div class="dialog-title"><h2 id="song-pick-title">Add a part</h2><button type="button" class="close" aria-label="Close">×</button></div>
   <p class="note-small">Pick one of your saved loops. You can choose how many times it plays.</p>
