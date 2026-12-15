@@ -174,7 +174,7 @@
         <button type="button" id="song-export" class="action">Export…</button>
       </div>
 
-      <div class="song-deck">
+      <div class="song-deck" id="song-deck">
         <div class="song-transport">
           <button type="button" id="song-home" class="song-round" aria-label="Back to the start" title="Back to the start">⏮</button>
           <button type="button" id="song-play" class="song-round big" aria-pressed="false" aria-label="Play the song">▶</button>
@@ -189,8 +189,8 @@
         <div class="song-recwith">
           <span class="eyebrow">Record with</span>
           <div class="seg-btns song-src" role="group" aria-label="What to record">
-            <button class="action" type="button" data-src="audio">🎸 My instrument</button>
-            <button class="action" type="button" data-src="pads">🎹 Keys &amp; pads</button>
+            <button class="action" type="button" data-src="audio" title="Record your instrument or voice">🎸<span class="lbl"> My instrument</span></button>
+            <button class="action" type="button" data-src="pads" title="Record the keys and pads">🎹<span class="lbl"> Keys &amp; pads</span></button>
           </div>
           <button type="button" id="song-keys" class="song-link" aria-pressed="false" hidden>Show keys</button>
           <span class="song-input" id="song-input"><span class="song-input-dot" id="song-input-dot"></span><span id="song-input-text">Not connected</span><button type="button" id="song-input-btn" class="song-link">Connect</button></span>
@@ -203,6 +203,13 @@
       <div class="arr-tools">
         <button type="button" id="arr-add-loop" class="action primary">＋ Add a loop</button>
         <button type="button" id="arr-add-track" class="action">＋ Empty track</button>
+        <button type="button" id="arr-range-btn" class="action" aria-pressed="false" title="Drag across a track to pick a stretch of it (or hold Shift and drag)">⬚ Select section</button>
+        <div class="arr-region-tools arr-range-tools" id="arr-range-tools" data-on="false">
+          <b id="arr-range-name"></b>
+          <button type="button" id="rs-mix" class="action">Mix…</button>
+          <button type="button" id="rs-mute" class="action">Mute section</button>
+          <button type="button" id="rs-clear" class="action">Clear</button>
+        </div>
         <div class="arr-region-tools" id="arr-region-tools" data-on="false">
           <span class="rg-hint" id="rg-hint">Tap a block to edit it · drag to move · pull an edge to lengthen</span>
           <b id="arr-sel-name"></b>

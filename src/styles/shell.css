@@ -1336,3 +1336,29 @@ body[data-instrument="synth"] .pad-key{visibility:hidden}
 .arr-start::before{border-top-width:10px;left:-6px;border-left-width:7px;border-right-width:7px}
 .arr-lane{cursor:text}
 .arr-lane .arr-rg{cursor:grab}
+/* a selected section of a track */
+.arr-range{position:absolute;top:2px;bottom:2px;border:1.5px solid var(--text);border-radius:8px;background:rgba(243,239,230,.10);pointer-events:none;z-index:3}
+#arr-range-btn[aria-pressed="true"]{background:var(--text);border-color:var(--text);color:var(--bg)}
+.arr-range-tools[data-on="false"]{display:none !important}
+.arr-range-tools[data-on="true"]{border-color:var(--text)}
+#arr-region-tools[data-hide="true"]{display:none !important}
+/* Song's transport row, docked in the top bar on a computer */
+body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-readouts{display:none}
+.song-deck.in-bar{flex:1 1 auto;min-width:0;flex-wrap:nowrap;margin:0 12px;padding:4px 10px;border:0;background:none;gap:8px 16px}
+.song-deck.in-bar .song-recwith{flex-wrap:nowrap;min-width:0;overflow:hidden}
+.song-deck.in-bar .song-clock small{max-width:150px}
+@media (max-width:1250px){ .song-deck.in-bar .song-recwith>.eyebrow,.song-deck.in-bar .arr-tempo .eyebrow{display:none} }
+.song-deck.in-bar{gap:12px;margin:0 6px}
+.song-deck.in-bar *{white-space:nowrap}
+.song-deck.in-bar .song-transport,.song-deck.in-bar .song-recwith{flex:none;gap:8px}
+.song-deck.in-bar .song-transport>*,.song-deck.in-bar .song-recwith>*,.song-deck.in-bar .arr-tempo>*{flex:none}
+.song-deck.in-bar .song-recwith>.eyebrow,.song-deck.in-bar .arr-tempo .eyebrow{display:none}
+.song-deck.in-bar .arr-tempo{margin-left:4px;gap:4px}
+.song-deck.in-bar .song-clock{min-width:92px}
+.song-deck.in-bar .song-clock small{max-width:120px;overflow:hidden;text-overflow:ellipsis}
+.song-deck.in-bar .song-recwith .song-src .action,.song-deck.in-bar .song-clickbtn{padding:0 10px}
+.song-deck.in-bar .song-clickbtn{margin-left:0}
+body[data-view="song"] .bar{gap:12px}
+body[data-view="song"] .bar .proj{flex:none;max-width:170px}
+@media (max-width:1250px){ .song-deck.in-bar #song-keys{display:none} .song-deck.in-bar .song-clock small{display:none} .song-deck.in-bar .song-clock{min-width:40px} }
+@media (max-width:1250px){ .song-deck.in-bar .song-src .lbl{display:none} }

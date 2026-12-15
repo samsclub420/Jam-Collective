@@ -188,7 +188,7 @@ export function initSong() {
       $('arr-bpm').textContent = String(song.bpm);
       playBtn.disabled = Boolean(rec) || !song.tracks.some(t => t.regions.length);
       recBtn.disabled = !rec && playing;
-      paintRegionTools(); paintInput(); paintSave();
+      paintRegionTools(); paintRange(); paintInput(); paintSave();
       if (!playing) { timeEl.textContent = barBeat(startAt); pos.textContent = posText(startAt); }
     }
     const barBeat = b => (Math.floor(b / 4) + 1) + '.' + (Math.floor(b % 4) + 1);
@@ -240,6 +240,7 @@ export function initSong() {
     function trackLane(t, ti) {
       const lane = el('div', 'arr-lane' + (audibleTrack(t) ? '' : ' off') + (autoShown.has(t.id) ? ' auto-on' : '')); lane.dataset.ti = ti;
       if (autoShown.has(t.id)) requestAnimationFrame(() => drawAuto(lane, t));
+      if (range && range.t === t) { const hl = el('div', 'arr-range'); hl.style.left = Math.min(range.a, range.b) * ppb + 'px'; hl.style.width = Math.abs(range.b - range.a) * ppb + 'px'; lane.append(hl); }
       for (const r of t.regions) {
         const b = el('div', 'arr-rg' + (sel && sel.r === r ? ' sel' : '') + (r.muted ? ' muted' : ''));
         b.dataset.rid = r.id; b.style.left = r.start * ppb + 'px'; b.style.width = Math.max(6, r.len * ppb - 2) + 'px';
@@ -360,19 +361,20 @@ export function initSong() {
 
     /* ---- Mix: a whole track, or just one block (one section of one instrument) ---- */
     const mixDlg = $('song-mix-dialog');
-    let mixing = null; // { t, r }
+    let mixing = null; // { t, rs: [blocks] } — rs is null for the whole track
     const MIX0 = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0 };
     const fmtMix = { vol: v => Math.round(v * 100) + '%', pan: v => (Math.abs(v) < 0.03 ? 'Centre' : Math.round(Math.abs(v) * 100) + (v < 0 ? ' L' : ' R')), low: v => (v > 0 ? '+' : '') + v + ' dB', mid: v => (v > 0 ? '+' : '') + v + ' dB', high: v => (v > 0 ? '+' : '') + v + ' dB', rev: v => Math.round(v * 100) + '%', dly: v => Math.round(v * 100) + '%' };
     function mixNow() { // what this track or block sounds like now
-      const { t, r } = mixing, base = { ...MIX0, ...t.mix, pan: t.pan };
+      const { t } = mixing, r = mixing.rs?.[0], base = { ...MIX0, ...t.mix, pan: t.pan };
       const m = r ? { ...base, ...(r.mix || {}) } : base;
       return { ...m, vol: Math.sqrt(r ? r.gain ?? 1 : t.vol ?? 1) };
     }
-    function openMix(t, r) {
-      mixing = { t, r };
-      $('smx-what').textContent = r ? 'Mix just this block' : 'Mix the whole track';
-      $('smx-title').textContent = r ? t.name + ' · bar ' + (Math.floor(r.start / 4) + 1) + ' to ' + (Math.floor(regionEnd(r) / 4) + 1) : t.name;
-      $('smx-note').textContent = r ? 'These settings change only this block. Split a block first to mix a smaller part of it.' : 'These settings apply to the whole track. Tap a block and press Mix… to change just one part.';
+    const barsText = (a, b) => 'bars ' + (Math.floor(a / 4) + 1) + '–' + Math.max(Math.floor(a / 4) + 1, Math.ceil(b / 4));
+    function openMix(t, r, rs, label) {
+      mixing = { t, rs: rs || (r ? [r] : null) };
+      $('smx-what').textContent = rs ? 'Mix just this section' : r ? 'Mix just this block' : 'Mix the whole track';
+      $('smx-title').textContent = rs ? t.name + ' · ' + label : r ? t.name + ' · ' + barsText(r.start, regionEnd(r)) : t.name;
+      $('smx-note').textContent = rs ? 'Only this stretch of the track changes; the rest stays as it is.' : r ? 'These settings change only this block. To mix part of it, use ⬚ Select section.' : 'These settings apply to the whole track. Use ⬚ Select section to change just one stretch.';
       paintMix(); mixDlg.showModal();
     }
     function paintMix() {
@@ -381,14 +383,13 @@ export function initSong() {
       $('smx-comp').setAttribute('aria-pressed', String(Boolean(m.comp)));
     }
     function setMix(k, v, save) {
-      const { t, r } = mixing;
-      if (k === 'vol') { if (r) r.gain = fad(v); else t.vol = fad(v); }
-      else if (r) { r.mix = { ...(r.mix || {}), [k]: v }; }
+      const { t, rs } = mixing;
+      if (rs) for (const r of rs) { if (k === 'vol') r.gain = fad(v); else r.mix = { ...(r.mix || {}), [k]: v }; }
+      else if (k === 'vol') t.vol = fad(v);
       else if (k === 'pan') t.pan = v; else t.mix = { ...(t.mix || {}), [k]: v };
       if (playing) { // hear it straight away
-        if (k === 'vol') { if (!r) Engine.automate(ch(t), trackPts(t, origin)); }
-        else if (!r) Engine.setStrip(ch(t), { ...t.mix, pan: t.pan });
-        else if (Engine.ctx() && hasMix(r)) Engine.setStrip(chOf(t, r), { ...t.mix, pan: t.pan, ...r.mix });
+        if (!rs) { if (k === 'vol') Engine.automate(ch(t), trackPts(t, origin)); else Engine.setStrip(ch(t), { ...t.mix, pan: t.pan }); }
+        else if (k !== 'vol' && Engine.ctx()) for (const r of rs) if (hasMix(r)) Engine.setStrip(chOf(t, r), { ...t.mix, pan: t.pan, ...r.mix });
       }
       paintMix();
       if (save) commit();
@@ -400,7 +401,7 @@ export function initSong() {
       inp.addEventListener('dblclick', () => setMix(k, k === 'vol' ? 1 : 0, true));
     });
     $('smx-comp').addEventListener('click', () => setMix('comp', $('smx-comp').getAttribute('aria-pressed') !== 'true', true));
-    $('smx-reset').addEventListener('click', () => { const { t, r } = mixing; if (r) { delete r.mix; r.gain = 1; } else { t.mix = {}; t.pan = 0; t.vol = 1; } commit(); paintMix(); });
+    $('smx-reset').addEventListener('click', () => { const { t, rs } = mixing; if (rs) for (const r of rs) { delete r.mix; r.gain = 1; } else { t.mix = {}; t.pan = 0; t.vol = 1; } commit(); paintMix(); });
     $('smx-done').addEventListener('click', () => mixDlg.close());
     mixDlg.querySelector('.close').addEventListener('click', () => mixDlg.close());
     mixDlg.addEventListener('close', () => { mixing = null; render(); });
@@ -424,15 +425,53 @@ export function initSong() {
     $('rg-del').addEventListener('click', () => delSel());
     function delSel() { if (!sel) return; sel.t.regions = sel.t.regions.filter(x => x !== sel.r); sel = null; commit(); }
     $('rg-mute').addEventListener('click', () => { if (!sel) return; sel.r.muted = !sel.r.muted; commit(); });
-    $('rg-split').addEventListener('click', () => {
-      if (!sel) return; const { t, r } = sel, p = startAt; if (!(p > r.start && p < regionEnd(r))) return;
+    // cut a block in two at beat p; returns the right-hand piece
+    function splitAt(t, r, p) {
+      if (!(p > r.start + 1e-6 && p < regionEnd(r) - 1e-6)) return null;
       const right = JSON.parse(JSON.stringify(r)); right.id = newId();
       const cut = p - r.start;
       right.start = p; right.len = r.len - cut; right.fin = 0;
       right.offset = (r.offset || 0) + (t.kind === 'notes' ? cut : cut * spb());
       r.len = cut; r.fout = 0;
-      t.regions.push(right); sel = { t, r: right }; commit();
+      t.regions.push(right); return right;
+    }
+    $('rg-split').addEventListener('click', () => {
+      if (!sel) return; const right = splitAt(sel.t, sel.r, startAt); if (!right) return;
+      sel = { t: sel.t, r: right }; commit();
     });
+
+    /* ---- a section of one track: drag across it (⬚ Select section, or Shift-drag), then mix or mute just that stretch ---- */
+    let range = null, rangeMode = false; // range: { t, a, b } in beats
+    $('arr-range-btn').addEventListener('click', () => { rangeMode = !rangeMode; $('arr-range-btn').setAttribute('aria-pressed', String(rangeMode)); if (!rangeMode) range = null; say(rangeMode ? 'Drag across a track to pick the stretch you want to change.' : ''); render(); });
+    // cut the track's blocks at the section's edges, and give back the pieces inside it
+    function rangeBlocks() {
+      const { t, a, b } = range;
+      for (const r of [...t.regions]) { splitAt(t, r, a); }
+      for (const r of [...t.regions]) { splitAt(t, r, b); }
+      return t.regions.filter(r => r.start >= a - 1e-6 && regionEnd(r) <= b + 1e-6);
+    }
+    function paintRange() {
+      const box = $('arr-range-tools'), on = Boolean(range) && song.tracks.includes(range?.t);
+      if (!on) range = null;
+      box.dataset.on = String(on && !playing);
+      $('arr-region-tools').dataset.hide = String(on);
+      if (!on) return;
+      const { t, a, b } = range, inside = t.regions.filter(r => r.start < b && regionEnd(r) > a);
+      $('arr-range-name').textContent = t.name + ' · ' + barsText(a, b);
+      $('rs-mix').disabled = $('rs-mute').disabled = !inside.length;
+      $('rs-mute').textContent = inside.length && inside.every(r => r.muted && r.start >= a - 1e-6 && regionEnd(r) <= b + 1e-6) ? 'Unmute section' : 'Mute section';
+    }
+    $('rs-mix').addEventListener('click', () => {
+      if (!range) return; const label = barsText(range.a, range.b), t = range.t;
+      const rs = rangeBlocks(); if (!rs.length) return;
+      hist.push(base); fut = []; base = snapshot(); dirty = true; persist(); // the cuts are one undo step
+      openMix(t, null, rs, label);
+    });
+    $('rs-mute').addEventListener('click', () => {
+      if (!range) return; const rs = rangeBlocks(); if (!rs.length) return;
+      const on = !rs.every(r => r.muted); rs.forEach(r => { r.muted = on; }); commit();
+    });
+    $('rs-clear').addEventListener('click', () => { range = null; render(); });
     for (const [id, key] of [['rg-fin', 'fin'], ['rg-fout', 'fout']]) $(id).addEventListener('change', () => { if (!sel) return; sel.r[key] = +$(id).value; commit(); });
     $('rg-edit').addEventListener('click', () => sel && editNotes(sel.t, sel.r));
     $('rg-mix').addEventListener('click', () => sel && openMix(sel.t, sel.r));
@@ -459,6 +498,14 @@ export function initSong() {
       if (ev.target.closest('.arr-head,.arr-corner')) return;
       const rg = ev.target.closest('.arr-rg'), lane = ev.target.closest('.arr-lane');
       document.activeElement?.blur?.(); // so Space plays straight after
+      if (lane && (rangeMode || ev.shiftKey) && !ev.target.closest('.arr-auto-hit,.arr-auto-pt')) {
+        ev.preventDefault();
+        const t = song.tracks[+lane.dataset.ti]; if (!t) return;
+        const a = Math.max(0, Math.floor(beatAt(ev) / snap) * snap);
+        range = { t, a, b: a }; sel = null; rangeDrag = { t, a0: a };
+        try { grid.setPointerCapture(ev.pointerId); } catch {}
+        render(); return;
+      }
       if (ev.target.closest('#arr-ruler,.arr-start,.arr-ph') || (!rg && lane && !ev.target.closest('.arr-auto-hit,.arr-auto-pt'))) { // press and drag the playhead: on the ruler, on the line itself, or on empty track space
         if (!ev.target.closest('#arr-ruler,.arr-start,.arr-ph')) sel = null;
         ev.preventDefault(); scrub = { was: playing && !rec };
@@ -479,8 +526,15 @@ export function initSong() {
       grid.querySelectorAll('.arr-rg.sel').forEach(x => x.classList.remove('sel')); rg.classList.add('sel');
       paintRegionTools();
     });
-    let scrub = null;
+    let scrub = null, rangeDrag = null;
     grid.addEventListener('pointermove', ev => {
+      if (rangeDrag) {
+        const x = beatAt(ev), a0 = rangeDrag.a0;
+        range = x >= a0 ? { t: rangeDrag.t, a: a0, b: Math.max(a0 + snap, Math.ceil(x / snap) * snap) } : { t: rangeDrag.t, a: Math.floor(x / snap) * snap, b: a0 + snap };
+        const hl = grid.querySelector('.arr-range'); if (hl) { hl.style.left = range.a * ppb + 'px'; hl.style.width = (range.b - range.a) * ppb + 'px'; }
+        $('arr-range-name').textContent = range.t.name + ' · ' + barsText(range.a, range.b);
+        return;
+      }
       if (scrub) { startAt = snapTo(beatAt(ev)); placeHeads(null); timeEl.textContent = barBeat(startAt); pos.textContent = posText(startAt); return; }
       if (!drag) return;
       const dx = ev.clientX - drag.cx, dy = ev.clientY - drag.cy;
@@ -505,6 +559,7 @@ export function initSong() {
       render();
     });
     const endDrag = () => {
+      if (rangeDrag) { rangeDrag = null; if (range && range.b - range.a < snap) range.b = range.a + snap; render(); return; }
       if (scrub) { const was = scrub.was; scrub = null; render(); if (was) play(); return; } // carry on from where you let go
       if (!drag) return; const d = drag; drag = null; if (d.live) commit(); else render();
     };
@@ -885,7 +940,15 @@ export function initSong() {
     }
 
     /* ---- Song is its own place ---- */
-    function onView(on) { if (on) { render(); paint(); } }
+    // On a computer the transport row sits up in the top bar while you're on Song, leaving the room for the tracks
+    const wideQ = matchMedia('(min-width:900px)');
+    function dock() {
+      const deck = $('song-deck'), bar = document.querySelector('.bar'), proj = bar?.querySelector('.proj');
+      if (app.View?.is('song') && wideQ.matches && proj) { if (deck.parentElement !== bar) proj.after(deck); deck.classList.add('in-bar'); }
+      else if (deck.parentElement !== panel) { panel.insertBefore(deck, status); deck.classList.remove('in-bar'); }
+    }
+    wideQ.addEventListener('change', () => { dock(); if (app.View?.is('song')) render(); });
+    function onView(on) { dock(); if (on) { render(); paint(); } }
     let lastHead = HEAD();
     new ResizeObserver(() => {
       if (!app.View?.is('song') || drag) return;
