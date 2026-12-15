@@ -299,6 +299,23 @@ export const Engine = (() => {
         tone(3.003, 0.28, 0.0017, 2.85, { delay: 0.038 }); tone(7.36, 0.13, 0.0012, 1.46, { delay: 0.038 });
         tone(4.015, 0.13, 0.002, 2.2, { delay: 0.077 });
         v.release = 1.9; break;
+      /* ---- bass for house and drum & bass ---- */
+      case 'housesub': { // a sub with a kick's thump at the start: the note drops from two octaves up in 45 ms
+        tone(1, 0.95, 0.002, 0.5, { tail: 0.62 });
+        tone(4, 0.55, 0.001, 0.09, { endHz: hz, sweep: 0.045 });
+        tone(2, 0.13, 0.003, 0.35, { type: 'triangle', tail: 0.06 }); // so it's heard on phone speakers too
+        v.release = 0.12; break;
+      }
+      case 'reese': { // three detuned saws rubbing together over a clean sub, darkening as the note holds
+        const f = filter(v, 'lowpass', Math.min(2400, hz * 14), 1.3, Math.min(900, hz * 6), 1.4);
+        for (const d of [0.993, 1, 1.0072]) tone(d, 0.24, 0.006, 0.6, { type: 'sawtooth', tail: 0.16, filter: d === 1 ? f : filter(v, 'lowpass', Math.min(2400, hz * 14), 1.3, Math.min(900, hz * 6), 1.4) });
+        tone(1, 0.5, 0.004, 0.5, { tail: 0.34 });
+        v.release = 0.14; break;
+      }
+      case '808': { // a long boom that slides down into the note, with a little grit
+        tone(1, 1.0, 0.002, 1.7, { endHz: hz, sweep: 0.07, effects: [overdrive()], ...{} });
+        v.release = 0.22; break;
+      }
       case 'kalimba':
         tone(1, 0.75, 0.0023, 0.98); tone(2, 0.34, 0.0015, 0.40); tone(3, 0.27, 0.0012, 0.23); tone(5, 0.15, 0.001, 0.105);
         hiss(v, { type: 'bandpass', hz: 1480, q: 1.4, peak: 0.32, decay: 0.023 });

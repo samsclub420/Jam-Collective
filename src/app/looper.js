@@ -258,9 +258,9 @@ export function initLooper() {
       $('lv-input-state').textContent = conn ? (Input.label() || 'Connected') : 'Not connected';
       ab.textContent = arec ? (arec.live ? '● Audio' : 'Wait…') : 'Rec audio';
       ir.setAttribute('aria-pressed', String(Boolean(arec))); ab.setAttribute('aria-pressed', String(Boolean(arec)));
-      dialog.querySelectorAll('[data-monitor]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.monitor === '1') === Input.monitoring())));
-      dialog.querySelectorAll('[data-aec]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.aec === '1') === Input.aec())));
-      dialog.querySelectorAll('[data-takeclick]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.takeclick === '1') === takeClick)));
+      document.querySelectorAll('#lv-input [data-monitor]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.monitor === '1') === Input.monitoring())));
+      document.querySelectorAll('#lv-input [data-aec]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.aec === '1') === Input.aec())));
+      document.querySelectorAll('#lv-input [data-takeclick]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.takeclick === '1') === takeClick)));
       // Tell a linked device what our loop holds, so it can show it and mute it from there.
       app.partner?.loopInfo({ running: state !== 'stopped', bars, bpm: loopTempo(),
         layers: layers.map(l => ({ id: l.id, name: l.name, kind: l.kind || l.events[0].r, muted: l.muted || !audible(l),
@@ -553,7 +553,8 @@ export function initLooper() {
       if (peak > 0.0005) { const g = Math.min(32, 0.89 / peak); if (g > 1.05 || g < 0.95) for (let i = 0; i < pcm.length; i++) pcm[i] *= g; }
       if (!audioBpm) audioBpm = a.bpm;
       const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      const l = audioLayer(aid, 'Audio ' + (layers.filter(x => x.kind === 'audio').length + 1), false, ctx().sampleRate, pcm);
+      const kind = app.record?.kind() || 'Audio', same = layers.filter(x => x.kind === 'audio' && x.name.startsWith(kind)).length;
+      const l = audioLayer(aid, kind + ' ' + (same + 1), false, ctx().sampleRate, pcm);
       layers.push(l); AudioStore.put(aid, pcm); persist();
       app.partner?.audioShare(l); // the scheduler starts it within 25 ms, at the right spot in the loop
       update();
@@ -570,7 +571,7 @@ export function initLooper() {
       const pct = Math.max(0, Math.min(100, (db + 60) / 60 * 100));
       meterPct = Math.max(pct, meterPct - 1.5); // jumps up at once, falls back slowly so you can read it
       $('input-level').style.width = Math.round(meterPct) + '%';
-      meterRaf = app.View.is('looper') && $('lv-input').open && Input.connected() ? requestAnimationFrame(meter) : 0;
+      meterRaf = app.View.is('record') && Input.connected() ? requestAnimationFrame(meter) : 0;
     }
     async function fillDevices() {
       const sel = $('input-device'), list = await Input.devices();
@@ -667,11 +668,11 @@ export function initLooper() {
       if (st === 'granted' && store.get('inputWanted', false) === true && !Input.connected()) connectInput().then(refreshPerm);
     });
     $('input-device').addEventListener('change', e => connectInput(e.target.value));
-    dialog.querySelectorAll('[data-monitor]').forEach(b => b.addEventListener('click', () => { Input.setMonitor(b.dataset.monitor === '1'); update(); }));
-    dialog.querySelectorAll('[data-takeclick]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#lv-input [data-monitor]').forEach(b => b.addEventListener('click', () => { Input.setMonitor(b.dataset.monitor === '1'); update(); }));
+    document.querySelectorAll('#lv-input [data-takeclick]').forEach(b => b.addEventListener('click', () => {
       takeClick = b.dataset.takeclick === '1'; store.set('takeClick', takeClick); update();
     }));
-    dialog.querySelectorAll('[data-aec]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#lv-input [data-aec]').forEach(b => b.addEventListener('click', () => {
       const on = b.dataset.aec === '1';
       if (on === Input.aec()) return;
       Input.setAec(on); update();
@@ -800,10 +801,9 @@ export function initLooper() {
         persist(false);
       },
       onView(v) {
+        if (v === 'record') { if (Input.connected() && !meterRaf) meter(); return; }
         if (v !== 'looper') { cancelAnimationFrame(meterRaf); meterRaf = 0; return; }
-        if (matchMedia('(min-width: 900px)').matches) $('lv-input').open = true; // a sidebar on wide screens
         renderTracks();
-        if (Input.connected() && $('lv-input').open && !meterRaf) meter();
       }
     };
   })();

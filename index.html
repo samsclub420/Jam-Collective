@@ -23,6 +23,7 @@
   <span class="logo" aria-hidden="true">J</span>
   <button type="button" class="nav-btn" data-go="looper" aria-label="Studio"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span>Studio</span></button>
   <button type="button" class="nav-btn" data-go="pads" aria-label="Play"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v10M15 4v10"/></svg><span>Play</span></button>
+  <button type="button" class="nav-btn" data-go="record" aria-label="Record"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Record</span></button>
   <button type="button" class="nav-btn" data-go="sounds" aria-label="Sounds"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l10-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></svg><span>Sounds</span></button>
   <button type="button" class="nav-btn" data-go="mixer" aria-label="Mixer"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16M4 14h4M10 8h4M16 16h4"/></svg><span>Mixer</span></button>
   <button type="button" class="nav-btn" data-go="projects" aria-label="Projects"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6l2 2h8v12H4z"/></svg><span>Projects</span></button>
@@ -136,8 +137,34 @@
         <div class="lv-playhead" id="lv-playhead" hidden></div>
       </div>
     </div>
-    <div class="lv-side">
-    <details id="lv-input" class="lv-panel">
+  </section>
+  <section id="view-record" class="view page-view" aria-labelledby="record-title" hidden>
+    <div class="page-head"><span class="eyebrow">Your instruments</span><h2 id="record-title">Record</h2></div>
+    <p class="page-lede">Plug your instrument into your audio interface, pick its input, check the level, then record a take into the loop.</p>
+    <div class="rec-grid">
+      <div class="rec-card rec-level">
+        <div class="rec-card-head"><span class="eyebrow">Level</span><span id="rec-db" class="rec-db">—</span><span id="rec-clip" class="rec-clip" hidden>Too loud</span></div>
+        <div class="rec-meter" aria-hidden="true"><i id="rec-meter-bar"></i><b class="rec-zone"></b></div>
+        <p class="note-small" id="rec-level-tip">Connect an input to see its level.</p>
+      </div>
+      <div class="rec-card rec-tuner">
+        <div class="rec-card-head"><span class="eyebrow">Tuner</span><span id="tuner-hz" class="rec-db"></span></div>
+        <div class="tuner-note" id="tuner-note">—</div>
+        <div class="tuner-scale" aria-hidden="true"><i class="tuner-mid"></i><i id="tuner-needle" class="tuner-needle"></i></div>
+        <p class="note-small" id="tuner-cents">Play one string at a time.</p>
+      </div>
+      <div class="rec-card rec-what">
+        <div class="rec-card-head"><span class="eyebrow">What you're recording</span></div>
+        <div class="rec-kinds" id="rec-kinds" role="group" aria-label="What you're recording"></div>
+        <button type="button" id="rec-take" class="lv-big rec">● Record a take</button>
+        <p class="note-small">A take is one loop long and starts on the next bar 1. Name and edit it in Studio.</p>
+      </div>
+      <div class="rec-card rec-hear">
+        <div class="rec-card-head"><span class="eyebrow">Hearing yourself</span></div>
+        <p class="note-small">For no delay at all, turn on your interface's <b>direct monitor</b> (a knob or switch on the front, often labelled Direct or Monitor) and plug headphones into it. Leave Hear input below off, so you don't hear yourself twice.</p>
+      </div>
+    </div>
+    <details id="lv-input" class="lv-panel rec-panel" open>
       <summary>Audio input <span id="lv-input-state">Not connected</span></summary>
       <div class="audio-in">
         <div class="mic-perm" id="mic-perm"><p class="note-small" id="mic-perm-text"></p>
@@ -148,6 +175,13 @@
         <p id="input-status" class="input-status" role="status"></p>
         <div id="input-panel" hidden>
           <select id="input-device" aria-label="Audio input"></select>
+          <div class="loop-row" id="input-chan-row"><span>Which input<small>On an interface: the socket your instrument is plugged into.</small></span>
+            <div class="seg-btns" role="group" aria-label="Which input of the interface to record">
+              <button class="action" type="button" data-chan="1">Input 1</button>
+              <button class="action" type="button" data-chan="2">Input 2</button>
+              <button class="action" type="button" data-chan="mix">Both</button>
+            </div>
+          </div>
           <div class="input-meter" aria-hidden="true"><i id="input-level"></i></div>
           <div class="loop-row"><span>Input boost<small>Raise it if the level bar barely moves.</small></span>
             <select id="input-boost" aria-label="Input boost">
@@ -186,7 +220,6 @@
         </div>
       </div>
     </details>
-    </div>
   </section>
   <section id="view-sounds" class="view page-view" aria-labelledby="sounds-title" hidden>
     <div class="page-head"><span class="eyebrow">Library</span><h2 id="sounds-title">Sounds</h2></div>

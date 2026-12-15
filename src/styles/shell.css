@@ -466,3 +466,39 @@ body[data-studio="song"] .song-panel{display:flex;flex-direction:column;gap:18px
   .take-group{gap:6px}
   .take-group .action{padding:0 12px;font-size:12.5px}
 }
+
+/* ================= Record ================= */
+#view-record>*{max-width:980px}
+.rec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:16px}
+.rec-card{border:1px solid var(--line);border-radius:20px;background:var(--case);padding:18px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.rec-card-head{display:flex;align-items:baseline;gap:10px}
+.rec-card-head .eyebrow{margin-right:auto}
+.rec-db{font:500 15px/1 var(--sans);color:var(--soft)}
+.rec-clip{font:700 10.5px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#1F0C07;background:var(--rec);padding:5px 8px;border-radius:999px}
+.rec-meter{position:relative;height:16px;border-radius:999px;background:#0C0C0D;border:1px solid var(--line);overflow:hidden}
+.rec-meter i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:999px;background:linear-gradient(90deg,#6E6654,#D9BC8C 70%,#E86A50 98%);transition:width .05s linear}
+.rec-zone{position:absolute;top:0;bottom:0;left:70%;width:20%;border-left:1px dashed rgba(217,188,140,.6);border-right:1px dashed rgba(232,106,80,.6);pointer-events:none}
+.tuner-note{font:400 64px/1 var(--serif);color:var(--text);text-align:center;min-height:64px}
+.tuner-scale{position:relative;height:28px;border-radius:999px;background:linear-gradient(90deg,rgba(232,106,80,.18),rgba(217,188,140,.25) 45%,rgba(217,188,140,.25) 55%,rgba(232,106,80,.18));border:1px solid var(--line)}
+.tuner-mid{position:absolute;left:50%;top:4px;bottom:4px;width:2px;margin-left:-1px;background:rgba(243,239,230,.4)}
+.tuner-needle{position:absolute;left:50%;top:-4px;bottom:-4px;width:4px;margin-left:-2px;border-radius:2px;background:var(--rec);transition:left .08s linear}
+.tuner-needle[data-ok="true"]{background:var(--accent);box-shadow:0 0 12px rgba(217,188,140,.7)}
+#tuner-cents{text-align:center}
+.rec-kinds{display:flex;flex-wrap:wrap;gap:6px}
+.rec-kind{min-height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--soft);font:500 12.5px/1 var(--sans)}
+.rec-kind[aria-pressed="true"]{background:var(--text);border-color:var(--text);color:var(--bg)}
+#rec-take{align-self:flex-start;min-height:46px;padding:0 24px}
+#rec-take[aria-pressed="true"]{background:var(--rec);border-color:var(--rec);color:#1F0C07}
+.rec-hear .note-small{font-size:13px;line-height:1.55;color:var(--soft)}
+.rec-hear b{color:var(--text);font-weight:600}
+#view-record .rec-panel{background:var(--case);border:1px solid var(--line);border-radius:20px;padding:6px 20px}
+#view-record .rec-panel>summary{pointer-events:none}
+#view-record .rec-panel>summary::before{display:none}
+#input-chan-row .action:disabled{opacity:.3}
+@media (max-width:899px){
+  .rec-grid{grid-template-columns:minmax(0,1fr)}
+  .tuner-note{font-size:52px;min-height:52px}
+}
+/* Studio has no side column now: input settings live in Record */
+@media (min-width:900px){ .looper-view{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:420px){ .nav-btn span{font-size:9.5px} }

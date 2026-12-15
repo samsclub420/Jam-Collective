@@ -19,6 +19,8 @@ export const Input = (() => {
     }
   });`;
   let stream, track, src, node, sink, monitor, analyser, loaded, chunks = [], on = false, monitorOn = false;
+  // Which input of an interface to record: '1', '2' or 'mix' (both, averaged). Phone and laptop mics have just one.
+  let channel = ['1', '2', 'mix'].includes(store.get('inputChannel', '1')) ? store.get('inputChannel', '1') : '1', splitter, pick;
   // The browser's echo cancelling. It keeps adapting and dulls sustained notes after a second or two, so it's opt-in.
   let aec = store.get('inputAec2', false) === true;
   // Raw phone and laptop mics are quiet without call processing. Boost before everything else.
@@ -44,7 +46,7 @@ export const Input = (() => {
     let fellBack = false;
     const constraints = { audio: {
       deviceId: want ? { exact: want } : undefined,
-      echoCancellation: aec, noiseSuppression: false, autoGainControl: false } };
+      echoCancellation: aec, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } };
     session('play-and-record');
     const ask = async () => {
       try { return await navigator.mediaDevices.getUserMedia(constraints); }
@@ -66,8 +68,11 @@ export const Input = (() => {
     if (!fellBack) { try { store.set('inputDevice', track.getSettings().deviceId || ''); store.set('inputDeviceName', track.label || ''); } catch {} }
     store.set('inputWanted', true);
     src = ctx.createMediaStreamSource(stream);
-    boost = ctx.createGain(); boost.gain.value = Math.pow(10, boostDb / 20); src.connect(boost);
-    analyser = ctx.createAnalyser(); analyser.fftSize = 512; boost.connect(analyser);
+    splitter = ctx.createChannelSplitter(2); src.connect(splitter);
+    pick = ctx.createGain(); pick.channelCount = 1; pick.channelCountMode = 'explicit'; pick.channelInterpretation = 'speakers';
+    route();
+    boost = ctx.createGain(); boost.gain.value = Math.pow(10, boostDb / 20); pick.connect(boost);
+    analyser = ctx.createAnalyser(); analyser.fftSize = 4096; boost.connect(analyser); // long enough for a low E string
     monitor = ctx.createGain(); monitor.gain.value = monitorOn ? 1 : 0;
     boost.connect(monitor); monitor.connect(Engine.clickOut());
     if (ctx.audioWorklet && window.AudioWorkletNode) {
@@ -86,8 +91,8 @@ export const Input = (() => {
   function disconnect() {
     on = false; chunks = [];
     if (stream) stream.getTracks().forEach(t => t.stop());
-    for (const x of [src, boost, node, sink, monitor, analyser]) { try { x && x.disconnect(); } catch {} }
-    stream = track = src = boost = node = sink = monitor = analyser = null;
+    for (const x of [src, splitter, pick, boost, node, sink, monitor, analyser]) { try { x && x.disconnect(); } catch {} }
+    stream = track = src = splitter = pick = boost = node = sink = monitor = analyser = null;
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   }
   function capture(flag) {
@@ -132,6 +137,17 @@ export const Input = (() => {
     try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch { return []; }
   }
   function setAec(b) { aec = b; store.set('inputAec2', b); }
+  const channels = () => { try { return track?.getSettings().channelCount || src?.channelCount || 1; } catch { return 1; } };
+  // Send the chosen input on to the rest of the chain. A one-channel input always uses its only channel.
+  function route() {
+    if (!src || !pick) return;
+    try { src.disconnect(pick); } catch {} try { splitter.disconnect(); } catch {}
+    const c = channels() < 2 ? '1' : channel;
+    if (c === 'mix') src.connect(pick); else splitter.connect(pick, c === '2' ? 1 : 0);
+  }
+  function setChannel(c) { if (!['1', '2', 'mix'].includes(c)) return; channel = c; store.set('inputChannel', c); route(); }
+  // The latest input as a waveform, for the tuner.
+  const wave = buf => { if (!analyser) return false; analyser.getFloatTimeDomainData(buf); return true; };
   function setBoost(db) {
     boostDb = db; store.set('inputBoost', db);
     const ctx = Engine.ctx();
@@ -149,6 +165,7 @@ export const Input = (() => {
     } catch { return 'unknown'; }
   }
   return { connect, disconnect, capture, take, latency, level, setMonitor, devices, setAec, aec: () => aec, setBoost, boost: () => boostDb,
+    setChannel, channel: () => channel, channels, wave,
     permission, onPermission: f => permListeners.push(f),
     connected: () => Boolean(stream), monitoring: () => monitorOn, label: () => (track && track.label) || '',
     deviceId: () => track && track.getSettings ? track.getSettings().deviceId : '' };
