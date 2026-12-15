@@ -15,6 +15,14 @@ export function initDrawer() {
   const box = $('drawer-keys'), name = $('drawer-name'), sub = $('drawer-sub');
   const BLACK = [1, 3, 6, 8, 10], PITCH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
   const held = new Map(); // pointer id -> { key, n, role, k }
+  // Typing on the computer keyboard like a piano (Keys and Bass): A S D F… are the white keys, W E T Y U O P the black ones
+  const TYPE = { KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11, KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16, Quote: 17 };
+  const TYPE_LABEL = []; for (const [code, i] of Object.entries(TYPE)) TYPE_LABEL[i] = code === 'Semicolon' ? ';' : code === 'Quote' ? '’' : code.slice(3);
+  app.typing = {
+    has: code => code in TYPE,
+    on(code) { const n = (app.octave + 2) * 12 + TYPE[code]; if (n < 0 || n > 127) return; on('kb' + code, n, box.querySelector('[data-n="' + n + '"]')); },
+    off(code) { off('kb' + code); },
+  };
   let shownFor = '';
 
   function on(id, n, el) {
@@ -59,6 +67,8 @@ export function initDrawer() {
       b.setAttribute('aria-label', 'Play ' + PITCH[pc] + (Math.floor(n / 12) - 1));
       if (BLACK.includes(pc)) { b.className = 'pk black'; b.style.left = 'calc(' + (w / 15 * 100) + '% - 1.6%)'; blacks.push(b); }
       else { b.className = 'pk white'; if (pc === 0) b.textContent = 'C' + (Math.floor(n / 12) - 1); whites.push(b); w++; }
+      b.dataset.n = n;
+      const letter = TYPE_LABEL[n - base]; if (letter) { const t = document.createElement('i'); t.className = 'pk-key'; t.textContent = letter; b.append(t); } // the computer key that plays it
       bind(b, n);
     }
     box.className = 'drawer-keys piano';

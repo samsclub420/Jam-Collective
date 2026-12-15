@@ -329,7 +329,11 @@ export function initSong() {
       if (ev.target.classList.contains('arr-auto-pt')) i = +ev.target.dataset.i;
       else { // a new point on the line, at the line's level there
         const p = autoPoint(ev, svg); p.v = +autoAt(t, p.at).toFixed(3);
-        t.auto = [...(t.auto || []).filter(x => Math.abs(x.at - p.at) > 1e-6), p].sort((a, b) => a.at - b.at); i = t.auto.indexOf(p);
+        const first = !(t.auto || []).length;
+        t.auto = [...(t.auto || []).filter(x => Math.abs(x.at - p.at) > 1e-6), p];
+        // the first point comes with a bar of 100% either side, so pulling it changes just that spot, not the whole track
+        if (first) { if (p.at >= 4) t.auto.push({ at: p.at - 4, v: 1 }); t.auto.push({ at: p.at + 4, v: 1 }); }
+        t.auto.sort((a, b) => a.at - b.at); i = t.auto.indexOf(p);
       }
       autoDrag = { t, p: t.auto[i], svg, moved: false };
       try { svg.setPointerCapture(ev.pointerId); } catch {}
@@ -454,9 +458,17 @@ export function initSong() {
       if (ev.button !== 0 || rec) return;
       if (ev.target.closest('.arr-head,.arr-corner')) return;
       const rg = ev.target.closest('.arr-rg'), lane = ev.target.closest('.arr-lane');
-      if (ev.target.closest('#arr-ruler')) { setStart(beatAt(ev)); return; }
+      document.activeElement?.blur?.(); // so Space plays straight after
+      if (ev.target.closest('#arr-ruler,.arr-start,.arr-ph') || (!rg && lane && !ev.target.closest('.arr-auto-hit,.arr-auto-pt'))) { // press and drag the playhead: on the ruler, on the line itself, or on empty track space
+        if (!ev.target.closest('#arr-ruler,.arr-start,.arr-ph')) sel = null;
+        ev.preventDefault(); scrub = { was: playing && !rec };
+        if (scrub.was) stop();
+        startAt = snapTo(beatAt(ev)); placeHeads(null); timeEl.textContent = barBeat(startAt); pos.textContent = posText(startAt);
+        try { grid.setPointerCapture(ev.pointerId); } catch {}
+        return;
+      }
       if (ev.target.closest('#arr-marks')) { if (!ev.target.closest('.arr-mark')) addMarker(snapTo(beatAt(ev))); return; }
-      if (!rg) { if (lane) { sel = null; setStart(beatAt(ev)); } return; }
+      if (!rg) return;
       const ti = +lane.dataset.ti, t = song.tracks[ti], r = t?.regions.find(x => x.id === rg.dataset.rid); if (!r) return;
       ev.preventDefault();
       sel = { t, r };
@@ -467,7 +479,9 @@ export function initSong() {
       grid.querySelectorAll('.arr-rg.sel').forEach(x => x.classList.remove('sel')); rg.classList.add('sel');
       paintRegionTools();
     });
+    let scrub = null;
     grid.addEventListener('pointermove', ev => {
+      if (scrub) { startAt = snapTo(beatAt(ev)); placeHeads(null); timeEl.textContent = barBeat(startAt); pos.textContent = posText(startAt); return; }
       if (!drag) return;
       const dx = ev.clientX - drag.cx, dy = ev.clientY - drag.cy;
       if (!drag.live) {
@@ -490,7 +504,10 @@ export function initSong() {
       }
       render();
     });
-    const endDrag = () => { if (!drag) return; const d = drag; drag = null; if (d.live) commit(); else render(); };
+    const endDrag = () => {
+      if (scrub) { const was = scrub.was; scrub = null; render(); if (was) play(); return; } // carry on from where you let go
+      if (!drag) return; const d = drag; drag = null; if (d.live) commit(); else render();
+    };
     grid.addEventListener('pointerup', endDrag);
     grid.addEventListener('pointercancel', endDrag);
     grid.addEventListener('dblclick', ev => {
@@ -821,7 +838,8 @@ export function initSong() {
 
     /* ---- keys on Song: Space, Delete, ⌘D, ⌘Z / ⇧⌘Z, ⌘S ---- */
     document.addEventListener('keydown', e => {
-      if (!app.View?.is('song') || e.target.closest?.('input,select,textarea') || document.querySelector('dialog[open]')) return;
+      const typing = e.target.closest?.('textarea,select,[contenteditable]') || (e.target.matches?.('input') && !/^(range|checkbox|radio|button)$/.test(e.target.type));
+      if (!app.View?.is('song') || typing || document.querySelector('dialog[open]')) return;
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       if (mod && k === 'z') { e.preventDefault(); e.stopImmediatePropagation(); (e.shiftKey ? redo : undo)(); return; }
       if (mod && k === 'd' && sel) { e.preventDefault(); e.stopImmediatePropagation(); $('rg-dup').click(); return; }

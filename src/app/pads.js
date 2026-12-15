@@ -179,9 +179,13 @@ export function initPads() {
     return null;
   }
   document.addEventListener('keydown', e => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest('input,select,dialog')) return;
-    if (e.target.closest('.pad') && (e.key === ' ' || e.key === 'Enter')) return; // a focused pad plays itself
-    const k = KEYS.indexOf(e.key.toLowerCase());
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input,select,dialog')) return;
+    if (e.target.closest?.('.pad') && (e.key === ' ' || e.key === 'Enter')) return; // a focused pad plays itself
+    if (app.role === 'synth' && !e.shiftKey) { // Keys and Bass: the keyboard is a piano; Z and X change octave
+      if (app.typing?.has(e.code)) { e.preventDefault(); if (!e.repeat) { Engine.unlock(); app.typing.on(e.code); } return; }
+      if (e.code === 'KeyZ' || e.code === 'KeyX') { e.preventDefault(); if (!e.repeat) shiftOctave(e.code === 'KeyZ' ? -1 : 1); return; }
+    }
+    const k = app.role === 'drums' ? KEYS.indexOf(e.key.toLowerCase()) : -1; // Drums: the 4×4 pads
     if (k >= 0 && !e.shiftKey) {
       e.preventDefault();
       if (!e.repeat) { Engine.unlock(); press(order[k], 'kb' + k); }
@@ -196,7 +200,10 @@ export function initPads() {
     enable();
     act();
   });
-  document.addEventListener('keyup', e => { const k = KEYS.indexOf(e.key.toLowerCase()); if (k >= 0) release('kb' + k); });
+  document.addEventListener('keyup', e => {
+    if (app.typing?.has(e.code)) app.typing.off(e.code);
+    const k = KEYS.indexOf(e.key.toLowerCase()); if (k >= 0) release('kb' + k);
+  });
 
   /* ---- tuning ---- */
   function noteAt(i, oct) {

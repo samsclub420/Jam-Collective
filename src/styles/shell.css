@@ -1323,3 +1323,16 @@ body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-reado
 .arr-head{z-index:6}
 .arr-corner{z-index:8}
 .arr-ph,.arr-start{z-index:5} /* same level as the ruler but later on the page, so the playhead still shows across the ruler */
+/* the computer key that plays each piano key */
+.pk{position:relative}
+.pk-key{position:absolute;left:0;right:0;bottom:22px;text-align:center;font:600 10px/1 var(--sans);font-style:normal;color:rgba(12,12,13,.45);pointer-events:none}
+.pk.black .pk-key{bottom:6px;color:rgba(243,239,230,.55)}
+/* Play screen: pads show their letter only for Drums (Keys & Bass type like a piano) */
+body[data-instrument="synth"] .pad-key{visibility:hidden}
+.arr-ruler{cursor:ew-resize}
+/* the playhead can be grabbed and dragged (a wider grab area than the 2px line) */
+.arr-start,.arr-ph{pointer-events:auto;cursor:ew-resize}
+.arr-start::after,.arr-ph::after{content:"";position:absolute;top:0;bottom:0;left:-8px;width:18px}
+.arr-start::before{border-top-width:10px;left:-6px;border-left-width:7px;border-right-width:7px}
+.arr-lane{cursor:text}
+.arr-lane .arr-rg{cursor:grab}
