@@ -226,6 +226,7 @@ export function initPads() {
       const label = app.role === 'drums' ? selected.drums.labels[i] : pitchLabel(notes[i]);
       const pad = pads[i];
       pad.style.setProperty('--pad-color', colors[i >> 2]);
+      pad.style.setProperty('--neon', 'hsl(' + Math.round((195 + i * 360 / 16) % 360) + ' 92% 62%)'); // each pad its own colour, a spectrum across the grid (the phone's look)
       lamps[i].style.setProperty('--pad-color', colors[i >> 2]);
       pad.querySelector('.pad-label').textContent = label;
       pad.dataset.long = String(Math.max(...label.split(/\s+/).map(w => w.length)) >= 9); // long single words get a smaller size on phones

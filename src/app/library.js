@@ -67,6 +67,35 @@ export function initLibrary() {
       nameIn.value = typed || (lp.saved()?.name ?? '');
       return save(false);
     }
+    // ＋ New loop in Make: a fresh, empty loop in one tap. Unsaved changes get one clear question: save, don't, or cancel.
+    const nlDlg = $('newloop-dialog');
+    function freshLoop(saved) {
+      looper().newLoop();
+      $('studio-name').dataset.for = ''; $('studio-name').value = '';
+      refresh(); app.View.show('looper');
+      app.library.say(saved ? 'Saved “' + saved + '”. New loop: tap ● Record (or Enter) and play.' : 'New loop: tap ● Record (or Enter) and play.');
+      const n = $('room-notice'); if (n) n.textContent = saved ? 'Saved “' + saved + '”. Fresh loop ready.' : 'Fresh loop ready.';
+    }
+    $('studio-new').addEventListener('click', () => {
+      const lp = looper();
+      if (lp.busy()) { say('Finish recording first.', true); return; }
+      if (lp.state() !== 'stopped') lp.togglePlay();
+      if (!lp.layers().length || !lp.dirty()) { freshLoop(null); return; } // nothing to lose
+      const s = lp.saved();
+      $('newloop-text').textContent = s ? 'Your changes to “' + s.name + '” aren’t saved yet.' : 'This loop isn’t saved yet.';
+      $('newloop-save').textContent = s ? 'Save “' + s.name + '”, then start new' : 'Save it, then start new';
+      nlDlg.showModal();
+    });
+    $('newloop-save').addEventListener('click', async () => {
+      nlDlg.close();
+      await quickSave();
+      const s = looper().saved(); if (!s || looper().dirty()) return; // the save didn't happen (it says why)
+      freshLoop(s.name);
+    });
+    $('newloop-discard').addEventListener('click', () => { nlDlg.close(); freshLoop(null); });
+    $('newloop-cancel').addEventListener('click', () => nlDlg.close());
+    nlDlg.querySelector('.close').addEventListener('click', () => nlDlg.close());
+
     // Studio's "Add to song": save the loop (if it has changes), then put it in the song as the next part
     $('add-to-song').addEventListener('click', async () => {
       const lp = looper();

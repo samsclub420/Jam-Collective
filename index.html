@@ -88,6 +88,7 @@
     <div class="studio-bar">
       <input type="text" id="studio-name" class="studio-name" maxlength="60" placeholder="Name this loop" aria-label="Loop name" enterkeyhint="done" autocomplete="off">
       <button type="button" id="studio-save" class="action studio-save" title="Save this loop (⌘S)">Save</button>
+      <button type="button" id="studio-new" class="action studio-new" title="Start a fresh, empty loop">＋ New loop</button>
       <span class="studio-sum" id="studio-sum"></span>
       <div class="studio-actions">
         <button type="button" id="add-to-song" class="action add-to-song" title="Save this loop and add it to your song as the next part">＋ Add to song</button>
@@ -476,6 +477,15 @@
     </div>
   </div>
   <div class="form-actions"><span class="smx-busy" id="smx-busy" role="status"></span><button type="button" class="action" id="smx-reset">Reset</button><button type="button" class="action primary" id="smx-done">Done</button></div>
+</dialog>
+<dialog id="newloop-dialog" class="newloop-dialog" aria-labelledby="newloop-title">
+  <div class="dialog-title"><h2 id="newloop-title">Start a new loop?</h2><button type="button" class="close" aria-label="Cancel">×</button></div>
+  <p class="note-small" id="newloop-text">This loop has changes that aren’t saved yet.</p>
+  <div class="newloop-choices">
+    <button type="button" class="action primary" id="newloop-save">Save it, then start new</button>
+    <button type="button" class="action" id="newloop-discard">Start new without saving</button>
+    <button type="button" class="action" id="newloop-cancel">Cancel</button>
+  </div>
 </dialog>
 <dialog id="song-pick-dialog" class="song-pick-dialog" aria-labelledby="song-pick-title">
   <div class="dialog-title"><h2 id="song-pick-title">Add a part</h2><button type="button" class="close" aria-label="Close">×</button></div>
