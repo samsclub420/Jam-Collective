@@ -313,7 +313,8 @@ export const Engine = (() => {
         v.release = 0.14; break;
       }
       case '808': { // a long boom that slides down into the note, with a little grit
-        tone(1, 1.0, 0.002, 1.7, { endHz: hz, sweep: 0.07, effects: [overdrive()], ...{} });
+        tone(1.6, 1.0, 0.002, 1.7, { endHz: hz, sweep: 0.07 });
+        tone(3.2, 0.14, 0.002, 0.9, { endHz: hz * 2, sweep: 0.07, type: 'triangle' }); // its upper edge, for small speakers
         v.release = 0.22; break;
       }
       case 'kalimba':

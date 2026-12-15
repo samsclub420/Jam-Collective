@@ -28,7 +28,8 @@ export function initPads() {
     ],
     synth: [
       { id: 'strings', name: 'Velvet Strings' }, { id: 'lead', name: 'Fuzz Lead' },
-      { id: 'glass', name: 'Glass Chimes' }, { id: 'kalimba', name: 'Picked Bass' }
+      { id: 'glass', name: 'Glass Chimes' }, { id: 'kalimba', name: 'Picked Bass' },
+      { id: 'housesub', name: 'House Sub', octave: 1 }, { id: 'reese', name: 'Reese Bass', octave: 1 }, { id: '808', name: '808 Bass', octave: 1 }
     ]
   };
   const colors = ['#D9BC8C', '#9FB4C7', '#B9A6C9', '#E2A27E'];
@@ -240,7 +241,7 @@ export function initPads() {
     e.target.blur(); // hand the keyboard back to the pads
     const s = catalogs[app.role].find(x => x.id === e.target.value);
     if (!s || s === selected[app.role]) return;
-    releaseAll(); selected[app.role] = s; renderPads(); save(); enable();
+    releaseAll(); selected[app.role] = s; renderPads(); save(); enable(); toOctave(s);
     if (s.pack) app.packs?.load(s.pack);
   });
   for (const name of ['drums', 'synth']) $(name).addEventListener('click', () => {
@@ -279,11 +280,18 @@ export function initPads() {
     if (app.role === 'synth') showInstrument();
     if (selected.synth.pack) app.packs?.load(selected.synth.pack);
   }
+  // Bass sounds start low: picking one moves the pads to its octave.
+  function toOctave(s) {
+    if (!Number.isInteger(s.octave) || app.octave === s.octave) return;
+    app.octave = s.octave; $('octave').value = String(s.octave);
+    updateOctaves(); renderPads(); save(); app.partner?.shareSettings();
+  }
   function selectSound(role, id) {
     const s = catalogs[role].find(x => x.id === id); if (!s) return;
     releaseAll();
     if (app.role !== role) { app.role = role; selected[role] = s; showInstrument(); app.partner?.shareSettings(); }
     else { selected[role] = s; showInstrument(); }
+    toOctave(s);
     if (s.pack) app.packs?.load(s.pack);
     enable();
   }
