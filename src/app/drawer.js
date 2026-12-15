@@ -37,11 +37,15 @@ export function initDrawer() {
     const ev = { r: role, k, n };
     app.looper?.noteOn(key, ev); app.song?.noteOn(key, ev);
     app.partner?.note('on', role, k, role === 'drums' ? 36 + n : n);
-    held.set(id, { key, n, role, k, el }); el?.classList.add('down');
+    held.set(id, { key, n, role, k, el }); light(n, true);
   }
+  // a key lights on both pianos (Make's panel and Play's big one); drum pads by their number
+  function light(n, on) { document.querySelectorAll('.pk[data-n="' + n + '"],.dpad[data-n="' + n + '"]').forEach(x => x.classList.toggle('down', on)); }
+  // notes from the loop light the keys briefly, like the pads used to
+  app.flashNote = n => { light(n, true); setTimeout(() => { if (![...held.values()].some(h => h.n === n)) light(n, false); }, 160); };
   function off(id) {
     const h = held.get(id); if (!h) return;
-    held.delete(id); h.el?.classList.remove('down');
+    held.delete(id); if (![...held.values()].some(x => x.n === h.n)) light(h.n, false);
     app.looper?.noteOff(h.key); app.song?.noteOff(h.key);
     if (h.role !== 'drums') { Engine.synthOff(h.n); app.partner?.note('off', h.role, h.k, h.n); }
   }
@@ -60,30 +64,41 @@ export function initDrawer() {
     if (app.role === 'drums') {
       const labels = (app.catalogs.drums.find(k => k.id === s.id) || app.catalogs.drums[0]).labels;
       box.className = 'drawer-keys pads';
-      box.replaceChildren(...labels.map((l, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'dpad'; b.textContent = l; b.setAttribute('aria-label', 'Play ' + l); bind(b, i); return b; }));
+      box.replaceChildren(...labels.map((l, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'dpad'; b.dataset.n = i; b.textContent = l; b.setAttribute('aria-label', 'Play ' + l); bind(b, i); return b; }));
       return;
     }
-    // a two-octave piano: white keys in a row, black keys laid over them
+    piano(box, 'drawer-keys piano');
+  }
+  // a two-octave piano: white keys in a row, black keys laid over them, each showing the computer key that plays it
+  function piano(container, cls) {
     const base = (app.octave + 2) * 12, whites = [], blacks = [];
     let w = 0;
     for (let n = base; n < base + 25; n++) {
       const pc = n % 12, b = document.createElement('button'); b.type = 'button';
       b.setAttribute('aria-label', 'Play ' + PITCH[pc] + (Math.floor(n / 12) - 1));
       if (BLACK.includes(pc)) { b.className = 'pk black'; b.style.left = 'calc(' + (w / 15 * 100) + '% - 1.6%)'; blacks.push(b); }
-      else { b.className = 'pk white'; if (pc === 0) b.textContent = 'C' + (Math.floor(n / 12) - 1); whites.push(b); w++; }
+      else { b.className = 'pk white'; if (pc === 0) { const c = document.createElement('span'); c.className = 'pk-c'; c.textContent = 'C' + (Math.floor(n / 12) - 1); b.append(c); } whites.push(b); w++; }
       b.dataset.n = n;
-      const letter = TYPE_LABEL[n - base]; if (letter) { const t = document.createElement('i'); t.className = 'pk-key'; t.textContent = letter; b.append(t); } // the computer key that plays it
+      const letter = TYPE_LABEL[n - base]; if (letter) { const t = document.createElement('i'); t.className = 'pk-key'; t.textContent = letter; b.append(t); }
       bind(b, n);
     }
-    box.className = 'drawer-keys piano';
-    box.replaceChildren(...whites, ...blacks);
+    container.className = cls;
+    container.replaceChildren(...whites, ...blacks);
+    for (const n of new Set([...held.values()].map(h => h.n))) light(n, true);
+  }
+  // Play's big piano, for Keys and Bass
+  let playFor = '';
+  function renderPlay() {
+    const s = app.currentSound(), key = s.id + '|' + app.role + '|' + app.octave;
+    if (app.role === 'drums' || key === playFor) return;
+    playFor = key; piano($('play-piano'), 'play-piano');
   }
   document.querySelectorAll('#drawer [data-fam]').forEach(b => b.addEventListener('click', () => $({ drums: 'drums', bass: 'bass', keys: 'synth' }[b.dataset.fam]).click()));
   $('drawer-pick').addEventListener('click', () => $('sound-btn').click());
   $('drawer-down').addEventListener('click', () => $('oct-down').click());
   $('drawer-up').addEventListener('click', () => $('oct-up').click());
   // follow the sound, family and octave chosen anywhere in the app: at once when they change, and a slow check as a safety net
-  app.onInstrument = () => { if (!document.hidden) render(); };
+  app.onInstrument = () => { if (!document.hidden) { render(); renderPlay(); } };
   setInterval(() => { if (!document.hidden && app.View?.is('looper')) render(); }, 1500);
   window.addEventListener('blur', () => { for (const id of [...held.keys()]) off(id); });
 

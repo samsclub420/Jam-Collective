@@ -153,8 +153,12 @@ export function initPads() {
     $('meter').append(lamp); lamps.push(lamp);
   }
   /* ---- computer keyboard: pads on 1234 / QWER / ASDF / ZXCV, plus control keys ---- */
+  // ← →: the previous or next sound in the family you're on (kits on Drums, basses on Bass, keys on Keys), downloaded ones included
   function stepPreset(d) {
-    const list = catalogs[app.role], i = list.indexOf(selected[app.role]);
+    const fam = familyOf(selected[app.role]);
+    const list = app.role === 'drums' ? catalogs.drums : catalogs.synth.filter(s => (s.family === 'bass') === (fam === 'bass'));
+    if (!list.length) return;
+    const i = Math.max(0, list.indexOf(selected[app.role]));
     const sel = $('preset');
     sel.value = list[(i + d + list.length) % list.length].id;
     sel.dispatchEvent(new Event('change'));
@@ -269,7 +273,7 @@ export function initPads() {
     enable();
   });
   for (const [btn, fam] of [['bass', 'bass'], ['synth', 'keys']]) $(btn).addEventListener('click', () => {
-    if (app.role === 'synth' && familyOf(selected.synth) === fam) { releaseAll(); $('tuning-dialog').showModal(); enable(); return; } // tap again to tune
+    if (app.role === 'synth' && familyOf(selected.synth) === fam) { enable(); return; } // already there (Tune is its own button)
     const list = catalogs.synth.filter(s => (s.family === 'bass') === (fam === 'bass'));
     const pick = list.find(s => s.id === lastSound[fam]) || list[0];
     if (pick) selectSound('synth', pick.id);

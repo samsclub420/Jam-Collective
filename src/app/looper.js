@@ -125,6 +125,7 @@ export function initLooper() {
         app.partner?.note('on', e.r, e.k, note, true);
         if (e.r === 'synth') setTimeout(() => app.partner?.note('off', e.r, e.k, note, true), dur * 1000);
         if (e.r !== app.role) return;
+        if (e.r === 'synth') app.flashNote?.(e.n);
         const i = e.r === 'drums' ? e.n : app.notes.indexOf(e.n);
         if (i >= 0) app.flash(i, 'loop');
       }, (t - c.currentTime) * 1000);
