@@ -50,7 +50,7 @@ export function initDrawer() {
     const ev = { r: role, k, n };
     app.looper?.noteOn(key, ev); app.song?.noteOn(key, ev);
     app.partner?.note('on', role, k, role === 'drums' ? 36 + n : n);
-    held.set(id, { key, n, role, k, el }); light(n, true);
+    held.set(id, { key, n, role, k, el }); light(n, true); app.padHold?.(role, n, true); // its pad stays lit while held
   }
   // a key lights on both pianos (Make's panel and Play's big one); drum pads by their number
   function light(n, on) { document.querySelectorAll('.pk[data-n="' + n + '"],.dpad[data-n="' + n + '"]').forEach(x => x.classList.toggle('down', on)); }
@@ -59,6 +59,7 @@ export function initDrawer() {
   function off(id) {
     const h = held.get(id); if (!h) return;
     held.delete(id); if (![...held.values()].some(x => x.n === h.n)) light(h.n, false);
+    app.padHold?.(h.role, h.n, false);
     app.looper?.noteOff(h.key); app.song?.noteOff(h.key);
     if (h.role !== 'drums') { Engine.synthOff(h.n); app.partner?.note('off', h.role, h.k, h.n); }
   }
@@ -70,7 +71,7 @@ export function initDrawer() {
   function render() {
     const s = app.currentSound(), fam = app.familyOf(s), key = s.id + '|' + app.role + '|' + app.octave + '|' + app.key + '|' + app.scale + '|' + stay;
     name.textContent = s.name;
-    sub.textContent = fam === 'drums' ? 'Drum kit · click a pad' : (fam === 'bass' ? 'Bass' : 'Keys') + ' · octave ' + app.octave + ' · click the keys';
+    sub.textContent = fam === 'drums' ? 'Drum kit · click a pad' : (fam === 'bass' ? 'Bass' : 'Keys') + ' · octave ' + (app.octave + 1) + ' · click the keys'; // shown like the note names (middle C = C4)
     document.querySelectorAll('#drawer [data-fam]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.fam === fam)));
     if (key === shownFor) return;
     shownFor = key;

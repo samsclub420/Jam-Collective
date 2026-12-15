@@ -41,7 +41,10 @@ export function initPads() {
   const colors = ['#D9BC8C', '#9FB4C7', '#B9A6C9', '#E2A27E'];
   const KEYS = '1234qwerasdfzxcv'; // laptop keys follow the visual grid, top row first
   const number = i => String(i + 1).padStart(2, '0');
-  const pitchLabel = n => pitches[n % 12] + (Math.floor(n / 12) - 2);
+  // Note names: standard, middle C (MIDI 60) = C4, the same as the note editor, the piano and the tuner.
+  const pitchLabel = n => pitches[n % 12] + (Math.floor(n / 12) - 1);
+  // The octave as shown: the octave the lowest pad's C is in (app.octave is the stored setting, one lower)
+  const shownOct = o => o + 1;
 
   /* ---- settings: URL > saved > defaults. ?home=1 restores the last session. ---- */
   const params = new URLSearchParams(location.search);
@@ -93,7 +96,7 @@ export function initPads() {
     if (--counts[i] > 0) return;
     app.looper?.noteOff(i); app.song?.noteOff(i);
     if (app.role === 'synth') { Engine.synthOff(notes[i]); app.partner?.note('off', app.role, selected[app.role].id, notes[i]); }
-    pads[i].classList.remove('held');
+    if (!kbdHeld.get(i)) pads[i].classList.remove('held'); // a key may still hold it
     if (!pads[i].classList.contains('pulse')) lamps[i].classList.remove('lit');
   }
   function flash(i, cls) {
@@ -106,7 +109,17 @@ export function initPads() {
       if (!counts[i]) lamps[i].classList.remove('lit');
     }, cls === 'remote' || cls === 'loop' ? 120 : 42);
   }
+  // A key held on the computer keyboard (or the piano) holds its pad down too, lit until you let go
+  const kbdHeld = new Map(); // pad -> how many keys hold it
+  function padHold(role, n, on) {
+    if (role !== app.role) return;
+    const i = role === 'drums' ? n : notes.indexOf(n); if (i < 0 || i > 15) return;
+    const c = Math.max(0, (kbdHeld.get(i) || 0) + (on ? 1 : -1)); kbdHeld.set(i, c);
+    if (c) { pads[i].classList.add('held'); lamps[i].classList.add('lit'); }
+    else if (!counts[i]) { pads[i].classList.remove('held'); if (!pads[i].classList.contains('pulse')) lamps[i].classList.remove('lit'); }
+  }
   function releaseAll() {
+    kbdHeld.clear();
     app.partner?.silence();
     owners.clear(); counts.fill(0);
     Engine.panic('live');
@@ -215,7 +228,7 @@ export function initPads() {
   }
   function updateOctaves() { // every octave from -2 up, as far as all 16 pads stay inside MIDI 0 to 127
     const sel = $('octave'); sel.replaceChildren();
-    for (let o = -2; o <= 8 && noteAt(15, o) <= 127; o++) sel.add(new Option(String(o), String(o)));
+    for (let o = -2; o <= 8 && noteAt(15, o) <= 127; o++) sel.add(new Option(String(shownOct(o)), String(o)));
     app.octave = Math.min(app.octave, +sel.lastElementChild.value);
     sel.value = String(app.octave);
   }
@@ -234,10 +247,10 @@ export function initPads() {
       pad.title = label + ' · Pad ' + number(i);
       pad.setAttribute('aria-label', pad.title);
     }
-    const t = pitches[app.key] + ' · ' + scales.get(app.scale)[0] + ' · Octave ' + app.octave;
+    const t = pitches[app.key] + ' · ' + scales.get(app.scale)[0] + ' · Octave ' + shownOct(app.octave);
     $('tune').textContent = pitches[app.key] + ' · Tune';
     const octs = [...$('octave').options].map(o => +o.value);
-    $('oct-label').textContent = String(app.octave);
+    $('oct-label').textContent = String(shownOct(app.octave));
     $('oct-down').disabled = app.octave <= octs[0];
     $('oct-up').disabled = app.octave >= octs[octs.length - 1];
     $('tune').title = t;
@@ -328,5 +341,5 @@ export function initPads() {
   const currentSound = () => selected[app.role];
   const synthSound = () => selected.synth; // what Keys / Bass plays now (for notes made from your voice)
 
-  Object.assign(app, { familyOf, setPackSounds, selectSound, currentSound, synthSound, catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
+  Object.assign(app, { padHold, familyOf, setPackSounds, selectSound, currentSound, synthSound, catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
 }
