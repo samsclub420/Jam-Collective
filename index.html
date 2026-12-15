@@ -88,7 +88,8 @@
   </section>
   <section id="loop-dialog" class="looper-view" aria-label="Studio" hidden>
     <div class="studio-bar">
-      <h2 class="studio-title">Loop</h2>
+      <input type="text" id="studio-name" class="studio-name" maxlength="60" placeholder="Name this loop" aria-label="Loop name" enterkeyhint="done" autocomplete="off">
+      <button type="button" id="studio-save" class="action studio-save" title="Save this loop (⌘S)">Save</button>
       <span class="studio-sum" id="studio-sum"></span>
       <div class="studio-actions">
         <button type="button" id="compose-open" class="action compose-btn">✦ Compose</button>

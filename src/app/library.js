@@ -50,7 +50,33 @@ export function initLibrary() {
       $('lib-save-new').disabled = working || !has;
       $('lib-new').disabled = working || (!has && !s);
       list.querySelectorAll('li').forEach(li => li.setAttribute('aria-current', String(Boolean(s) && li.dataset.id === s.id)));
+      // Studio's own name field and Save button
+      const sn = $('studio-name'), sb = $('studio-save');
+      if (document.activeElement !== sn && sn.dataset.for !== key) { sn.dataset.for = key; sn.value = s ? s.name : ''; }
+      const renamed = s && cleanName(sn.value) && cleanName(sn.value) !== s.name;
+      const state = working ? 'saving' : !has ? 'empty' : s && !dirty && !renamed ? 'saved' : 'unsaved';
+      sb.dataset.state = state;
+      sb.textContent = state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved ✓' : 'Save';
+      sb.disabled = state === 'empty' || state === 'saving';
+      sb.title = state === 'saved' ? 'Everything is saved' : 'Save this loop (⌘S)';
     }
+    // Save from Studio: the name typed there (or the loop's own name, or "Loop N" the first time)
+    function quickSave() {
+      const lp = looper(); if (!lp.layers().length) { say('Nothing to save yet: record or add a track first.', true); return; }
+      const typed = cleanName($('studio-name').value);
+      nameIn.value = typed || (lp.saved()?.name ?? '');
+      save(false);
+    }
+    $('studio-save').addEventListener('click', quickSave);
+    $('studio-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('studio-name').blur(); quickSave(); } if (e.key === 'Escape') { $('studio-name').dataset.for = ''; $('studio-name').blur(); refresh(); } });
+    $('studio-name').addEventListener('input', () => refresh());
+    // ⌘S / Ctrl+S saves whatever you're working on: the song on the Song tab, otherwise the loop
+    document.addEventListener('keydown', e => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      if (app.View?.is('song')) { if (!$('song-save').disabled) $('song-save').click(); return; }
+      quickSave();
+    }, true);
 
     function render() {
       const s = looper().saved();
