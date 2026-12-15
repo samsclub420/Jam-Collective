@@ -206,16 +206,18 @@ export function initNotes() {
     const n = e.n;
     Engine.synthOn(e.k, n, 100); setTimeout(() => Engine.synthOff(n), 220);
   }
-  function apply() { app.looper.setLayerEvents(layerId, copy(events)); paintHist(); }
+  // ext: editing a block of notes in a song instead of a loop track ({ name, events, beats, role, sound, onChange, onClose, toggle, playing, position })
+  let ext = null;
+  function apply() { if (ext) ext.onChange(copy(events)); else app.looper.setLayerEvents(layerId, copy(events)); paintHist(); }
   function commit() { hist.push(base); if (hist.length > 80) hist.shift(); fut = []; base = copy(events); apply(); }
   function undo() { if (!hist.length) return; fut.push(copy(events)); events = hist.pop(); base = copy(events); sel = null; picked.clear(); apply(); syncSound(); render(); }
   function redo() { if (!fut.length) return; hist.push(copy(events)); events = fut.pop(); base = copy(events); sel = null; picked.clear(); apply(); syncSound(); render(); }
-  function syncSound() { if (events[0] && events[0].k !== sound) { sound = events[0].k; paintInst(); title.textContent = app.looper.layerById(layerId)?.name || soundName(sound); } }
+  function syncSound() { if (events[0] && events[0].k !== sound) { sound = events[0].k; paintInst(); title.textContent = ext ? ext.name : app.looper.layerById(layerId)?.name || soundName(sound); } }
   function paintHist() { $('notes-undo').disabled = !hist.length; $('notes-redo').disabled = !fut.length; }
 
   // ---- play this track on its own (or the whole loop), with a playhead over the notes
   function paintPlay() {
-    const on = app.looper.state() !== 'stopped';
+    const on = ext ? Boolean(ext.playing?.()) : app.looper.state() !== 'stopped';
     $('notes-play').textContent = on ? '■ Stop' : '▶ Play'; $('notes-play').setAttribute('aria-pressed', String(on));
     $('notes-solo').setAttribute('aria-pressed', String(solo));
     $('notes-solo').textContent = solo ? 'This track only' : 'With the whole loop';
@@ -230,7 +232,7 @@ export function initNotes() {
   // The playhead is always on screen: where it's playing, or (stopped) where Play will start. The view follows it.
   function placeHead(follow) {
     const ph = $('notes-ph'); if (!ph) return;
-    const p = app.looper.position(), idle = p == null, at = idle ? (range ? range.a : 0) : p;
+    const p = ext ? (ext.position?.() ?? null) : app.looper.position(), idle = p == null, at = idle ? (range ? range.a : 0) : p;
     ph.classList.toggle('idle', idle); ph.style.left = at * pxBeat + 'px';
     if (follow && !idle && !drag) {
       const x = at * pxBeat, L = scroller.scrollLeft, w = scroller.clientWidth - 64;
@@ -238,6 +240,7 @@ export function initNotes() {
     }
   }
   function setRange(r) {
+    if (ext) return;
     range = r;
     app.looper.setRange(r);
     render();
@@ -245,6 +248,7 @@ export function initNotes() {
   }
   $('notes-play').addEventListener('click', async () => {
     await Engine.unlock();
+    if (ext) { ext.toggle?.(); paintPlay(); return; } // in a song: plays the song from this block
     if (app.looper.state() !== 'stopped') { app.looper.togglePlay(); started = false; }
     else { app.looper.audition(layerId, solo); app.looper.setRange(range); app.looper.togglePlay(); started = true; }
     paintPlay();
@@ -468,7 +472,7 @@ export function initNotes() {
       if (id === sound) return;
       sound = id; events.forEach(e => { e.k = id; });
       commit(); render(); paintInst();
-      title.textContent = app.looper.layerById(layerId)?.name || soundName(id);
+      title.textContent = ext ? soundName(id) : app.looper.layerById(layerId)?.name || soundName(id);
       if (events.length) hear(events[sel ?? 0] || events[0]);
       info.textContent = 'Now played by ' + soundName(id) + ' · ⌘Z to go back';
     });
@@ -476,6 +480,7 @@ export function initNotes() {
   // Leaving the editor (Done, Escape or the close event, whichever comes first): stop what it started, tidy up.
   function closed() {
     if (dialog.open || layerId == null) return; // reopened before this ran, or already done
+    if (ext) { const x = ext; ext = null; layerId = null; Engine.panic('live'); document.body.classList.remove('notes-ext'); x.onClose?.(copy(events)); return; }
     Engine.panic('live');
     if (started && app.looper.state() !== 'stopped') app.looper.togglePlay();
     started = false; app.looper.audition(null); app.looper.setRange(null); range = null;
@@ -487,12 +492,24 @@ export function initNotes() {
   function open(id) {
     const l = app.looper.layerById(id); if (!l || l.kind === 'audio') return;
     layerId = id; events = l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) }));
-    hist = []; fut = []; base = copy(events); paintHist();
-    role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = app.looper.beats(); sel = null;
-    title.textContent = l.name; paintInst();
+    role = events[0]?.r || 'synth'; sound = events[0]?.k || ''; beats = app.looper.beats();
+    title.textContent = l.name;
+    show();
+    if (app.looper.state() !== 'stopped') app.looper.audition(id, solo);
+  }
+  // Edit notes that live in a song block
+  function openWith(src) {
+    ext = src; layerId = 'ext';
+    events = src.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) }));
+    role = src.role || events[0]?.r || 'synth'; sound = src.sound || events[0]?.k || ''; beats = src.beats;
+    title.textContent = src.name;
+    document.body.classList.add('notes-ext');
+    show();
+  }
+  function show() {
+    hist = []; fut = []; base = copy(events); paintHist(); sel = null; paintInst();
     dialog.showModal();
     zoom = 1; range = null; picked = new Set(); rows = rowsFor(); measure(); render(); paintPlay();
-    if (app.looper.state() !== 'stopped') app.looper.audition(id, solo);
     if (!raf) raf = requestAnimationFrame(frame);
     // start at the notes: scroll so the lowest-pitched cluster is in view
     if (events.length && role !== 'drums') {
@@ -502,5 +519,5 @@ export function initNotes() {
     scroller.scrollLeft = 0;
   }
   new ResizeObserver(() => { if (dialog.open && Math.abs(scroller.clientWidth - measuredW) > 40) { measure(); render(); } }).observe(scroller);
-  app.notesEditor = { open };
+  app.notesEditor = { open, openWith };
 }

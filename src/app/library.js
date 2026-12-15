@@ -120,7 +120,10 @@ export function initLibrary() {
         if (song) li.classList.add('lib-song');
         const audio = l.tracks.filter(t => t.kind === 'audio').length;
         const meta = document.createElement('small');
-        if (song) {
+        if (song && Array.isArray(l.arr)) {
+          const blocks = l.arr.reduce((n, t) => n + (t.regions || []).length, 0);
+          meta.textContent = 'Song · ' + plural(l.arr.length, 'track') + ' · ' + plural(blocks, 'block') + ' · ' + Math.round(l.bpm || 0) + ' BPM · ' + when(l.updatedAt);
+        } else if (song) {
           const secs = Array.isArray(l.sections) ? l.sections : [], uses = [...new Set(secs.map(s => loops.find(x => x.id === s.loopId)?.name).filter(Boolean))];
           const rt = (l.tracks || []).length;
           meta.textContent = 'Song · ' + plural(secs.length, 'section') + (rt ? ' · ' + plural(rt, 'recorded track') : '') + (uses.length ? ' · uses ' + uses.slice(0, 3).join(', ') + (uses.length > 3 ? '…' : '') : '') + ' · ' + when(l.updatedAt);

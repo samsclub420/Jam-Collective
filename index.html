@@ -168,6 +168,8 @@
         <input type="text" id="song-title" class="song-title" maxlength="60" placeholder="Name this song" aria-label="Song name" autocomplete="off" enterkeyhint="done">
         <button type="button" id="song-save" class="action song-savebtn" title="Save the song (⌘S)">Save</button>
         <span class="song-head-gap"></span>
+        <button type="button" id="song-undo" class="action arr-hist" aria-label="Undo (⌘Z)" title="Undo (⌘Z)">↶</button>
+        <button type="button" id="song-redo" class="action arr-hist" aria-label="Redo (⇧⌘Z)" title="Redo (⇧⌘Z)">↷</button>
         <button type="button" id="song-new" class="action">New song</button>
         <button type="button" id="song-export" class="action">Export…</button>
       </div>
@@ -177,7 +179,12 @@
           <button type="button" id="song-home" class="song-round" aria-label="Back to the start" title="Back to the start">⏮</button>
           <button type="button" id="song-play" class="song-round big" aria-pressed="false" aria-label="Play the song">▶</button>
           <button type="button" id="song-rec" class="song-recbtn" aria-pressed="false">● Record</button>
-          <div class="song-clock"><b id="song-time">0:00</b><small id="song-pos" aria-live="off"></small></div>
+          <div class="song-clock"><b id="song-time">1.1</b><small id="song-pos" aria-live="off"></small></div>
+          <div class="arr-tempo"><span class="eyebrow">Tempo</span>
+            <button type="button" id="arr-slower" class="song-round small" aria-label="Slower">−</button>
+            <output id="arr-bpm">100</output>
+            <button type="button" id="arr-faster" class="song-round small" aria-label="Faster">+</button>
+          </div>
         </div>
         <div class="song-recwith">
           <span class="eyebrow">Record with</span>
@@ -187,58 +194,48 @@
           </div>
           <button type="button" id="song-keys" class="song-link" aria-pressed="false" hidden>Show keys</button>
           <span class="song-input" id="song-input"><span class="song-input-dot" id="song-input-dot"></span><span id="song-input-text">Not connected</span><button type="button" id="song-input-btn" class="song-link">Connect</button></span>
-          <button type="button" id="song-click" class="action song-clickbtn" aria-pressed="true" title="A click to keep time while you record">Click</button>
-        </div>
-      </div>
-
-      <div class="song-hero" id="song-hero" hidden>
-        <h3>Make a song in three steps</h3>
-        <ol class="song-steps">
-          <li><b>Add parts</b><span>Your saved loops, in order: intro, verse, chorus…</span></li>
-          <li><b>Press ● Record</b><span>Play along on your instrument or the keys. It goes on top.</span></li>
-          <li><b>Save</b><span>Then Export when it’s done.</span></li>
-        </ol>
-        <div class="song-hero-btns">
-          <button type="button" id="hero-loop" class="action primary">+ Add a part</button>
-          <button type="button" id="hero-rec" class="action">● Just record, no loops</button>
+          <button type="button" id="song-click" class="action song-clickbtn" aria-pressed="true" title="A click to keep time while you record">Click on</button>
         </div>
       </div>
 
       <p id="song-status" class="lib-status" role="status"></p>
 
-      <div class="song-timeline" id="song-timeline" title="Click to choose where playing and recording start">
-        <div class="song-canvas" id="song-canvas">
-          <div class="song-ruler" id="song-ruler"></div>
-          <div class="song-strip" id="song-strip" aria-label="Parts of the song"></div>
-          <div class="song-tracks" id="song-tracks" aria-label="Recordings"></div>
-          <div class="song-start" id="song-start" aria-hidden="true"></div>
-          <div class="song-ph" id="song-ph" hidden></div>
+      <div class="arr-tools">
+        <button type="button" id="arr-add-loop" class="action primary">＋ Add a loop</button>
+        <button type="button" id="arr-add-track" class="action">＋ Empty track</button>
+        <div class="arr-region-tools" id="arr-region-tools" hidden>
+          <b id="arr-sel-name"></b>
+          <button type="button" id="rg-edit" class="action">Edit notes</button>
+          <button type="button" id="rg-dup" class="action">Duplicate</button>
+          <button type="button" id="rg-split" class="action">Split at playhead</button>
+          <span class="rg-fade"><span class="eyebrow">Fade in</span><div class="seg-btns" id="rg-fin" role="group"><button class="action" type="button" data-f="0">Off</button><button class="action" type="button" data-f="1">1 beat</button><button class="action" type="button" data-f="4">1 bar</button><button class="action" type="button" data-f="8">2 bars</button></div></span>
+          <span class="rg-fade"><span class="eyebrow">Fade out</span><div class="seg-btns" id="rg-fout" role="group"><button class="action" type="button" data-f="0">Off</button><button class="action" type="button" data-f="1">1 beat</button><button class="action" type="button" data-f="4">1 bar</button><button class="action" type="button" data-f="8">2 bars</button></div></span>
+          <button type="button" id="rg-mute" class="action">Mute block</button>
+          <button type="button" id="rg-del" class="action del-btn" title="Delete this block (Delete key) · ⌘Z brings it back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Delete block</button>
+        </div>
+        <div class="arr-view">
+          <label><span class="eyebrow">Snap</span><select id="arr-snap"><option value="4">Bar</option><option value="1">Beat</option><option value="0.25">1/16</option></select></label>
+          <button type="button" id="arr-zout" class="song-round small" aria-label="Zoom out">−</button>
+          <button type="button" id="arr-zin" class="song-round small" aria-label="Zoom in">+</button>
         </div>
       </div>
 
-      <div class="song-part-bar" id="song-part-bar" hidden>
-        <select id="part-name" class="part-name" aria-label="Name of this part"></select>
-        <span class="part-loop">plays <b id="part-loop"></b></span>
-        <div class="part-reps"><button type="button" id="part-less" aria-label="Play it fewer times">−</button><b id="part-reps">×2</b><button type="button" id="part-more" aria-label="Play it more times">+</button></div>
-        <button type="button" id="part-left" class="action">‹ Earlier</button>
-        <button type="button" id="part-right" class="action">Later ›</button>
-        <button type="button" id="part-from" class="action">▶ Play from here</button>
-        <button type="button" id="part-edit" class="action">Edit loop</button>
-        <button type="button" id="part-del" class="action part-del">Remove</button>
-        <div class="part-mix">
-          <label class="part-vol"><span class="eyebrow">Volume</span><input type="range" id="part-vol" min="0" max="1.25" step="0.01" aria-label="Volume of this part"><b id="part-vol-n">100%</b></label>
-          <div class="part-fade"><span class="eyebrow">Fade in</span><div class="seg-btns" id="part-fin" role="group" aria-label="Fade in"><button class="action" type="button" data-f="0">Off</button><button class="action" type="button" data-f="2">2s</button><button class="action" type="button" data-f="4">4s</button><button class="action" type="button" data-f="8">8s</button></div></div>
-          <div class="part-fade"><span class="eyebrow">Fade out</span><div class="seg-btns" id="part-fout" role="group" aria-label="Fade out"><button class="action" type="button" data-f="0">Off</button><button class="action" type="button" data-f="2">2s</button><button class="action" type="button" data-f="4">4s</button><button class="action" type="button" data-f="8">8s</button></div></div>
-        </div>
-        <div class="part-inst" id="part-inst"></div>
+      <div class="arr" id="arr">
+        <div class="arr-grid" id="arr-grid"></div>
       </div>
 
-      <section class="song-mix" id="song-mix" hidden aria-label="Song mix">
-        <div class="song-mix-head"><span class="eyebrow">Mix</span><small>The level of everything in your song. Tap a part above for its own volume and fades.</small></div>
-        <div class="song-mix-rows" id="song-mix-rows"></div>
-      </section>
-
-      <label class="song-showinst"><input type="checkbox" id="song-showinst"> Show the instruments inside each part</label>
+      <div class="song-hero" id="song-hero" hidden>
+        <h3>Start a song</h3>
+        <ol class="song-steps">
+          <li><b>Add a loop</b><span>Each of its instruments gets its own track. Drag the blocks anywhere; pull a block’s right edge to make it play longer.</span></li>
+          <li><b>Press ● Record</b><span>Play along on your instrument or the keys. It lands on its own track, where the playhead is.</span></li>
+          <li><b>Shape it</b><span>Trim, split, duplicate and fade blocks. Each track has its own volume, mute and solo.</span></li>
+        </ol>
+        <div class="song-hero-btns">
+          <button type="button" id="hero-loop" class="action primary">＋ Add a loop</button>
+          <button type="button" id="hero-rec" class="action">● Just record</button>
+        </div>
+      </div>
     </div>
   </section>
   <section id="view-record" class="view page-view" aria-labelledby="record-title" hidden>

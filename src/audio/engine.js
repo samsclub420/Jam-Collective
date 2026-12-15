@@ -452,6 +452,7 @@ export const Engine = (() => {
   const alive = v => Boolean(v) && voices.has(v) && v.stopAt === Infinity;
   function setGain(v, g) { if (alive(v)) v.gate.gain.setTargetAtTime(fader(g) * (v.scale || 1), ctx.currentTime, 0.03); }
   function stopVoice(v) { if (v && voices.has(v)) release(v, 0.03); }
+  function endAt(v, t) { if (v && voices.has(v)) release(v, 0.015, t); } // fade out a sound at a set time (a song block's end)
   // Silence this device (it keeps working as a controller). Ramped, so it never clicks.
   function setMuted(m) {
     if (muted === m) return;
@@ -591,5 +592,5 @@ export const Engine = (() => {
   }
   const setPack = (id, pack) => { if (pack) packs.set(id, pack); else packs.delete(id); };
   return { render, setStrip, stripLevel, dropStrip, setMaster, masterLevel, setDelayTime, mixDefaults: () => ({ ...MIX }),
-    setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, alive, setGain, panic, hush, automate, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
+    setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, endAt, alive, setGain, panic, hush, automate, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
 })();

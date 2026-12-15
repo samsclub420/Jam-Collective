@@ -25,7 +25,7 @@ export function initExport() {
         if (pcm instanceof Float32Array && pcm.length) { const b = c.createBuffer(1, pcm.length, tr.sr || c.sampleRate); b.copyToChannel(pcm, 0); buffers.set(tr.aid, b); }
       }
       const solo = rec.tracks.some(x => x.solo);
-      const pick = it.sec ? app.song.partTracks(it.sec, rec) : rec.tracks.filter(x => !x.muted && (!solo || x.solo)); // a song part plays what you left on in it
+      const pick = rec.tracks.filter(x => !x.muted && (!solo || x.solo));
       const tracks = pick.map((x, i) => ({ ...x, ch: 'X' + si + ':' + i }));
       out.push({ start: t, period, beats, reps: it.reps, tracks, buffers, dur, sec: it.sec });
       t += dur;
@@ -37,7 +37,7 @@ export function initExport() {
     for (const part of p.parts) {
       for (const tr of part.tracks) {
         Engine.setStrip(tr.ch, tr.mix || {});
-        if (part.sec) Engine.automate(tr.ch, app.song.partEnv(part.sec, part.start, part.dur, tr.name)); // the song's part volume and fades
+        
       }
       const L = part.beats * part.period;
       for (let r = 0; r < part.reps; r++) {
@@ -60,13 +60,8 @@ export function initExport() {
       if (!loop.tracks.length) throw new Error('The loop is empty. Record something first.');
       return [{ rec: loop, audio, reps }];
     }
-    const out = [];
-    for (const s of app.song.sections()) {
-      const rec = await LoopLibrary.get(s.loopId); if (!rec) continue;
-      out.push({ rec, sec: s, audio: await LoopLibrary.audioOf(rec).catch(() => new Map()), reps: s.reps });
-    }
-    if (!out.length && !app.song.songTracks().length) throw new Error('The song is empty. Add parts or record in Song.');
-    return out;
+    if (app.song.empty()) throw new Error('The song is empty. Add a loop or record in Song.');
+    return []; // the song schedules itself
   }
 
   function wav(buf) { // 16-bit PCM, stereo, little-endian
@@ -102,26 +97,14 @@ export function initExport() {
         if (e.r === 'synth' && typeof e.k === 'string' && e.k.startsWith('pack:')) await app.packs?.load(e.k.slice(5));
       Engine.prepare();
       const p = plan(list);
-      // a song also brings the tracks recorded straight through it
-      const extra = what === 'song' ? app.song.songTracks() : [];
-      for (const t of extra) for (const e of t.events || []) if (e.r === 'synth' && typeof e.k === 'string' && e.k.startsWith('pack:')) await app.packs?.load(e.k.slice(5));
-      const songEnd = Math.max(p.length, ...extra.map(t => 0.05 + t.start + (t.kind === 'audio' ? (t.pcm?.length || 0) / (t.sr || 48000) : Math.max(0, ...t.events.map(e => e.t + (e.d || 0.3))))));
+      if (what === 'song') await app.song.prepare();
+      const songEnd = what === 'song' ? 0.05 + app.song.length() : p.length;
       const secs = songEnd + TAIL;
       status.textContent = 'Rendering ' + Math.round(secs) + ' seconds of audio…';
       const t0 = performance.now();
       const buf = await Engine.render(secs, () => {
-        if (p.parts.length) schedule(p);
-        const c = Engine.ctx();
-        for (const t of extra) {
-          Engine.setStrip('XT' + t.id, {});
-          Engine.automate('XT' + t.id, app.song.trackEnv(t, 0.05 + t.start, app.song.trackDur(t.pcm ? { ...t, len: t.pcm.length } : t)));
-          if (t.kind === 'audio' && t.pcm) { const b = c.createBuffer(1, t.pcm.length, t.sr || c.sampleRate); b.copyToChannel(t.pcm, 0); Engine.bufferAt(b, 0.05 + t.start, 0, false, false, t.vol, 'XT' + t.id); }
-          else for (const e of t.events || []) {
-            const at = 0.05 + t.start + e.t;
-            if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, at, t.vol, 'XT' + t.id);
-            else Engine.synthAt(e.k, e.n, 105, at, Math.max(0.05, e.d ?? 0.3), t.vol, 'XT' + t.id);
-          }
-        }
+        if (what === 'song') app.song.renderAll(0.05);
+        else if (p.parts.length) schedule(p);
       });
       const base = (what === 'song' ? 'Song' : (app.looper.saved()?.name || 'Loop')).replace(/[\\/:*?"<>|]+/g, '').trim() || 'Export';
       const name = base + (what === 'loop' ? ' ×' + reps : '') + '.wav';
