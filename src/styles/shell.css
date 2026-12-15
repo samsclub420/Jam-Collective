@@ -1315,3 +1315,11 @@ body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-reado
 .arr-hb.mixb{width:auto;padding:0 5px;font-size:9.5px;letter-spacing:.02em}
 .arr-hb.mixb.has{color:var(--accent);border-color:rgba(217,188,140,.5)}
 @media (max-width:899px){ .smx-grid{grid-template-columns:1fr} }
+/* layers when scrolling the song sideways: track names and the top rows stay above everything that scrolls under them */
+.arr-auto{z-index:2;overflow:hidden}
+.arr-rg.sel{z-index:2}
+.arr-ph,.arr-start{z-index:4}
+.arr-ruler,.arr-marks{z-index:5}
+.arr-head{z-index:6}
+.arr-corner{z-index:8}
+.arr-ph,.arr-start{z-index:5} /* same level as the ruler but later on the page, so the playhead still shows across the ruler */
