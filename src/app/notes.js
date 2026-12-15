@@ -1,3 +1,4 @@
+import { tighten, findGrid, gridName } from './tighten.js';
 import { $, store } from '../lib/dom.js';
 import { Engine } from '../audio/engine.js';
 import { app } from './app.js';
@@ -187,20 +188,22 @@ export function initNotes() {
   typed('ni-d', (list, v) => { list.forEach(e => { e.d = v; }); });
   $('ni-step').value = String(step);
   $('ni-step').addEventListener('change', () => { step = +$('ni-step').value; store.set('noteStep', step); });
-  // Tighten timing: put starts and ends on the Snap grid (1/16 when Snap is Free). Just the selected note, or all of them.
+  // Tighten timing: reads the whole track (every bar) to find the grid it was played to and how early or late you sat,
+  // then puts every start on that grid, joins doubled notes, and sets clean lengths (see tighten.js).
+  // With notes selected, just those (on the grid the whole track was played to).
   $('ni-tight').addEventListener('click', () => {
-    const g = snap || 0.25, on = x => +(Math.round(x / g) * g).toFixed(4);
-    const list = picked.size ? chosen() : events, keep = sel != null ? events[sel] : null;
-    let moved = 0;
-    for (const e of list) {
-      const b = Math.min(beats - g, on(e.b)), end = role === 'drums' ? null : Math.max(b + g, Math.min(beats, on(e.b + (e.d ?? 0.5))));
-      if (b !== e.b || (end != null && +(end - b).toFixed(4) !== e.d)) moved++;
-      e.b = b; if (end != null) e.d = +(end - b).toFixed(4);
-    }
-    events.sort((a, c) => a.b - c.b || a.n - c.n); if (keep) sel = events.indexOf(keep);
-    if (moved) commit();
+    if (!events.length) return;
+    const only = picked.size ? chosen() : null, list = only ? only.slice() : events.slice();
+    const res = tighten(list, { beats, grid: only ? findGrid(events.map(e => e.b)).grid : 0, drums: role === 'drums' });
+    events = only ? [...events.filter(e => !picked.has(e)), ...list] : list;
+    events.sort((a, c) => a.b - c.b || a.n - c.n);
+    picked = new Set(only ? list : []); sel = only && list.length ? events.indexOf(list[0]) : null;
+    if (res.moved || res.merged) commit();
     render();
-    info.textContent = moved ? 'Tightened ' + moved + (moved === 1 ? ' note' : ' notes') + ' to the ' + ({ 1: '1/4', 0.5: '1/8', 0.25: '1/16' }[g] || 'grid') + ' grid' : 'Already on the grid';
+    const lean = Math.abs(res.offset) > 0.02 ? ' You were playing a little ' + (res.offset > 0 ? 'late' : 'early') + '; that’s evened out.' : '';
+    info.textContent = res.moved || res.merged
+      ? 'In time on ' + gridName(res.grid) + ': ' + res.moved + (res.moved === 1 ? ' note' : ' notes') + ' tightened' + (res.merged ? ', ' + res.merged + ' doubled ' + (res.merged === 1 ? 'note' : 'notes') + ' joined' : '') + (role === 'drums' ? '.' : ', lengths cleaned up.') + lean + ' ⌘Z undoes it.'
+      : 'Already in time on ' + gridName(res.grid) + '.';
   });
   function setZoom(z) {
     const mid = (scroller.scrollLeft + scroller.clientWidth / 2) / pxBeat;
