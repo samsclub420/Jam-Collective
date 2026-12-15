@@ -335,7 +335,7 @@ export function initLooper() {
       document.querySelectorAll('#lv-input [data-takeclick]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.takeclick === '1') === takeClick)));
       // Tell a linked device what our loop holds, so it can show it and mute it from there.
       app.partner?.loopInfo({ running: state !== 'stopped', bars, bpm: loopTempo(),
-        layers: layers.map(l => ({ id: l.id, name: l.name, kind: l.kind || l.events[0].r, muted: l.muted || !audible(l),
+        layers: layers.map(l => ({ id: l.id, name: l.name, kind: l.kind || l.events[0]?.r || 'synth', muted: l.muted || !audible(l),
           aid: l.kind === 'audio' ? l.aid : undefined,
           ev: l.kind === 'audio' ? undefined : l.events.slice(0, 300).map(e => [e.b, e.n, +(e.d || 0).toFixed(3)]) })) });
       renderLayers();
@@ -374,7 +374,7 @@ export function initLooper() {
       const strip = $('layer-strip');
       const mine = layers.map((l, n) => {
         const chip = document.createElement('button');
-        chip.type = 'button'; chip.className = 'layer-chip'; chip.dataset.kind = l.kind || l.events[0].r;
+        chip.type = 'button'; chip.className = 'layer-chip'; chip.dataset.kind = l.kind || l.events[0]?.r || 'synth';
         chip.setAttribute('aria-pressed', String(audible(l)));
         chip.setAttribute('aria-label', 'Track ' + (n + 1) + ', ' + l.name + (l.muted ? ', muted. Tap to unmute.' : ', playing. Tap to mute.'));
         chip.innerHTML = '<b></b><span></span>';
@@ -476,7 +476,7 @@ export function initLooper() {
       lanes.length = 0; recLane = null;
       const box = $('lv-tracks'), L = len(), out = [];
       layers.forEach((l, i) => {
-        const kind = l.kind || l.events[0].r, head = document.createElement('div'); head.className = 'lv-head';
+        const kind = l.kind || l.events[0]?.r || 'synth', head = document.createElement('div'); head.className = 'lv-head';
         head.innerHTML = '<b></b><div class="lv-id"><span class="lv-name"></span><small class="lv-meta"></small></div><div class="lv-ctrls"><button type="button" class="lv-m">M</button><button type="button" class="lv-s">S</button>'
           + (kind === 'audio' ? '<button type="button" class="lv-e">Edit</button>' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-x">×</button></div>';
         const num = head.querySelector('b');

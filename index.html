@@ -160,59 +160,67 @@
     <div class="song-panel" id="song-panel">
       <div class="song-head">
         <input type="text" id="song-title" class="song-title" maxlength="60" placeholder="Name this song" aria-label="Song name" autocomplete="off" enterkeyhint="done">
-        <button type="button" id="song-save" class="action primary">Save</button>
+        <button type="button" id="song-save" class="action song-savebtn" title="Save the song (⌘S)">Save</button>
+        <span class="song-head-gap"></span>
         <button type="button" id="song-new" class="action">New song</button>
+        <button type="button" id="song-export" class="action">Export…</button>
       </div>
+
+      <div class="song-deck">
+        <div class="song-transport">
+          <button type="button" id="song-home" class="song-round" aria-label="Back to the start" title="Back to the start">⏮</button>
+          <button type="button" id="song-play" class="song-round big" aria-pressed="false" aria-label="Play the song">▶</button>
+          <button type="button" id="song-rec" class="song-recbtn" aria-pressed="false">● Record</button>
+          <div class="song-clock"><b id="song-time">0:00</b><small id="song-pos" aria-live="off"></small></div>
+        </div>
+        <div class="song-recwith">
+          <span class="eyebrow">Record with</span>
+          <div class="seg-btns song-src" role="group" aria-label="What to record">
+            <button class="action" type="button" data-src="audio">🎸 My instrument</button>
+            <button class="action" type="button" data-src="pads">🎹 Keys &amp; pads</button>
+          </div>
+          <span class="song-input" id="song-input"><span class="song-input-dot" id="song-input-dot"></span><span id="song-input-text">Not connected</span><button type="button" id="song-input-btn" class="song-link">Connect</button></span>
+          <button type="button" id="song-click" class="action song-clickbtn" aria-pressed="true" title="A click to keep time while you record">Click</button>
+        </div>
+      </div>
+
       <div class="song-hero" id="song-hero" hidden>
-        <h3>Start your song</h3>
-        <p>Record your guitar, voice or anything plugged in, straight away, with a click to keep time. Or start with a beat: add one of your saved loops as the first section.</p>
-        <div class="song-hero-btns">
-          <button type="button" id="hero-rec" class="lv-big rec">● Start recording</button>
-          <button type="button" id="hero-loop" class="action">Add a loop</button>
-        </div>
-      </div>
-      <details class="song-guide" id="song-guide">
-        <summary>How to make a song</summary>
-        <ol>
-          <li><b>Make loops.</b> In <em>Loop</em>, record a groove (pads, keys or your instrument) and tap <em>Save</em>. Make one for each part: verse, chorus…</li>
-          <li><b>Arrange.</b> Here, add sections: each plays one of your saved loops as many times as you like.</li>
-          <li><b>Record over the song.</b> Tap <em>● Record</em> to play the whole song and record your guitar, voice or pads straight through, as long as you like.</li>
-          <li><b>Mix and export.</b> Save the song, then <em>Export song…</em> for a WAV file.</li>
+        <h3>Make a song in three steps</h3>
+        <ol class="song-steps">
+          <li><b>Add parts</b><span>Your saved loops, in order: intro, verse, chorus…</span></li>
+          <li><b>Press ● Record</b><span>Play along on your instrument or the keys. It goes on top.</span></li>
+          <li><b>Save</b><span>Then Export when it’s done.</span></li>
         </ol>
-      </details>
-      <div class="song-top">
-        <button type="button" id="song-play" class="lv-big play" aria-pressed="false">▶ Play song</button>
-        <button type="button" id="song-rec" class="lv-big rec" aria-pressed="false">● Record</button>
-        <div class="seg-btns song-src" role="group" aria-label="Record from">
-          <button class="action" type="button" data-src="audio">Audio input</button>
-          <button class="action" type="button" data-src="pads">Pads &amp; keys</button>
+        <div class="song-hero-btns">
+          <button type="button" id="hero-loop" class="action primary">+ Add a part</button>
+          <button type="button" id="hero-rec" class="action">● Just record, no loops</button>
         </div>
-        <label class="song-from"><span class="eyebrow">From</span><select id="song-from" aria-label="Start playing and recording from"></select></label>
-        <div class="seg-btns song-click" role="group" aria-label="Click while recording">
-          <button class="action" type="button" data-sclick="1">Click on</button>
-          <button class="action" type="button" data-sclick="0">Off</button>
-        </div>
-        <p id="song-pos" class="song-pos" aria-live="off"></p>
-        <button type="button" id="song-export" class="action">Export song…</button>
       </div>
-      <div class="song-input" id="song-input">
-        <span class="song-input-dot" id="song-input-dot"></span>
-        <span id="song-input-text">No input connected</span>
-        <button type="button" id="song-input-btn" class="action">Connect</button>
-      </div>
+
       <p id="song-status" class="lib-status" role="status"></p>
-      <div class="song-timeline" id="song-timeline">
+
+      <div class="song-timeline" id="song-timeline" title="Click to choose where playing and recording start">
         <div class="song-canvas" id="song-canvas">
-          <div class="song-strip" id="song-strip" aria-label="Song sections"></div>
-          <div class="song-tracks" id="song-tracks" aria-label="Song tracks"></div>
+          <div class="song-ruler" id="song-ruler"></div>
+          <div class="song-strip" id="song-strip" aria-label="Parts of the song"></div>
+          <div class="song-tracks" id="song-tracks" aria-label="Recordings"></div>
+          <div class="song-start" id="song-start" aria-hidden="true"></div>
           <div class="song-ph" id="song-ph" hidden></div>
         </div>
       </div>
-      <div class="song-add">
-        <label><span class="eyebrow">Section</span><select id="song-name"></select></label>
-        <label><span class="eyebrow">Plays loop</span><select id="song-loop"></select></label>
-        <button type="button" id="song-add" class="action primary">Add section</button>
+
+      <div class="song-part-bar" id="song-part-bar" hidden>
+        <select id="part-name" class="part-name" aria-label="Name of this part"></select>
+        <span class="part-loop">plays <b id="part-loop"></b></span>
+        <div class="part-reps"><button type="button" id="part-less" aria-label="Play it fewer times">−</button><b id="part-reps">×2</b><button type="button" id="part-more" aria-label="Play it more times">+</button></div>
+        <button type="button" id="part-left" class="action">‹ Earlier</button>
+        <button type="button" id="part-right" class="action">Later ›</button>
+        <button type="button" id="part-from" class="action">▶ Play from here</button>
+        <button type="button" id="part-edit" class="action">Edit loop</button>
+        <button type="button" id="part-del" class="action part-del">Remove</button>
       </div>
+
+      <label class="song-showinst"><input type="checkbox" id="song-showinst"> Show the instruments inside each part</label>
     </div>
   </section>
   <section id="view-record" class="view page-view" aria-labelledby="record-title" hidden>
@@ -402,6 +410,12 @@
   </div>
 </dialog>
 
+<dialog id="song-pick-dialog" class="song-pick-dialog" aria-labelledby="song-pick-title">
+  <div class="dialog-title"><h2 id="song-pick-title">Add a part</h2><button type="button" class="close" aria-label="Close">×</button></div>
+  <p class="note-small">Pick one of your saved loops. You can choose how many times it plays.</p>
+  <div id="song-pick-list" class="song-pick-list"></div>
+  <div class="form-actions"><button type="button" id="song-pick-new" class="action">Make a new loop in Studio</button></div>
+</dialog>
 <dialog id="sound-dialog" class="sound-dialog" aria-labelledby="sound-dialog-title">
   <div class="dialog-title"><h2 id="sound-dialog-title">Choose a sound</h2><button type="button" class="close" aria-label="Close">×</button></div>
   <div class="picker-tabs" role="tablist" aria-label="Kind of sound">

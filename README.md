@@ -65,7 +65,7 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     src/app/export.js          Export: the loop or song rendered offline to a WAV file
     src/app/compose.js         Compose: a built-in pattern generator (drums, bass, chords, melody by style)
     src/app/drawer.js          the instrument drawer under Studio (computer) and the BAR · TEMPO · KEY readouts
-    src/app/song.js            Song (its own tab): sections of saved loops, plus tracks recorded straight through the song
+    src/app/song.js            Song (its own tab): parts (saved loops, in order) and recordings made straight through the song
     src/app/looper.js          the looper and its screen
     src/app/fullscreen.js      full screen
     src/app/partner.js         Partner Jam

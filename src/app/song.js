@@ -19,8 +19,10 @@ const NAMES = ['Intro', 'Verse', 'Pre-chorus', 'Chorus', 'Bridge', 'Break', 'Sol
 export function initSong() {
   app.song = (() => {
     const panel = $('song-panel'), strip = $('song-strip'), trackBox = $('song-tracks'), canvasEl = $('song-canvas'), timeline = $('song-timeline');
-    const playBtn = $('song-play'), recBtn = $('song-rec'), pos = $('song-pos'), fromSel = $('song-from'), status = $('song-status');
-    const pick = $('song-loop'), nameSel = $('song-name'), addBtn = $('song-add'), nameIn = $('song-title'), saveBtn = $('song-save');
+    const playBtn = $('song-play'), recBtn = $('song-rec'), pos = $('song-pos'), timeEl = $('song-time'), status = $('song-status');
+    const nameIn = $('song-title'), saveBtn = $('song-save');
+    // startAt: where Play and Record start (click the timeline to move it); selPart: the part whose tools are open
+    let startAt = 0, selPart = null, showInst = store.get('songShowInst', false) === true;
     const saved = store.get('song', {}) || {};
     const clean = list => (Array.isArray(list) ? list.filter(s => s && typeof s.loopId === 'string').map(s => ({
       id: String(s.id || newId()), loopId: s.loopId, name: NAMES.includes(s.name) ? s.name : 'Verse', reps: Math.max(1, Math.min(16, s.reps | 0 || 1)) })) : []);
@@ -30,7 +32,7 @@ export function initSong() {
         ...(t.kind === 'audio' ? { aid: t.aid, sr: +t.sr || 48000, len: +t.len || 0 } : { events: t.events.filter(e => e && Number.isFinite(e.t) && Number.isInteger(e.n)) }) })) : []);
     let sections = clean(saved.sections), tracks = cleanTracks(saved.tracks);
     let songId = typeof saved.id === 'string' ? saved.id : null, songName = String(saved.name || 'Untitled song'), dirty = saved.dirty === true, songAt = 0;
-    let src = store.get('songSrc', 'audio') === 'pads' ? 'pads' : 'audio';
+    let src = store.get('songSrc', Input.connected() ? 'audio' : 'pads') === 'pads' ? 'pads' : 'audio';
     let clickOn = store.get('songClick', true) !== false; // a click while recording, at each section's tempo (or the app's)
     // Instrument rows: every track of the loops the sections use, grouped by name. Muting a row mutes it all song long.
     let rowMute = new Set(Array.isArray(saved.rowMute) ? saved.rowMute : []);
@@ -53,8 +55,9 @@ export function initSong() {
     };
     function paintSave() {
       if (document.activeElement !== nameIn) nameIn.value = songName;
-      saveBtn.textContent = songId && !dirty ? 'Saved' : 'Save';
-      saveBtn.disabled = (!sections.length && !tracks.length) || (songId && !dirty);
+      const st = !sections.length && !tracks.length ? 'empty' : songId && !dirty ? 'saved' : 'unsaved';
+      saveBtn.dataset.state = st; saveBtn.textContent = st === 'saved' ? 'Saved ✓' : 'Save';
+      saveBtn.disabled = st !== 'unsaved';
     }
 
     async function refreshLoops() {
@@ -83,59 +86,66 @@ export function initSong() {
     const recNow = () => (rec && Engine.ctx() ? Math.max(rec.from, Engine.ctx().currentTime - origin) : 0);
     let pps = 40; // pixels per second
     function render() {
-      const list = [...loops.values()];
-      pick.replaceChildren(...(list.length ? list.map(l => new Option(l.name, l.id)) : [new Option('No saved loops yet', '')]));
-      pick.disabled = addBtn.disabled = !list.length;
       const secEnd = lay();
       const shortest = Math.min(...layout.filter(x => x.dur > 0).map(x => x.dur), 8);
       pps = Math.max(34, Math.min(120, 150 / shortest));
-      const W = Math.max(timeline.clientWidth - 2, Math.ceil(total * pps) + 40);
+      const W = Math.max(timeline.clientWidth - 2, Math.ceil(Math.max(total, startAt) * pps) + 240);
       canvasEl.style.width = W + 'px';
-      // sections
+      if (selPart != null && !sections[selPart]) selPart = null;
+      // a time ruler: a mark every 5 seconds, labelled every 10
+      const ruler = $('song-ruler'), marks = [];
+      for (let t = 0; t * pps < W; t += 5) { const m = el('span', t % 10 ? 'minor' : null, t % 10 ? '' : clock(t)); m.style.left = t * pps + 'px'; marks.push(m); }
+      ruler.replaceChildren(...marks);
+      // the parts, then a card to add one
       const blocks = layout.map(({ s, l, start, dur }, i) => {
-        const b = el('div', 'song-block'); b.dataset.i = i;
-        if (!l) b.classList.add('missing');
-        b.style.left = start * pps + 'px'; b.style.width = Math.max(120, dur * pps) - 6 + 'px';
-        const name = el('select', 'song-sec'); name.setAttribute('aria-label', 'Section ' + (i + 1) + ' name');
-        for (const n of NAMES) name.add(new Option(n, n));
-        name.value = s.name; name.disabled = Boolean(rec);
-        name.addEventListener('change', () => { s.name = name.value; persist(); fromOptions(); });
-        const meta = el('small', null, l ? l.name + ' · ' + l.bars + (l.bars === 1 ? ' bar' : ' bars') + ' × ' + s.reps + ' · ' + clock(dur) : 'This loop was deleted');
-        const ctrls = el('div', 'song-ctrls');
-        const btn = (txt, label, fn, dis) => { const x = el('button', null, txt); x.type = 'button'; x.setAttribute('aria-label', label); x.disabled = Boolean(dis) || playing; x.addEventListener('click', fn); ctrls.append(x); };
-        btn('‹', 'Move ' + s.name + ' earlier', () => move(i, -1), i === 0);
-        btn('−', 'Play ' + s.name + ' fewer times', () => setReps(i, s.reps - 1), s.reps <= 1);
-        btn('+', 'Play ' + s.name + ' more times', () => setReps(i, s.reps + 1), s.reps >= 16);
-        btn('›', 'Move ' + s.name + ' later', () => move(i, 1), i === sections.length - 1);
-        btn('×', 'Remove ' + s.name, () => remove(i));
-        b.append(name, meta, ctrls);
+        const b = el('button', 'song-block' + (i === selPart ? ' sel' : '') + (l ? '' : ' missing')); b.type = 'button'; b.dataset.i = i;
+        b.style.left = start * pps + 'px'; b.style.width = Math.max(110, dur * pps) - 6 + 'px';
+        b.append(el('b', null, s.name), el('small', null, l ? l.name + (s.reps > 1 ? ' · ×' + s.reps : '') : 'Its loop was deleted'));
+        b.setAttribute('aria-label', s.name + ', plays ' + (l ? l.name : 'a deleted loop') + ' ' + s.reps + ' times');
+        b.addEventListener('click', ev => { ev.stopPropagation(); selPart = selPart === i ? null : i; render(); });
         return b;
       });
-      if (!blocks.length) blocks.push(el('p', 'song-empty', list.length
-        ? 'Add sections below: each one plays a saved loop as many times as you like. Then record over the song.'
-        : 'Save a few loops first (in Loop, record and tap Save), then build your song from them here.'));
-      strip.replaceChildren(...blocks);
-      // instrument rows from the sections' loops, then the tracks recorded over the song
+      const add = el('button', 'song-addpart', '+ Add a part'); add.type = 'button'; add.style.left = secEnd * pps + 'px';
+      add.addEventListener('click', ev => { ev.stopPropagation(); openPick(); });
+      strip.replaceChildren(...blocks, add);
+      // the instruments inside each part (hidden unless asked for), then the recordings
       const rows = new Map();
-      for (const L of layout) if (L.l) L.l.tracks.forEach(tr => {
+      if (showInst) for (const L of layout) if (L.l) L.l.tracks.forEach(tr => {
         const key = tr.name || 'Track';
         if (!rows.has(key)) rows.set(key, { name: key, kind: tr.kind === 'audio' ? 'audio' : (tr.events?.[0]?.r || 'drums'), clips: [] });
         rows.get(key).clips.push({ L, tr });
       });
       const rowEls = [...rows.values()].map(instRow);
-      if (rowEls.length) rowEls.unshift(el('div', 'song-rows-title', 'Instruments from your loops'));
       const recEls = [...tracks.map(t => trackRow(t)), ...(rec ? [recRow()] : [])];
-      if (recEls.length) recEls.unshift(el('div', 'song-rows-title', 'Recorded over the song'));
+      if (recEls.length) recEls.unshift(el('div', 'song-rows-title', 'Recordings'));
       trackBox.replaceChildren(...rowEls, ...recEls);
       trackBox.hidden = !rowEls.length && !recEls.length;
+      const sm = $('song-start'); sm.style.left = startAt * pps + 'px'; sm.hidden = playing;
       playBtn.disabled = Boolean(rec) || (!secEnd && !tracks.length);
       recBtn.disabled = !rec && playing; // you can start recording on an empty song: the click keeps time
       $('song-hero').hidden = Boolean(sections.length || tracks.length || rec);
       timeline.hidden = !sections.length && !tracks.length && !rec;
-      paintInput();
-      if (!playing) pos.textContent = (sections.length ? sections.length + (sections.length === 1 ? ' section' : ' sections') : '') + (tracks.length ? (sections.length ? ' · ' : '') + tracks.length + (tracks.length === 1 ? ' track' : ' tracks') : '') + (total ? ' · ' + clock(total) : '');
-      fromOptions();
+      $('song-showinst').closest('label').hidden = !sections.length;
+      partBar(); paintInput();
+      if (!playing) {
+        timeEl.textContent = clock(startAt);
+        const L = layout.find(x => startAt >= x.start && startAt < x.start + x.dur);
+        pos.textContent = startAt > 0.05 ? 'Starts ' + (L ? 'in ' + L.s.name : 'after the parts') + ' · ⏮ for the beginning' : total ? 'Song is ' + clock(total) + ' long' : '';
+      }
       paintSave();
+    }
+    // The tools for the part you tapped
+    function partBar() {
+      const bar = $('song-part-bar'), L = selPart != null ? layout[selPart] : null;
+      bar.hidden = !L || playing; if (!L) return;
+      const nm = $('part-name');
+      if (!nm.options.length) for (const n of NAMES) nm.add(new Option(n, n));
+      nm.value = L.s.name;
+      $('part-loop').textContent = L.l ? L.l.name : 'a deleted loop';
+      $('part-reps').textContent = '×' + L.s.reps;
+      $('part-less').disabled = L.s.reps <= 1; $('part-more').disabled = L.s.reps >= 16;
+      $('part-left').disabled = selPart === 0; $('part-right').disabled = selPart === sections.length - 1;
+      $('part-edit').disabled = !L.l;
     }
     function instRow(row) {
       const off = rowMute.has(row.name);
@@ -240,22 +250,55 @@ export function initSong() {
         for (const e of t.events) { const x = e.t / dur * w, y = 6 + (1 - (e.n - lo) / span) * (h - 16); g.fillRect(x, y, Math.max(3, (e.d || 0.12) / dur * w), 4); }
       }
     }
-    function fromOptions() {
-      const keep = fromSel.value;
-      fromSel.replaceChildren(new Option('Song start', '0'), ...layout.map(({ s, start }, i) => new Option((i + 1) + '. ' + s.name + ' · ' + clock(start), String(start))));
-      fromSel.value = [...fromSel.options].some(o => o.value === keep) ? keep : '0';
-      fromSel.disabled = playing;
-    }
-    function move(i, d) { const j = i + d; if (j < 0 || j >= sections.length) return; [sections[i], sections[j]] = [sections[j], sections[i]]; persist(); render(); }
+    function move(i, d) { const j = i + d; if (j < 0 || j >= sections.length) return; [sections[i], sections[j]] = [sections[j], sections[i]]; if (selPart === i) selPart = j; persist(); render(); }
     function setReps(i, n) { sections[i].reps = Math.max(1, Math.min(16, n)); persist(); render(); }
-    function remove(i) { sections.splice(i, 1); persist(); render(); }
-    addBtn.addEventListener('click', () => {
-      if (!pick.value) return;
-      sections.push({ id: newId(), loopId: pick.value, name: nameSel.value, reps: 2 });
-      nameSel.value = NAMES[(NAMES.indexOf(nameSel.value) + 1) % NAMES.length]; // Intro, then Verse, …
-      persist(); render();
-      timeline.scrollLeft = timeline.scrollWidth;
+    function remove(i) { sections.splice(i, 1); selPart = null; persist(); render(); }
+    $('part-name').addEventListener('change', () => { if (selPart != null) { sections[selPart].name = $('part-name').value; persist(); render(); } });
+    $('part-less').addEventListener('click', () => selPart != null && setReps(selPart, sections[selPart].reps - 1));
+    $('part-more').addEventListener('click', () => selPart != null && setReps(selPart, sections[selPart].reps + 1));
+    $('part-left').addEventListener('click', () => selPart != null && move(selPart, -1));
+    $('part-right').addEventListener('click', () => selPart != null && move(selPart, 1));
+    $('part-del').addEventListener('click', () => selPart != null && remove(selPart));
+    $('part-edit').addEventListener('click', () => { const L = layout[selPart]; if (L?.l) editLoop(L.l.id); });
+    $('part-from').addEventListener('click', () => { const L = layout[selPart]; if (!L) return; startAt = L.start; selPart = null; render(); play(); });
+
+    // Add a part: your saved loops as cards
+    const ORDER = ['Intro', 'Verse', 'Chorus', 'Verse', 'Chorus', 'Bridge', 'Chorus', 'Outro'];
+    const pickDlg = $('song-pick-dialog');
+    async function openPick() {
+      await refreshLoops();
+      const list = [...loops.values()];
+      if (!list.length) { say('Make a loop first: in Studio, record something and tap Save. Then add it here.', true); app.View.show('looper'); return; }
+      $('song-pick-list').replaceChildren(...list.map(l => {
+        const b = el('button', 'song-pick-card'); b.type = 'button';
+        const audio = l.tracks.filter(t => t.kind === 'audio').length;
+        b.append(el('b', null, l.name), el('small', null, l.bars + (l.bars === 1 ? ' bar' : ' bars') + ' · ' + Math.round(tempoOf(l)) + ' BPM · ' + l.tracks.length + (l.tracks.length === 1 ? ' track' : ' tracks') + (audio ? ' (' + audio + ' audio)' : '')));
+        b.addEventListener('click', () => {
+          const at = selPart != null ? selPart + 1 : sections.length;
+          sections.splice(at, 0, { id: newId(), loopId: l.id, name: ORDER[Math.min(at, ORDER.length - 1)], reps: 2 });
+          selPart = at; pickDlg.close(); persist(); render();
+          say('Added “' + l.name + '”. Tap a part to rename it or change how many times it plays.');
+        });
+        return b;
+      }));
+      pickDlg.showModal();
+    }
+    pickDlg.querySelector('.close').addEventListener('click', () => pickDlg.close());
+    $('song-pick-new').addEventListener('click', () => { pickDlg.close(); app.View.show('looper'); });
+    $('song-showinst').checked = showInst;
+    $('song-showinst').addEventListener('change', () => { showInst = $('song-showinst').checked; store.set('songShowInst', showInst); render(); });
+
+    // Click the timeline to choose where Play and Record start (while playing, jump there)
+    timeline.addEventListener('click', ev => {
+      if (ev.target.closest('button,input,select,.song-trk-head,.song-clip')) return;
+      if (rec) return;
+      let t = Math.max(0, (ev.clientX - canvasEl.getBoundingClientRect().left) / pps);
+      for (const L of layout) if (Math.abs(L.start - t) * pps < 14) t = L.start; // snap to the start of a part
+      selPart = null;
+      if (playing) { stop(); startAt = t; play(); return; }
+      startAt = t; render();
     });
+    $('song-home').addEventListener('click', () => { const was = playing && !rec; if (was) stop(); startAt = 0; render(); timeline.scrollLeft = 0; if (was) play(); });
 
     /* ---- playing: the same lookahead scheduling as the looper, across sections and song tracks ---- */
     const bufs = new Map(); // aid -> AudioBuffer
@@ -327,10 +370,11 @@ export function initSong() {
     function draw() {
       if (!playing) { raf = 0; return; }
       const c = Engine.ctx(), t = c.currentTime - origin;
-      if (t < from0) pos.textContent = 'Count-in ' + Math.min(4, Math.ceil((from0 - t) / countBeat));
+      if (t < from0) { timeEl.textContent = String(Math.min(4, Math.ceil((from0 - t) / countBeat))); pos.textContent = rec ? 'Get ready…' : ''; }
       else {
         const p = plan.find(x => t >= x.start && t < x.start + x.dur);
-        pos.textContent = (rec ? '● ' : '') + (p ? p.sec.name + ' · bar ' + (Math.floor((t - p.start) / (4 * p.period)) + 1) + ' · ' : '') + clock(t) + ' / ' + clock(Math.max(total, t));
+        timeEl.textContent = clock(t);
+        pos.textContent = (rec ? '● Recording · ' : '') + (p ? p.sec.name + ' · bar ' + (Math.floor((t - p.start) / (4 * p.period)) + 1) : rec ? 'keep playing, tap ■ to stop' : '') + (total && !rec ? ' · ' + clock(total) + ' total' : '');
         const i = p ? sections.indexOf(p.sec) : -1;
         strip.querySelectorAll('.song-block').forEach(b => { const now = +b.dataset.i === i; b.classList.toggle('now', now); if (now) b.style.setProperty('--p', Math.min(1, (t - p.start) / p.dur).toFixed(4)); });
         const ph = $('song-ph'); ph.hidden = false; ph.style.left = t * pps + 'px';
@@ -353,7 +397,7 @@ export function initSong() {
       for (const p of plan) for (const tr of p.tracks) for (const e of tr.events || [])
         if (e.r === 'synth' && typeof e.k === 'string' && e.k.startsWith('pack:')) app.packs?.load(e.k.slice(5));
       const c = Engine.ctx();
-      from0 = Math.min(+fromSel.value || 0, Math.max(0, total - 0.5));
+      from0 = rec ? startAt : Math.min(startAt, Math.max(0, total - 0.5));
       const first = plan.find(p => from0 >= p.start && from0 < p.start + p.dur) || plan[0];
       countBeat = first ? first.period : 60 / app.metro.tempo(); // no sections yet: count in at the app's tempo
       if (plan[0]) Engine.setDelayTime(plan[0].period * 0.75);
@@ -377,14 +421,15 @@ export function initSong() {
       paint(); render();
     }
     function paint() {
-      playBtn.textContent = playing && !rec ? '■ Stop' : '▶ Play song';
-      playBtn.setAttribute('aria-pressed', String(playing && !rec));
+      const on = playing && !rec;
+      playBtn.textContent = on ? '■' : '▶'; playBtn.setAttribute('aria-label', on ? 'Stop' : 'Play the song');
+      playBtn.setAttribute('aria-pressed', String(on));
       recBtn.textContent = rec ? '■ Stop recording' : '● Record';
       recBtn.setAttribute('aria-pressed', String(Boolean(rec)));
       panel.querySelectorAll('[data-src]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.src === src)); b.disabled = Boolean(rec); });
-      panel.querySelectorAll('[data-sclick]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.sclick === '1') === clickOn)));
+      $('song-click').setAttribute('aria-pressed', String(clickOn)); $('song-click').textContent = clickOn ? 'Click on' : 'Click off';
       paintInput();
-      panel.querySelectorAll('.song-ctrls button').forEach(b => { if (playing) b.disabled = true; });
+      if (playing) $('song-part-bar').hidden = true;
     }
     playBtn.addEventListener('click', () => (playing ? stop() : play()));
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
@@ -394,7 +439,7 @@ export function initSong() {
       const on = Input.connected(), row = $('song-input');
       row.hidden = src !== 'audio';
       row.dataset.on = String(on);
-      $('song-input-text').textContent = on ? 'Recording from ' + (Input.label() || 'your input') + (Input.channels() >= 2 ? ' · Input ' + (Input.channel() === 'mix' ? '1+2' : Input.channel()) : '') : 'No input connected yet';
+      $('song-input-text').textContent = on ? (Input.label() || 'Your input') + (Input.channels() >= 2 ? ' · input ' + (Input.channel() === 'mix' ? '1+2' : Input.channel()) : '') : 'Not connected yet (Record connects it)';
       $('song-input-btn').textContent = on ? 'Change' : 'Connect';
     }
     $('song-input-btn').addEventListener('click', () => {
@@ -402,21 +447,25 @@ export function initSong() {
       $('input-connect').click(); // the Record screen's Connect: asks for the microphone, opens your last input
       let n = 0; const t = setInterval(() => { paintInput(); if (Input.connected() || ++n > 40) clearInterval(t); }, 250);
     });
-    panel.querySelectorAll('[data-sclick]').forEach(b => b.addEventListener('click', () => { clickOn = b.dataset.sclick === '1'; store.set('songClick', clickOn); paint(); }));
+    $('song-click').addEventListener('click', () => { clickOn = !clickOn; store.set('songClick', clickOn); paint(); });
     $('hero-rec').addEventListener('click', () => record());
-    $('hero-loop').addEventListener('click', () => {
-      if (!loops.size) { app.View.show('looper'); app.library?.say('Record a loop and tap Save in Projects, then add it to your song.'); return; }
-      pick.focus(); pick.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    });
+    $('hero-loop').addEventListener('click', () => openPick());
 
     /* ---- recording over the song ---- */
     panel.querySelectorAll('[data-src]').forEach(b => b.addEventListener('click', () => { src = b.dataset.src; store.set('songSrc', src); paint(); }));
     async function record() {
       if (rec) { stop(); return; }
       if (busy || playing) return;
-      if (src === 'audio' && !Input.connected()) { say('Connect your input first: tap Connect above, or switch to Pads & keys.', true); paintInput(); return; }
       busy = true; say('');
       try {
+        if (src === 'audio' && !Input.connected()) { // connect it now, then go
+          say('Connecting your instrument…');
+          $('input-connect').click(); // the Record screen's Connect: asks for the microphone, opens your last input
+          for (let i = 0; i < 48 && !Input.connected(); i++) await new Promise(r => setTimeout(r, 250));
+          paintInput();
+          if (!Input.connected()) { say('Your instrument didn’t connect. Allow the microphone, or check it on Record. Or pick 🎹 Keys & pads.', true); return; }
+          say('');
+        }
         rec = { src, from: 0, events: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
         if (src === 'audio') Input.capture(true);
         await start(true);
@@ -481,12 +530,12 @@ export function initSong() {
     }
     function newSong() {
       if (dirty && (sections.length || tracks.length) && !confirm('Your changes to “' + songName + '” aren’t saved. Start a new song anyway?')) return;
-      stop(); sections = []; tracks = []; rowMute = new Set(); songId = null; songName = 'Untitled song'; dirty = false; persist(false); render();
+      stop(); sections = []; tracks = []; rowMute = new Set(); startAt = 0; selPart = null; songId = null; songName = 'Untitled song'; dirty = false; persist(false); render();
     }
     async function open(id) {
       const r = await LoopLibrary.get(id); if (!r || r.kind !== 'song') return;
       if (dirty && (sections.length || tracks.length) && songId !== id && !confirm('Your changes to “' + songName + '” aren’t saved. Open “' + r.name + '” anyway?')) return;
-      stop(); await take(r);
+      stop(); startAt = 0; selPart = null; await take(r);
       app.View.show('song');
     }
     saveBtn.addEventListener('click', () => save().catch(e => say(e.message || 'Saving the song didn’t work.', true)));
@@ -500,8 +549,6 @@ export function initSong() {
       clearInterval(inputTimer);
       if (on) { refreshLoops().then(render); inputTimer = setInterval(paintInput, 1000); } // follow the input connecting elsewhere
     }
-    for (const n of NAMES) nameSel.add(new Option(n, n));
-    if (!store.get('songGuideSeen', false)) { $('song-guide').open = true; store.set('songGuideSeen', true); }
     let lastW = 0;
     new ResizeObserver(() => { if (app.View?.is('song') && !playing && timeline.clientWidth !== lastW) { lastW = timeline.clientWidth; render(); } }).observe(timeline);
     paint(); paintSave();
