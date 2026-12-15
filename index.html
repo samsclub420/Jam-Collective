@@ -21,13 +21,10 @@
 <body class="stage" data-instrument="drums">
 <nav class="nav" id="nav" aria-label="Main">
   <span class="logo" aria-hidden="true">J</span>
+  <button type="button" class="nav-btn" data-go="looper" aria-label="Make"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span>Make</span></button>
   <button type="button" class="nav-btn" data-go="song" aria-label="Song"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h1.5M7 8v8M11 4v16M15 8v8M19 10.5v3M21.5 12H21"/></svg><span>Song</span></button>
-  <button type="button" class="nav-btn" data-go="looper" aria-label="Studio"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span>Studio</span></button>
   <button type="button" class="nav-btn" data-go="pads" aria-label="Play"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5zM9 4v10M15 4v10"/></svg><span>Play</span></button>
-  <button type="button" class="nav-btn" data-go="record" aria-label="Record"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Record</span></button>
-  <button type="button" class="nav-btn" data-go="sounds" aria-label="Sounds"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l10-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM19 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></svg><span>Sounds</span></button>
-  <button type="button" class="nav-btn" data-go="mixer" aria-label="Mixer"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16M4 14h4M10 8h4M16 16h4"/></svg><span>Mixer</span></button>
-  <button type="button" class="nav-btn" data-go="projects" aria-label="Projects"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6l2 2h8v12H4z"/></svg><span>Projects</span></button>
+  <button type="button" class="nav-btn" data-go="projects" aria-label="Library"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h6l2 2h8v12H4z"/></svg><span>Library</span></button>
 </nav>
 <header class="bar">
   <div class="proj">
@@ -86,17 +83,24 @@
     </div>
     <div id="pads" class="pads" aria-label="Drum kit"></div>
   </section>
-  <section id="loop-dialog" class="looper-view" aria-label="Studio" hidden>
+  <section id="loop-dialog" class="looper-view" aria-label="Make" hidden>
     <div class="studio-bar">
       <input type="text" id="studio-name" class="studio-name" maxlength="60" placeholder="Name this loop" aria-label="Loop name" enterkeyhint="done" autocomplete="off">
       <button type="button" id="studio-save" class="action studio-save" title="Save this loop (⌘S)">Save</button>
       <span class="studio-sum" id="studio-sum"></span>
       <div class="studio-actions">
         <button type="button" id="add-to-song" class="action add-to-song" title="Save this loop and add it to your song as the next part">＋ Add to song</button>
-        <button type="button" id="drawer-toggle" class="action drawer-toggle" aria-pressed="true" title="Show or hide the instrument at the bottom">Hide instrument</button>
         <button type="button" id="compose-open" class="action compose-btn">✦ Compose</button>
-        <button type="button" id="export-open" class="action">Export…</button>
-        <button type="button" id="loop-clear" class="action">Clear</button>
+        <details class="more-menu" id="make-more">
+          <summary class="action">More ▾</summary>
+          <div class="more-list">
+            <button type="button" id="open-mixer" class="more-item">Mixer<small>Volume, pan and effects for each track</small></button>
+            <button type="button" id="open-input" class="more-item">Input setup<small>Your audio interface and tuner</small></button>
+            <button type="button" id="drawer-toggle" class="more-item drawer-toggle" aria-pressed="true">Hide instrument<small>The keys and pads at the bottom</small></button>
+            <button type="button" id="export-open" class="more-item">Export…<small>Save the loop as a WAV file</small></button>
+            <button type="button" id="loop-clear" class="more-item danger">Clear<small>Start an empty loop</small></button>
+          </div>
+        </details>
       </div>
     </div>
     <section class="drawer" id="drawer" aria-label="Instrument">
@@ -238,8 +242,9 @@
     </div>
   </section>
   <section id="view-record" class="view page-view" aria-labelledby="record-title" hidden>
-    <div class="page-head"><span class="eyebrow">Your instruments</span><h2 id="record-title">Record</h2></div>
-    <p class="page-lede">Plug your instrument into your audio interface, pick its input, check the level, then record a take into the loop.</p>
+    <button type="button" class="back-btn" data-back>‹ Back</button>
+    <div class="page-head"><span class="eyebrow">Your instrument</span><h2 id="record-title">Input setup</h2></div>
+    <p class="page-lede">Plug your instrument into your audio interface, pick its input and check the level. Then record from Make or Song.</p>
     <div class="rec-grid">
       <div class="rec-card rec-level">
         <div class="rec-card-head"><span class="eyebrow">Level</span><span id="rec-db" class="rec-db">—</span><span id="rec-clip" class="rec-clip" hidden>Too loud</span></div>
@@ -256,7 +261,7 @@
         <div class="rec-card-head"><span class="eyebrow">What you're recording</span></div>
         <div class="rec-kinds" id="rec-kinds" role="group" aria-label="What you're recording"></div>
         <button type="button" id="rec-take" class="lv-big rec">● Record a take</button>
-        <p class="note-small">A take is one loop long and starts on the next bar 1. Name and edit it in Studio.</p>
+        <p class="note-small">A take is one loop long and starts on the next bar 1. Name and edit it in Make.</p>
       </div>
       <div class="rec-card rec-hear">
         <div class="rec-card-head"><span class="eyebrow">Hearing yourself</span></div>
@@ -321,19 +326,22 @@
     </details>
   </section>
   <section id="view-sounds" class="view page-view" aria-labelledby="sounds-title" hidden>
-    <div class="page-head"><span class="eyebrow">Library</span><h2 id="sounds-title">Sounds</h2></div>
+    <div class="page-head"><span class="eyebrow">Instruments you can play</span><h2 id="sounds-title">Library</h2></div>
+    <div class="seg-btns lib-tabs" role="tablist" aria-label="Library"><button class="action" type="button" role="tab" data-lib="projects" aria-selected="false">Loops &amp; songs</button><button class="action" type="button" role="tab" data-lib="sounds" aria-selected="true">Sounds</button></div>
     <p class="page-lede">Instruments on this device play offline. Get more, or make one from your own recording.</p>
     <p id="sounds-status" class="lib-status" role="status"></p>
     <div id="sounds-list" class="sounds-list"></div>
     <input type="file" id="sound-file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.caf,.ogg,.flac" hidden>
   </section>
   <section id="view-mixer" class="view page-view" aria-labelledby="mixer-title" hidden>
-    <div class="page-head"><span class="eyebrow">Loop</span><h2 id="mixer-title">Mixer</h2></div>
-    <p class="page-lede">Every track has its own EQ, compressor, pan, reverb and delay. Double-click a pan or EQ slider to reset it. Settings save with the loop.</p>
+    <button type="button" class="back-btn" data-back>‹ Back to Make</button>
+    <div class="page-head"><span class="eyebrow">Your loop</span><h2 id="mixer-title">Mixer</h2></div>
+    <p class="page-lede">Each track’s volume, pan, tone and effects. Double-click a slider to reset it. Settings save with the loop.</p>
     <div id="mixer-strips" class="mixer-strips"></div>
   </section>
   <section id="view-projects" class="view page-view" aria-labelledby="projects-title" hidden>
-    <div class="page-head"><span class="eyebrow">Saved on this device</span><h2 id="projects-title">Projects</h2></div>
+    <div class="page-head"><span class="eyebrow">Everything you’ve made</span><h2 id="projects-title">Library</h2></div>
+    <div class="seg-btns lib-tabs" role="tablist" aria-label="Library"><button class="action" type="button" role="tab" data-lib="projects" aria-selected="true">Loops &amp; songs</button><button class="action" type="button" role="tab" data-lib="sounds" aria-selected="false">Sounds</button></div>
     <details id="lv-library" class="lv-panel" open>
       <summary>Saved loops <span id="lib-current">Not saved</span></summary>
       <div class="lib">
@@ -428,7 +436,7 @@
   <div class="dialog-title"><h2 id="song-pick-title">Add a part</h2><button type="button" class="close" aria-label="Close">×</button></div>
   <p class="note-small">Pick one of your saved loops. You can choose how many times it plays.</p>
   <div id="song-pick-list" class="song-pick-list"></div>
-  <div class="form-actions"><button type="button" id="song-pick-new" class="action">Make a new loop in Studio</button></div>
+  <div class="form-actions"><button type="button" id="song-pick-new" class="action">Make a new loop</button></div>
 </dialog>
 <dialog id="sound-dialog" class="sound-dialog" aria-labelledby="sound-dialog-title">
   <div class="dialog-title"><h2 id="sound-dialog-title">Choose a sound</h2><button type="button" class="close" aria-label="Close">×</button></div>
@@ -616,7 +624,7 @@
     <kbd>T</kbd><span>Switch between Drums and notes (Bass or Keys)</span>
     <kbd>← →</kbd><span>Previous or next sound</span>
     <kbd>− =</kbd><span>Octave down or up (Synth)</span>
-    <kbd>P</kbd><span>Switch between Play and Studio</span>
+    <kbd>P</kbd><span>Switch between Play and Make</span>
     <kbd>⌘ Z</kbd><span>Undo the last change to the loop</span>
     <kbd>⇧ ⌘ Z</kbd><span>Redo</span>
     <kbd>?</kbd><span>Show this list</span>

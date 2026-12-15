@@ -8,7 +8,7 @@ import { app } from './app.js';
 export function initDrawer() {
   // Studio's instrument panel can be put away (remembered); 🎹 Instrument in the Studio bar brings it back
   let shown = store.get('drawerShown', true) !== false;
-  const paintShown = () => { document.body.dataset.drawer = shown ? 'on' : 'off'; $('drawer-toggle').setAttribute('aria-pressed', String(shown)); $('drawer-toggle').textContent = shown ? 'Hide instrument' : 'Show instrument'; };
+  const paintShown = () => { document.body.dataset.drawer = shown ? 'on' : 'off'; $('drawer-toggle').setAttribute('aria-pressed', String(shown)); $('drawer-toggle').firstChild.textContent = shown ? 'Hide instrument' : 'Show instrument'; };
   $('drawer-toggle').addEventListener('click', () => { shown = !shown; store.set('drawerShown', shown); paintShown(); });
   $('drawer-hide').addEventListener('click', () => { shown = false; store.set('drawerShown', false); paintShown(); });
   paintShown();

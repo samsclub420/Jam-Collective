@@ -319,7 +319,7 @@ export function initLooper() {
       dialog.querySelectorAll('[data-quant]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.quant === quant)));
       dialog.querySelectorAll('[data-click]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.click === '1') === clickOn)));
       $('loop-status').textContent = has ? (audioBpm ? 'Tempo is locked to your recorded audio.' : '')
-        : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. Or record your instrument in Record.';
+        : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. Or record your instrument with ● Audio.';
       $('studio-sum').textContent = has ? layers.length + (layers.length === 1 ? ' track' : ' tracks') + ' · ' + bars + (bars === 1 ? ' bar' : ' bars') + ' · ' + loopTempo() + ' BPM' : '';
       const conn = Input.connected(), ab = $('loop-audio'), ir = $('input-rec');
       $('input-connect').textContent = conn ? 'Disconnect' : 'Connect';

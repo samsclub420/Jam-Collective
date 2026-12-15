@@ -65,7 +65,7 @@ export function initExport() {
       const rec = await LoopLibrary.get(s.loopId); if (!rec) continue;
       out.push({ rec, sec: s, audio: await LoopLibrary.audioOf(rec).catch(() => new Map()), reps: s.reps });
     }
-    if (!out.length && !app.song.songTracks().length) throw new Error('The song is empty. Add sections or record in Studio → Song.');
+    if (!out.length && !app.song.songTracks().length) throw new Error('The song is empty. Add parts or record in Song.');
     return out;
   }
 

@@ -215,7 +215,7 @@ export function initSong() {
       const at = selPart != null ? selPart + 1 : sections.length;
       sections.splice(at, 0, { id: newId(), loopId, name: ORDER[Math.min(at, ORDER.length - 1)], reps: 2, mute: loopMuted(l), vol: 1, fin: 0, fout: 0 });
       selPart = at; persist(); render();
-      say('Added “' + l.name + '” as the ' + sections[at].name + '. Make your next loop in Studio and add it too, or press ● Record to play over the song.');
+      say('Added “' + l.name + '” as the ' + sections[at].name + '. Make your next loop in Make and add it the same way, or press ● Record to play over the song.');
       return true;
     }
     // The tools for the part you tapped
@@ -372,7 +372,7 @@ export function initSong() {
     async function openPick() {
       await refreshLoops();
       const list = [...loops.values()];
-      if (!list.length) { say('Make a loop first: in Studio, record something and tap Save. Then add it here.', true); app.View.show('looper'); return; }
+      if (!list.length) { say('Make a loop first: in Make, record something and tap ＋ Add to song.', true); app.View.show('looper'); return; }
       $('song-pick-list').replaceChildren(...list.map(l => {
         const b = el('button', 'song-pick-card'); b.type = 'button';
         const audio = l.tracks.filter(t => t.kind === 'audio').length;
@@ -579,7 +579,7 @@ export function initSong() {
           $('input-connect').click(); // the Record screen's Connect: asks for the microphone, opens your last input
           for (let i = 0; i < 48 && !Input.connected(); i++) await new Promise(r => setTimeout(r, 250));
           paintInput();
-          if (!Input.connected()) { say('Your instrument didn’t connect. Allow the microphone, or check it on Record. Or pick 🎹 Keys & pads.', true); return; }
+          if (!Input.connected()) { say('Your instrument didn’t connect. Allow the microphone, or check Input setup (Make → More). Or pick 🎹 Keys & pads.', true); return; }
           say('');
         }
         rec = { src, from: 0, events: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
@@ -598,7 +598,7 @@ export function initSong() {
       if (r.src === 'audio') {
         const pcm = Input.take(origin + r.from + r.lat, origin + endT + r.lat);
         Input.capture(false);
-        if (!pcm) { say('No audio came in. Check the input on Record and try again.', true); return; }
+        if (!pcm) { say('No audio came in. Check Input setup (Make → More) and try again.', true); return; }
         let peak = 0; for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
         if (peak > 0.0005) { const g = Math.min(32, 0.89 / peak); if (g > 1.05 || g < 0.95) for (let i = 0; i < pcm.length; i++) pcm[i] *= g; } // level it like loop takes
         const kind = app.record?.kind() || 'Audio', aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);

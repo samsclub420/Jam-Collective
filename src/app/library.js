@@ -229,6 +229,7 @@ export function initLibrary() {
         const audio = await LoopLibrary.audioOf(rec);
         lp.restore(rec, audio, rec);
         say('Loaded “' + rec.name + '”. Tap Play.' + (app.partner?.paired() ? ' Your partner has it too.' : ''));
+        app.View.show('looper'); // open it in Make
       });
     }
     function newLoop() {

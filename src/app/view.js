@@ -2,19 +2,27 @@ import { $, store } from '../lib/dom.js';
 import { app } from './app.js';
 
 export function initView() {
-  /* ---- The five places: Studio (the loop), Play (the instrument), Sounds, Mixer, Projects ----
-   * Internal names stay 'looper' and 'pads' for Studio and Play, as the rest of the app knows them. */
+  /* ---- Four places in the navigation: Make (the loop), Song, Play (the instrument), Library ----
+   * Mixer and Input setup open from Make; Sounds is a tab of Library. Internal names stay 'looper' (Make),
+   * 'pads' (Play), 'record' (Input setup) and 'projects' (Library), as the rest of the app knows them. */
   app.View = (() => {
     const VIEWS = ['song', 'looper', 'pads', 'record', 'sounds', 'mixer', 'projects'];
     const panes = { song: 'view-song', looper: 'loop-dialog', pads: 'view-play', record: 'view-record', sounds: 'view-sounds', mixer: 'view-mixer', projects: 'view-projects' };
     const saved = store.get('view', 'pads');
     let cur = VIEWS.includes(saved) ? saved : 'pads';
+    const GROUP = { looper: 'looper', mixer: 'looper', record: 'looper', pads: 'pads', song: 'song', projects: 'projects', sounds: 'projects' };
+    const MAIN = new Set(['looper', 'pads', 'song', 'projects', 'sounds']);
+    let back = MAIN.has(cur) ? cur : 'looper'; // where ‹ Back goes from Mixer or Input setup
     function show(v) {
       cur = VIEWS.includes(v) ? v : 'pads';
-      document.body.dataset.view = cur;
+      if (MAIN.has(cur)) back = cur;
+      document.body.dataset.view = cur; document.body.dataset.place = GROUP[cur];
+      document.querySelectorAll('[data-lib]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.lib === cur)));
+      document.querySelectorAll('[data-back]').forEach(b => { b.textContent = '‹ Back to ' + ({ looper: 'Make', song: 'Song', pads: 'Play', projects: 'Library', sounds: 'Library' }[back]); });
+      document.querySelector('#make-more')?.removeAttribute('open');
       for (const k of VIEWS) $(panes[k]).hidden = k !== cur;
       document.querySelectorAll('#nav [data-go]').forEach(b => {
-        const on = b.dataset.go === cur;
+        const on = b.dataset.go === GROUP[cur];
         b.setAttribute('aria-current', on ? 'page' : 'false');
       });
       store.set('view', cur);
@@ -30,6 +38,13 @@ export function initView() {
       app.record?.onView(cur === 'record');
     }
     document.querySelectorAll('#nav [data-go]').forEach(b => b.addEventListener('click', () => show(b.dataset.go)));
+    document.querySelectorAll('[data-lib]').forEach(b => b.addEventListener('click', () => show(b.dataset.lib)));
+    document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => show(back)));
+    $('open-mixer').addEventListener('click', () => show('mixer'));
+    $('open-input').addEventListener('click', () => show('record'));
+    // the More menu closes when you click elsewhere
+    document.addEventListener('click', e => { const m = $('make-more'); if (m.open && !m.contains(e.target)) m.removeAttribute('open'); });
+    $('make-more').addEventListener('click', e => { if (e.target.closest('.more-item')) $('make-more').removeAttribute('open'); });
     return { show, is: v => cur === v, current: () => cur };
   })();
 }

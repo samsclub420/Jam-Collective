@@ -1057,3 +1057,38 @@ body[data-drawer="off"] .looper-view>.drawer{display:none !important}
 .mix-fader{display:flex;align-items:center;gap:8px}
 .mix-fades{display:flex;gap:14px;flex-wrap:wrap;margin-left:auto}
 @media (max-width:899px){ .mix-id{min-width:0;flex:1 1 100%} .part-vol input,.mix-fader input{width:120px} .mix-fades{margin-left:0} }
+
+/* ================= Four places: Make, Song, Play, Library ================= */
+/* Song has its own Play and Record, so the top bar's loop controls step aside there */
+body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-readouts{visibility:hidden}
+@media (max-width:899px){ body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-readouts{display:none} }
+/* Make's More menu */
+.more-menu{position:relative}
+.more-menu>summary{list-style:none;display:inline-flex;align-items:center;cursor:pointer;white-space:nowrap}
+.more-menu>summary::-webkit-details-marker{display:none}
+.more-menu[open]>summary{border-color:var(--text);color:var(--text)}
+.more-list{position:absolute;right:0;top:calc(100% + 8px);z-index:40;width:270px;display:grid;gap:2px;padding:6px;border:1px solid var(--line-2);border-radius:16px;background:#151516;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.more-item{display:grid;gap:3px;text-align:left;padding:10px 12px;border:0;border-radius:11px;background:transparent;color:var(--text);font:500 14px/1.2 var(--sans);cursor:pointer;width:auto}
+.more-item small{font-size:12px;color:var(--quiet);font-weight:400}
+.more-item:hover,.more-item:focus-visible{background:rgba(243,239,230,.07);outline:none}
+.more-item.danger{color:var(--warn,#E9B48C)}
+.more-item.drawer-toggle{display:grid;width:auto;border:0;align-items:start;justify-content:stretch}
+@media (max-width:899px){ .more-item.drawer-toggle{display:none} }
+.more-item.drawer-toggle[aria-pressed]{color:var(--text);border:0}
+/* ‹ Back from Mixer and Input setup */
+.back-btn{align-self:flex-start;border:0;background:none;color:var(--accent);font:600 14px/1 var(--sans);padding:6px 0;cursor:pointer}
+/* Library tabs */
+.lib-tabs{margin:2px 0 6px}
+.lib-tabs .action{min-height:36px;padding:0 16px}
+.lib-tabs [aria-selected="true"]{background:var(--text);border-color:var(--text);color:var(--bg)}
+#view-projects #lib-name,#view-projects #lib-save{display:none} /* naming and saving live in Make now */
+@media (max-width:899px){
+  .studio-bar{flex-wrap:wrap;row-gap:8px}
+  .studio-bar .studio-sum{display:none}
+  .studio-actions{flex-basis:100%;display:flex;gap:8px;flex-wrap:nowrap;margin-left:0}
+  .studio-actions>.action,.studio-actions>.more-menu>summary{min-height:36px;padding:0 12px;font-size:13px}
+  .studio-actions>.more-menu{margin-left:auto}
+  .more-menu[open]::before{content:"";position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:39}
+  .more-list{position:fixed;left:10px;right:10px;top:auto;bottom:calc(var(--nav-h,64px) + env(safe-area-inset-bottom) + 10px);width:auto;z-index:41}
+}
+.more-list{grid-template-columns:1fr}

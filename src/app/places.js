@@ -174,7 +174,7 @@ export function initPlaces() {
       const layers = lp.layers(), out = [];
       layers.forEach((l, n) => out.push(buildStrip(l, n)));
       if ($('channel-dialog').open) renderChannel();
-      if (!layers.length) out.push(el('p', 'page-lede mx-empty', 'Your loop has no tracks yet. Record in Studio or Record, then mix them here.'));
+      if (!layers.length) out.push(el('p', 'page-lede mx-empty', 'Your loop has no tracks yet. Record something in Make, then mix it here.'));
       // the master strip: everything you hear
       const ms = el('section', 'strip master'); ms.dataset.ch = 'master'; ms.setAttribute('aria-label', 'Master');
       const mh = el('div', 'strip-name'); mh.append(el('b', null, 'Master'), el('small', null, 'Everything you hear'));
