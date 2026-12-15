@@ -1,0 +1,85 @@
+import { $ } from '../lib/dom.js';
+import { Engine } from '../audio/engine.js';
+import { app } from './app.js';
+
+/* ---- The instrument drawer: under the Studio timeline on a computer, so you can play and record without leaving it.
+ * Bass and Keys get a two-octave piano from the pads' octave; Drums get the kit's 16 pads in a row.
+ * Notes go everywhere the pads send them: the loop and the song (when recording), and a linked partner. ---- */
+export function initDrawer() {
+  const box = $('drawer-keys'), name = $('drawer-name'), sub = $('drawer-sub');
+  const BLACK = [1, 3, 6, 8, 10], PITCH = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  const held = new Map(); // pointer id -> { key, n, role, k }
+  let shownFor = '';
+
+  function on(id, n, el) {
+    const s = app.currentSound(), role = app.role, k = s.id, key = 'drawer' + n;
+    if (held.has(id)) off(id);
+    Engine.unlock();
+    if (role === 'drums') Engine.drumOn(k, n, 105); else Engine.synthOn(k, n, 105);
+    const ev = { r: role, k, n };
+    app.looper?.noteOn(key, ev); app.song?.noteOn(key, ev);
+    app.partner?.note('on', role, k, role === 'drums' ? 36 + n : n);
+    held.set(id, { key, n, role, k, el }); el?.classList.add('down');
+  }
+  function off(id) {
+    const h = held.get(id); if (!h) return;
+    held.delete(id); h.el?.classList.remove('down');
+    app.looper?.noteOff(h.key); app.song?.noteOff(h.key);
+    if (h.role !== 'drums') { Engine.synthOff(h.n); app.partner?.note('off', h.role, h.k, h.n); }
+  }
+  function bind(el, n) {
+    el.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch {} on(e.pointerId, n, el); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, e => off(e.pointerId));
+  }
+
+  function render() {
+    const s = app.currentSound(), fam = app.familyOf(s), key = s.id + '|' + app.role + '|' + app.octave;
+    name.textContent = s.name;
+    sub.textContent = fam === 'drums' ? 'Drum kit · click a pad' : (fam === 'bass' ? 'Bass' : 'Keys') + ' · octave ' + app.octave + ' · click the keys';
+    document.querySelectorAll('#drawer [data-fam]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.fam === fam)));
+    if (key === shownFor) return;
+    shownFor = key;
+    if (app.role === 'drums') {
+      const labels = (app.catalogs.drums.find(k => k.id === s.id) || app.catalogs.drums[0]).labels;
+      box.className = 'drawer-keys pads';
+      box.replaceChildren(...labels.map((l, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'dpad'; b.textContent = l; b.setAttribute('aria-label', 'Play ' + l); bind(b, i); return b; }));
+      return;
+    }
+    // a two-octave piano: white keys in a row, black keys laid over them
+    const base = (app.octave + 2) * 12, whites = [], blacks = [];
+    let w = 0;
+    for (let n = base; n < base + 25; n++) {
+      const pc = n % 12, b = document.createElement('button'); b.type = 'button';
+      b.setAttribute('aria-label', 'Play ' + PITCH[pc] + (Math.floor(n / 12) - 1));
+      if (BLACK.includes(pc)) { b.className = 'pk black'; b.style.left = 'calc(' + (w / 15 * 100) + '% - 1.6%)'; blacks.push(b); }
+      else { b.className = 'pk white'; if (pc === 0) b.textContent = 'C' + (Math.floor(n / 12) - 1); whites.push(b); w++; }
+      bind(b, n);
+    }
+    box.className = 'drawer-keys piano';
+    box.replaceChildren(...whites, ...blacks);
+  }
+  document.querySelectorAll('#drawer [data-fam]').forEach(b => b.addEventListener('click', () => $({ drums: 'drums', bass: 'bass', keys: 'synth' }[b.dataset.fam]).click()));
+  $('drawer-pick').addEventListener('click', () => $('sound-btn').click());
+  $('drawer-down').addEventListener('click', () => $('oct-down').click());
+  $('drawer-up').addEventListener('click', () => $('oct-up').click());
+  // follow the sound, family and octave chosen anywhere in the app
+  setInterval(() => { if (!document.hidden && app.View?.is('looper')) render(); }, 400);
+  window.addEventListener('blur', () => { for (const id of [...held.keys()]) off(id); });
+
+  /* ---- TEMPO and KEY readouts in the top bar: tap to change ---- */
+  const SHORT = { 'minor-pentatonic': 'minor pent.', 'major-pentatonic': 'major pent.', aeolian: 'minor', 'harmonic-minor': 'harm. minor' };
+  function readouts() {
+    $('ro-tempo').querySelector('b').textContent = String(app.metro.tempo());
+    const sc = SHORT[app.scale] || (app.scales.get(app.scale)?.[0] || '').toLowerCase();
+    $('ro-key').querySelector('b').textContent = PITCH[app.key] + ' ' + sc;
+  }
+  // BAR mirrors the loop's position readout (it changes every beat)
+  const posEl = $('lv-pos');
+  const mirror = () => { const t = posEl.firstChild?.textContent || '—', st = posEl.querySelector('small')?.textContent || ''; $('ro-bar').textContent = t; $('ro-bar-state').textContent = st && st !== 'Stopped' ? st : 'Bar'; };
+  new MutationObserver(mirror).observe(posEl, { childList: true, characterData: true, subtree: true }); mirror();
+  $('ro-tempo').addEventListener('click', () => $('metronome').click());
+  $('ro-key').addEventListener('click', () => { app.releaseAll(); $('tuning-dialog').showModal(); });
+  setInterval(() => { if (!document.hidden) readouts(); }, 500);
+  readouts();
+  render();
+}

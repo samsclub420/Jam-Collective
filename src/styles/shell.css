@@ -324,7 +324,7 @@ body:not([data-view="pads"]) .layer-strip{display:none !important}
   .looper-view .lv-timeline{grid-row:3}
 }
 .song-panel{display:none}
-body[data-studio="song"] .looper-view>:not(.studio-modes):not(.song-panel){display:none !important}
+
 body[data-studio="song"] .song-panel{display:flex;flex-direction:column;gap:18px;grid-column:1 / -1;grid-row:2 / -1;min-height:0;overflow:auto}
 .song-top{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .song-pos{margin:0;color:var(--soft);font-size:14px}
@@ -554,7 +554,7 @@ body[data-studio="song"] .song-panel{display:flex;flex-direction:column;gap:18px
 .studio-actions{display:flex;gap:8px;flex:none}
 .studio-actions .action{min-height:34px;padding:0 16px}
 #loop-clear{margin-left:0;color:var(--quiet)}
-body[data-studio="song"] .looper-view>:not(.studio-bar):not(.song-panel){display:none !important}
+body[data-studio="song"] .looper-view>:not(.studio-bar):not(.song-panel):not(.drawer){display:none !important}
 body[data-studio="song"] .studio-actions,body[data-studio="song"] .studio-sum{display:none}
 /* one tidy toolbar */
 .lv-top{gap:8px}
@@ -733,3 +733,91 @@ body[data-studio="song"] .studio-actions,body[data-studio="song"] .studio-sum{di
 .song-trk-ctrls .strip-m{border:1px solid var(--line-2);background:transparent;color:var(--soft);font:600 11px/1 var(--sans)}
 .song-trk-ctrls .strip-m[aria-pressed="true"]{background:var(--warn);border-color:var(--warn);color:#24130F}
 body[data-studio="song"] .song-panel>*{flex:none}
+
+/* ================= Top-bar readouts and the instrument drawer ================= */
+.bar-readouts{display:flex;gap:4px;flex:none}
+.readout{display:grid;gap:4px;justify-items:start;min-width:84px;padding:6px 12px;border:0;border-radius:12px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+.readout small{font:600 10px/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--quiet)}
+.readout b{font:500 19px/1 var(--sans);white-space:nowrap}
+@media (hover:hover){.readout:hover{background:rgba(243,239,230,.05)}}
+@media (max-width:1180px){ .bar-readouts{display:none} }
+.drawer{display:none}
+@media (min-width:900px){
+  .looper-view{grid-template-rows:auto auto minmax(0,1fr) auto}
+  .drawer{grid-column:1 / -1;grid-row:4;display:flex;gap:26px;height:172px;padding:16px 20px;border:1px solid var(--line);border-radius:18px;background:#111112}
+  body[data-studio="song"] .looper-view>.drawer{display:flex !important}
+  body[data-studio="song"] .song-panel{grid-row:2 / 4}
+}
+.drawer-side{width:230px;flex:none;display:flex;flex-direction:column;gap:5px}
+.drawer-name{padding:0;border:0;background:transparent;color:var(--text);text-align:left;font:400 30px/1.05 var(--serif);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drawer-sub{color:var(--quiet);font-size:12px}
+.drawer-tools{display:flex;align-items:center;gap:6px;margin-top:auto}
+.drawer-tools .seg-btns .action{min-height:30px;padding:0 12px;font-size:12px}
+.drawer-tools .seg-btns [aria-pressed="true"]{background:var(--text);border-color:var(--text);color:var(--bg)}
+.drawer-oct{width:30px;min-height:30px;padding:0 !important;font-size:16px}
+body[data-instrument="drums"] .drawer-oct{display:none}
+.drawer-keys{flex:1;min-width:0;position:relative}
+.drawer-keys.piano{display:flex;gap:3px}
+.pk{border:0;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none}
+.pk.white{flex:1;border-radius:0 0 8px 8px;background:#ECE7DC;color:#6E6654;font:600 10px/1 var(--sans);display:flex;align-items:flex-end;justify-content:center;padding-bottom:8px}
+.pk.black{position:absolute;top:0;width:3.2%;height:60%;border-radius:0 0 6px 6px;background:#1A1918;border:1px solid #2A2826;z-index:2}
+.pk.white.down{background:#D9BC8C}
+.pk.black.down{background:#8C7656}
+.drawer-keys.pads{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:6px}
+.dpad{border:1px solid var(--line);border-radius:10px;background:var(--case);color:var(--soft);font:500 11.5px/1.15 var(--sans);padding:6px;cursor:pointer;touch-action:none;text-align:left;display:flex;align-items:flex-end;overflow:hidden}
+.dpad.down{background:radial-gradient(circle at 50% 40%,#EBD3A8,#D9BC8C);color:var(--accent-ink);border-color:var(--accent)}
+/* wide screens: BAR · TEMPO · KEY live in the readouts, Undo and Redo become icons */
+@media (min-width:1181px){
+  .bar .lv-pos{display:none}
+  #loop-undo,#loop-redo{min-width:40px;width:40px;padding:0 !important;font-size:0 !important}
+  #loop-undo::before{content:"↶";font-size:18px}
+  #loop-redo::before{content:"↷";font-size:18px}
+}
+.ro-bar{cursor:default}
+/* instrument rows in the song arrangement */
+.song-rows-title{position:sticky;left:12px;display:inline-block;margin:6px 0 0 12px;font:600 10.5px/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--quiet)}
+.song-trk.inst .song-clip{cursor:pointer}
+@media (hover:hover){.song-trk.inst .song-clip:hover{filter:brightness(1.25)}}
+.song-clip.muted{opacity:.35}
+@media (min-width:900px){
+  body[data-studio="song"] .looper-view{grid-template-rows:auto minmax(0,1fr) auto}
+  body[data-studio="song"] .song-panel{grid-row:2}
+  body[data-studio="song"] .looper-view>.drawer{grid-row:3}
+}
+
+/* ================= Computer top bar, cleaner: round icon controls, readouts in the middle ================= */
+@media (min-width:900px){
+  .bar{gap:18px}
+  .bar .lv-transport{flex:0 0 auto;gap:8px;margin-left:auto}
+  .bar-readouts{margin-right:auto}
+  /* record and play: circles, as on the phone; their words stay for screen readers */
+  #loop-main-rec,#loop-main-play{width:46px;min-width:0;height:46px;min-height:0;padding:0;border-radius:50%;font-size:0;flex:0 0 46px}
+  #loop-main-rec::before{content:"";width:13px;height:13px;border-radius:50%;background:var(--rec)}
+  #loop-main-rec[aria-pressed="true"]::before{background:#1F0C07;border-radius:3px}
+  #loop-main-play{width:54px;height:54px;flex-basis:54px}
+  #loop-main-play::before{content:"";width:0;height:0;margin-left:3px;border-style:solid;border-width:9px 0 9px 15px;border-color:transparent transparent transparent var(--bg)}
+  #loop-main-play[aria-pressed="true"]::before{width:13px;height:13px;margin:0;border:0;border-radius:2px;background:var(--accent-ink)}
+  /* audio take: a round mic */
+  #input-rec{width:42px;min-width:0;height:42px;min-height:0;padding:0;border-radius:50%;font-size:0;flex:0 0 42px}
+  #input-rec::before{content:"";width:18px;height:18px;background:currentColor;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center/contain no-repeat;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='9' y='3' width='6' height='11' rx='3'/%3E%3Cpath d='M5 11a7 7 0 0 0 14 0M12 18v3'/%3E%3C/svg%3E") center/contain no-repeat}
+  #input-rec[aria-pressed="true"]{color:#1F0C07}
+  #loop-undo,#loop-redo{min-width:38px;width:38px;height:38px;min-height:0;padding:0 !important;font-size:0 !important;border-color:transparent}
+  #loop-undo::before{content:"↶";font-size:18px}
+  #loop-redo::before{content:"↷";font-size:18px}
+  .bar .lv-pos{display:none}
+  /* tools on the right: quiet round icons */
+  .bar-tools{gap:6px}
+  #metronome,#partner-room,#keys-btn,#full-screen{width:38px;min-height:38px;height:38px;padding:0;border-radius:50%;border-color:transparent;color:var(--soft)}
+  #metronome #click-label,#partner-room .lbl,#click-beat{display:none !important}
+  .rail-btn .ico{display:block}
+  #metronome:not([data-mode="off"]){width:auto;padding:0 12px;border-radius:999px}
+  #metronome:not([data-mode="off"]) #click-label{display:inline !important}
+  #metronome:not([data-mode="off"]) .ico{display:none}
+  #keys-btn{font-size:0}
+  #keys-btn::before{content:"?";font:600 15px/1 var(--sans)}
+  @media (hover:hover){#metronome:hover,#partner-room:hover,#keys-btn:hover,#full-screen:hover{background:rgba(243,239,230,.06);color:var(--text)}}
+}
+/* the BAR readout belongs with tempo and key on every wide screen */
+@media (min-width:900px) and (max-width:1180px){ .bar-readouts{display:flex} .readout{min-width:70px;padding:6px 8px} .readout b{font-size:16px} }

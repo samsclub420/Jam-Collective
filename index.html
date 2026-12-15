@@ -41,6 +41,11 @@
     <button type="button" id="loop-redo" class="lv-big" title="Redo (⇧⌘Z)" disabled>↷ Redo</button>
     <div class="lv-pos" id="lv-pos" aria-live="off">—<small>Stopped</small></div>
   </div>
+  <div class="bar-readouts" aria-label="Tempo and key">
+    <div class="readout ro-bar"><small id="ro-bar-state">Bar</small><b id="ro-bar">1.1</b></div>
+    <button type="button" id="ro-tempo" class="readout" title="Change the tempo"><small>Tempo</small><b>90</b></button>
+    <button type="button" id="ro-key" class="readout" title="Change the key and scale"><small>Key</small><b>C minor</b></button>
+  </div>
   <div class="bar-tools">
   <div class="click-transport">
     <button class="rail-btn" id="metronome" type="button" data-mode="off" aria-haspopup="dialog" aria-label="Metronome, off">
@@ -133,6 +138,23 @@
         <button type="button" id="song-add" class="action primary">Add section</button>
       </div>
     </div>
+    <section class="drawer" id="drawer" aria-label="Instrument">
+      <div class="drawer-side">
+        <span class="eyebrow">Instrument</span>
+        <button type="button" class="drawer-name" id="drawer-pick"><span id="drawer-name">Grand Piano</span></button>
+        <small id="drawer-sub" class="drawer-sub"></small>
+        <div class="drawer-tools">
+          <div class="seg-btns" role="group" aria-label="Family">
+            <button class="action" type="button" data-fam="drums">Drums</button>
+            <button class="action" type="button" data-fam="bass">Bass</button>
+            <button class="action" type="button" data-fam="keys">Keys</button>
+          </div>
+          <button type="button" class="action drawer-oct" id="drawer-down" aria-label="Octave down">−</button>
+          <button type="button" class="action drawer-oct" id="drawer-up" aria-label="Octave up">+</button>
+        </div>
+      </div>
+      <div class="drawer-keys" id="drawer-keys"></div>
+    </section>
     <div class="lv-top">
       <div class="lv-settings">
         <div class="lv-field"><span>Tempo</span>

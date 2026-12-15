@@ -31,6 +31,8 @@ export function initSong() {
     let sections = clean(saved.sections), tracks = cleanTracks(saved.tracks);
     let songId = typeof saved.id === 'string' ? saved.id : null, songName = String(saved.name || 'Untitled song'), dirty = saved.dirty === true, songAt = 0;
     let src = store.get('songSrc', 'audio') === 'pads' ? 'pads' : 'audio';
+    // Instrument rows: every track of the loops the sections use, grouped by name. Muting a row mutes it all song long.
+    let rowMute = new Set(Array.isArray(saved.rowMute) ? saved.rowMute : []);
     const pcms = new Map(); // aid -> Float32Array of a song take
     for (const t of tracks) if (t.kind === 'audio') AudioStore.get(t.aid).then(p => { if (p instanceof Float32Array) { pcms.set(t.aid, p); t.len = p.length; render(); } });
     let loops = new Map(), plan = [], total = 0, layout = [];
@@ -45,7 +47,7 @@ export function initSong() {
 
     const persist = (changed = true) => {
       if (changed) dirty = true;
-      store.set('song', { id: songId, name: songName, dirty, sections, tracks });
+      store.set('song', { id: songId, name: songName, dirty, sections, tracks, rowMute: [...rowMute] });
       paintSave();
     };
     function paintSave() {
@@ -64,6 +66,7 @@ export function initSong() {
     }
     async function take(r) { // show a saved song record
       sections = clean(r.sections); tracks = cleanTracks(r.tracks); songId = r.id; songName = r.name; songAt = r.updatedAt; dirty = false;
+      rowMute = new Set(Array.isArray(r.rowMute) ? r.rowMute : []);
       const audio = await LoopLibrary.audioOf(r).catch(() => new Map());
       for (const t of tracks) if (t.kind === 'audio') { const p = audio.get(t.aid); if (p) { pcms.set(t.aid, p); AudioStore.put(t.aid, p); t.len = p.length; } }
       persist(false);
@@ -111,14 +114,85 @@ export function initSong() {
         ? 'Add sections below: each one plays a saved loop as many times as you like. Then record over the song.'
         : 'Save a few loops first (in Loop, record and tap Save), then build your song from them here.'));
       strip.replaceChildren(...blocks);
-      // tracks
-      trackBox.replaceChildren(...tracks.map(t => trackRow(t)), ...(rec ? [recRow()] : []));
-      trackBox.hidden = !tracks.length && !rec;
+      // instrument rows from the sections' loops, then the tracks recorded over the song
+      const rows = new Map();
+      for (const L of layout) if (L.l) L.l.tracks.forEach(tr => {
+        const key = tr.name || 'Track';
+        if (!rows.has(key)) rows.set(key, { name: key, kind: tr.kind === 'audio' ? 'audio' : (tr.events?.[0]?.r || 'drums'), clips: [] });
+        rows.get(key).clips.push({ L, tr });
+      });
+      const rowEls = [...rows.values()].map(instRow);
+      if (rowEls.length) rowEls.unshift(el('div', 'song-rows-title', 'Instruments from your loops'));
+      const recEls = [...tracks.map(t => trackRow(t)), ...(rec ? [recRow()] : [])];
+      if (recEls.length) recEls.unshift(el('div', 'song-rows-title', 'Recorded over the song'));
+      trackBox.replaceChildren(...rowEls, ...recEls);
+      trackBox.hidden = !rowEls.length && !recEls.length;
       playBtn.disabled = Boolean(rec) || (!secEnd && !tracks.length);
       recBtn.disabled = !rec && (playing || (!secEnd && !tracks.length));
       if (!playing) pos.textContent = (sections.length ? sections.length + (sections.length === 1 ? ' section' : ' sections') : '') + (tracks.length ? (sections.length ? ' · ' : '') + tracks.length + (tracks.length === 1 ? ' track' : ' tracks') : '') + (total ? ' · ' + clock(total) : '');
       fromOptions();
       paintSave();
+    }
+    function instRow(row) {
+      const off = rowMute.has(row.name);
+      const el0 = el('div', 'song-trk inst' + (off ? ' off' : '')); el0.dataset.kind = row.kind;
+      const head = el('div', 'song-trk-head'), id = el('div', 'song-trk-id');
+      id.append(el('b', null, row.name), el('small', null, (row.kind === 'audio' ? 'Audio' : row.kind === 'drums' ? 'Drums' : 'Keys') + ' · in ' + row.clips.length + (row.clips.length === 1 ? ' section' : ' sections')));
+      const m = el('button', 'strip-m', 'M'); m.type = 'button'; m.setAttribute('aria-pressed', String(off)); m.setAttribute('aria-label', (off ? 'Unmute ' : 'Mute ') + row.name + ' in the whole song');
+      m.addEventListener('click', () => { if (rowMute.has(row.name)) rowMute.delete(row.name); else rowMute.add(row.name); persist(); render(); });
+      const ctrl = el('div', 'song-trk-ctrls'); ctrl.append(m);
+      head.append(id, ctrl);
+      el0.append(head);
+      for (const { L, tr } of row.clips) {
+        const c = el('canvas', 'song-clip inst-clip'); c.title = 'Edit “' + L.l.name + '” (' + L.s.name + ')';
+        c.style.left = L.start * pps + 'px'; c.style.width = Math.max(4, L.dur * pps - 6) + 'px';
+        if (tr.muted) c.classList.add('muted');
+        c.addEventListener('click', () => editLoop(L.l.id));
+        requestAnimationFrame(() => paintInst(c, L, tr));
+        el0.append(c);
+      }
+      return el0;
+    }
+    const peakCache = new Map();
+    async function peaksOf(loopId, aid) {
+      const k = loopId + ':' + aid; if (peakCache.has(k)) return peakCache.get(k);
+      const p = await LoopLibrary.getAudio(loopId, aid).catch(() => null);
+      const out = new Float32Array(200);
+      if (p instanceof Float32Array) for (let i = 0; i < 200; i++) { let pk = 0; for (let j = Math.floor(i * p.length / 200), z = Math.floor((i + 1) * p.length / 200); j < z; j += 16) pk = Math.max(pk, Math.abs(p[j])); out[i] = pk; }
+      peakCache.set(k, out); return out;
+    }
+    async function paintInst(cv, L, tr) {
+      const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+      const g = cv.getContext('2d'); g.scale(dpr, dpr);
+      const col = tr.kind === 'audio' ? '#E2A27E' : (tr.events?.[0]?.r === 'synth' ? '#B9A6C9' : '#D9BC8C');
+      g.fillStyle = col + '1A'; g.strokeStyle = col + '50';
+      g.beginPath(); g.roundRect ? g.roundRect(0.5, 0.5, w - 1, h - 1, 8) : g.rect(0.5, 0.5, w - 1, h - 1); g.fill(); g.stroke();
+      const reps = L.s.reps, repW = w / reps, beats = L.l.bars * 4;
+      g.fillStyle = col;
+      for (let r = 1; r < reps; r++) { g.fillStyle = col + '30'; g.fillRect(Math.round(r * repW), 4, 1, h - 8); }
+      g.fillStyle = col;
+      if (tr.kind === 'audio') {
+        const pk = await peaksOf(L.l.id, tr.aid), mid = h / 2;
+        for (let r = 0; r < reps; r++) for (let x = 0; x < repW; x++) { const a = pk[Math.min(199, Math.floor(x / repW * 200))], bh = Math.max(1, a * (h - 10)); g.fillRect(r * repW + x, mid - bh / 2, 1, bh); }
+      } else if (tr.events?.length) {
+        const synth = tr.events[0].r === 'synth', ns = tr.events.map(e => e.n), lo = Math.min(...ns), hi = Math.max(...ns), span = Math.max(1, hi - lo);
+        for (let r = 0; r < reps; r++) for (const e of tr.events) {
+          const x = r * repW + e.b / beats * repW, y = synth ? 6 + (1 - (e.n - lo) / span) * (h - 16) : 8 + (1 - e.n / 15) * (h - 24);
+          g.fillRect(x, y, synth ? Math.max(2, (e.d || 0.5) / beats * repW) : 2.5, synth ? 4 : 9);
+        }
+      }
+    }
+    // A clip opens its loop in Loop, ready to edit; save it there and the song uses the new version.
+    async function editLoop(id) {
+      const lp = app.looper;
+      if (lp.busy()) { say('Finish recording first.', true); return; }
+      if (lp.dirty() && !confirm('The loop you’re working on has changes that aren’t saved. Open another loop anyway?')) return;
+      const r = await LoopLibrary.get(id); if (!r) return;
+      stop();
+      lp.restore(r, await LoopLibrary.audioOf(r), r);
+      mode('loop');
+      app.library?.say('Editing “' + r.name + '”. Save it to update the song.');
     }
     function trackRow(t) {
       const row = el('div', 'song-trk' + (t.muted ? ' off' : '')); row.dataset.kind = t.kind;
@@ -197,7 +271,7 @@ export function initSong() {
         }
         const period = 60 / tempoOf(r), beats = r.bars * 4, dur = beats * period * s.reps;
         const solo = r.tracks.some(x => x.solo);
-        const trs = r.tracks.filter(x => !x.muted && (!solo || x.solo)).map((x, i) => { const ch = 'S' + plan.length + ':' + i; Engine.setStrip(ch, x.mix || {}); return { ...x, ch }; });
+        const trs = r.tracks.filter(x => !x.muted && (!solo || x.solo) && !rowMute.has(x.name)).map((x, i) => { const ch = 'S' + plan.length + ':' + i; Engine.setStrip(ch, x.mix || {}); return { ...x, ch }; });
         plan.push({ sec: s, start: t, dur, rec: r, period, beats, buffers, tracks: trs });
         t += dur;
       }
@@ -365,7 +439,7 @@ export function initSong() {
       const keep = tracks.filter(t => t.kind !== 'audio' || pcms.has(t.aid));
       for (const t of keep) if (t.kind === 'audio') audio.set(t.aid, pcms.get(t.aid));
       const r = { v: 1, kind: 'song', id: old ? old.id : newId(), name, createdAt: old ? old.createdAt : now, updatedAt: now,
-        bars: 0, bpm: 0, sections: sections.map(s => ({ ...s })),
+        bars: 0, bpm: 0, sections: sections.map(s => ({ ...s })), rowMute: [...rowMute],
         tracks: keep.map(t => (t.kind === 'audio' ? { kind: 'audio', id: t.id, name: t.name, start: t.start, aid: t.aid, sr: t.sr, len: t.len, vol: t.vol, muted: t.muted }
           : { kind: 'notes', id: t.id, name: t.name, start: t.start, events: t.events.map(e => ({ ...e })), vol: t.vol, muted: t.muted })) };
       await LoopLibrary.put(r, audio);
@@ -375,7 +449,7 @@ export function initSong() {
     }
     function newSong() {
       if (dirty && (sections.length || tracks.length) && !confirm('Your changes to “' + songName + '” aren’t saved. Start a new song anyway?')) return;
-      stop(); sections = []; tracks = []; songId = null; songName = 'Untitled song'; dirty = false; persist(false); render();
+      stop(); sections = []; tracks = []; rowMute = new Set(); songId = null; songName = 'Untitled song'; dirty = false; persist(false); render();
     }
     async function open(id) {
       const r = await LoopLibrary.get(id); if (!r || r.kind !== 'song') return;
