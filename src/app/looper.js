@@ -134,6 +134,7 @@ export function initLooper() {
       raf = requestAnimationFrame(draw);
     }
     function run(countIn) {
+      if (app.song?.playing()) app.song.stop(); // one thing plays at a time
       Engine.unlock();
       const c = ctx(); if (!c) return false;
       Click.stop(); // the looper keeps its own click, locked to the loop

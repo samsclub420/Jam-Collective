@@ -311,3 +311,88 @@ body:not([data-view="pads"]) .layer-strip{display:none !important}
   .bar{padding-top:max(calc(env(safe-area-inset-top,0px) + 14px),22px)}
   .nav{padding-bottom:max(env(safe-area-inset-bottom,0px),8px)}
 }
+
+/* ================= Studio: Loop | Song ================= */
+.looper-view{grid-template-rows:auto auto minmax(0,1fr) auto}
+.studio-modes{grid-column:1 / -1;justify-self:start;display:flex;padding:3px;border:1px solid var(--line-2);border-radius:999px}
+.studio-modes button{border:0;background:transparent;min-height:32px;padding:0 20px;border-radius:999px;color:var(--quiet);font:600 13px/1 var(--sans)}
+.studio-modes [aria-selected="true"]{background:var(--text);color:var(--bg)}
+@media (min-width:900px){
+  .looper-view{grid-template-rows:auto auto minmax(0,1fr)}
+  .looper-view .lv-side{grid-row:2 / span 2}
+  .looper-view .lv-top{grid-row:2}
+  .looper-view .lv-timeline{grid-row:3}
+}
+.song-panel{display:none}
+body[data-studio="song"] .looper-view>:not(.studio-modes):not(.song-panel){display:none !important}
+body[data-studio="song"] .song-panel{display:flex;flex-direction:column;gap:18px;grid-column:1 / -1;grid-row:2 / -1;min-height:0;overflow:auto}
+.song-top{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.song-pos{margin:0;color:var(--soft);font-size:14px}
+.song-strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;min-height:150px;touch-action:pan-x}
+.song-block{position:relative;flex:1 0 150px;min-width:150px;display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:16px;
+  border:1px solid rgba(217,188,140,.28);background:linear-gradient(180deg,rgba(217,188,140,.09),rgba(217,188,140,.03));overflow:hidden}
+.song-block:nth-child(even){border-color:rgba(159,180,199,.28);background:linear-gradient(180deg,rgba(159,180,199,.09),rgba(159,180,199,.03))}
+.song-block.missing{opacity:.5;border-style:dashed}
+.song-block.now{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.song-block.now::after{content:"";position:absolute;left:0;bottom:0;height:3px;width:calc(var(--p,0) * 100%);background:var(--accent)}
+.song-sec{appearance:none;-webkit-appearance:none;border:0;background:transparent;padding:0;width:auto;color:var(--text);font:400 26px/1.1 var(--serif);cursor:pointer}
+.song-block small{color:var(--soft);font-size:12.5px}
+.song-ctrls{display:flex;gap:5px;margin-top:auto}
+.song-ctrls button{width:32px;height:30px;border-radius:9px;border:1px solid var(--line-2);background:transparent;color:var(--soft);font:500 15px/1 var(--sans)}
+.song-ctrls button:disabled{opacity:.3}
+.song-empty{margin:auto 0;color:var(--quiet);font-size:14px}
+.song-add{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--line)}
+.song-add label{display:grid;gap:6px;min-width:0;flex:1 1 160px;max-width:280px}
+.song-add select{border-radius:999px;padding:10px 14px;font-size:15px}
+#song-add{min-height:42px;padding:0 20px}
+@media (max-width:899px){
+  .song-block{flex-basis:130px;min-width:130px}
+  .song-sec{font-size:22px}
+}
+
+/* ================= The sound picker ================= */
+.sound-btn{display:inline-flex;align-items:center;gap:10px;margin-top:4px;padding:0;border:0;background:transparent;color:var(--text);
+  font:400 clamp(32px,4.4vw,46px)/1.05 var(--serif);max-width:100%;text-align:left;cursor:pointer}
+.sound-btn span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sound-btn svg{flex:none;color:var(--accent);transition:transform .15s}
+@media (hover:hover){.sound-btn:hover svg{transform:translateY(2px)}}
+.sound-dialog{width:min(760px,calc(100vw - 32px));max-height:min(720px,86dvh);padding:26px 26px 20px;display:none;flex-direction:column;gap:14px}
+.sound-dialog[open]{display:flex}
+.sound-dialog::backdrop{background:rgba(5,5,6,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.picker-tabs{display:flex;align-self:flex-start;padding:3px;border:1px solid var(--line-2);border-radius:999px}
+.picker-tabs button{border:0;background:transparent;min-height:34px;padding:0 20px;border-radius:999px;color:var(--quiet);font:600 13px/1 var(--sans)}
+.picker-tabs [aria-selected="true"]{background:var(--text);color:var(--bg)}
+#picker-status:empty{display:none}
+.picker-list{overflow:auto;overscroll-behavior:contain;margin:0 -6px;padding:0 6px 6px;min-height:0;flex:1}
+.pick-group{margin:16px 0 8px;font:600 10.5px/1.2 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--quiet)}
+.pick-group:first-child{margin-top:2px}
+.pick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.pick-card{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--case);
+  color:var(--text);text-align:left;transition:border-color .15s,background .15s}
+@media (hover:hover){.pick-card:hover{border-color:rgba(217,188,140,.45);background:#19191B}}
+.pick-card[aria-current="true"]{border-color:var(--accent);background:rgba(217,188,140,.08)}
+.pick-mark{flex:none;width:36px;height:36px;border-radius:11px;display:grid;place-items:center;border:1px solid var(--line-2);font:400 18px/1 var(--serif);color:var(--accent)}
+.pick-card.to-get .pick-mark{color:var(--quiet)}
+.pick-text{flex:1;min-width:0;display:grid;gap:2px}
+.pick-text b{font-weight:500;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick-text small{color:var(--quiet);font-size:12px}
+.pick-get{flex:none;padding:6px 11px;border-radius:999px;border:1px solid rgba(217,188,140,.6);color:var(--accent);font:600 11.5px/1 var(--sans)}
+.pick-on{flex:none;font:600 11px/1 var(--sans);color:var(--accent)}
+.picker-foot{padding-top:4px}
+@media (max-width:899px){
+  .sound-btn{font-size:30px}
+  /* a sheet from the bottom */
+  .sound-dialog{width:100vw;max-width:100vw;max-height:88dvh;margin:auto 0 0;border-radius:24px 24px 0 0;border-bottom:0;
+    padding:20px 16px max(env(safe-area-inset-bottom,0px),16px)}
+  .pick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pick-card{min-height:56px;padding:9px 10px;gap:10px}
+  .pick-mark{width:32px;height:32px;font-size:16px}
+  .pick-get{padding:5px 9px}
+  /* sit a little lower under the clock and battery */
+  .bar{padding-top:max(calc(env(safe-area-inset-top,0px) + 24px),34px)}
+}
+@media (max-width:899px){
+  body[data-instrument="synth"] .play-head{flex-wrap:wrap;row-gap:10px}
+  body[data-instrument="synth"] .play-tools{flex:1 1 100%}
+  .pick-grid{grid-template-columns:minmax(0,1fr)}
+}

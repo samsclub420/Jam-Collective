@@ -58,6 +58,8 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     src/app/metronome.js       metronome panel
     src/app/view.js            the five places: Studio, Play, Sounds, Mixer, Projects
     src/app/places.js          the Sounds and Mixer screens
+    src/app/picker.js          the sound picker (tap the instrument name on Play)
+    src/app/song.js            Song: saved loops arranged into sections and played in order (Studio → Song)
     src/app/looper.js          the looper and its screen
     src/app/fullscreen.js      full screen
     src/app/partner.js         Partner Jam

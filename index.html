@@ -59,7 +59,8 @@
     <div class="play-head">
       <div class="play-title">
         <span class="eyebrow" id="preset-label">Drum kit</span>
-        <label class="sound-picker"><span class="sr-only">Sound</span><select id="preset"></select></label>
+        <button type="button" class="sound-btn" id="sound-btn" aria-haspopup="dialog"><span id="sound-name">Acoustic Kit</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <label class="sr-only"><span>Sound</span><select id="preset" tabindex="-1"></select></label>
       </div>
       <div class="play-tools">
         <div class="instrument-switch" role="group" aria-label="Drums or synth">
@@ -76,7 +77,24 @@
     </div>
     <div id="pads" class="pads" aria-label="Drum kit"></div>
   </section>
-  <section id="loop-dialog" class="looper-view" aria-label="Looper" hidden>
+  <section id="loop-dialog" class="looper-view" aria-label="Studio" hidden>
+    <div class="studio-modes" id="studio-modes" role="tablist" aria-label="Studio">
+      <button type="button" role="tab" data-mode="loop" aria-selected="true">Loop</button>
+      <button type="button" role="tab" data-mode="song" aria-selected="false">Song</button>
+    </div>
+    <div class="song-panel" id="song-panel">
+      <div class="song-top">
+        <button type="button" id="song-play" class="lv-big play" aria-pressed="false">▶ Play song</button>
+        <p id="song-pos" class="song-pos" aria-live="off"></p>
+      </div>
+      <div class="song-strip" id="song-strip" aria-label="Song sections"></div>
+      <div class="song-add">
+        <label><span class="eyebrow">Section</span><select id="song-name"></select></label>
+        <label><span class="eyebrow">Plays loop</span><select id="song-loop"></select></label>
+        <button type="button" id="song-add" class="action primary">Add section</button>
+      </div>
+      <p class="note-small">A song plays its sections in order. Each section repeats a saved loop at that loop's tempo. Change a loop in Loop, save it, and the song uses the new version.</p>
+    </div>
     <div class="lv-top">
       <div class="lv-settings">
         <div class="lv-field"><span>Tempo</span>
@@ -271,6 +289,17 @@
     </div>
     <p class="note-small">Linking your phone and computer? On the phone, turn sound off. Its pads then play through the computer and record into the computer's loop.</p>
   </div>
+</dialog>
+
+<dialog id="sound-dialog" class="sound-dialog" aria-labelledby="sound-dialog-title">
+  <div class="dialog-title"><h2 id="sound-dialog-title">Choose a sound</h2><button type="button" class="close" aria-label="Close">×</button></div>
+  <div class="picker-tabs" role="tablist" aria-label="Kind of sound">
+    <button type="button" role="tab" data-role="drums" aria-selected="true">Drums</button>
+    <button type="button" role="tab" data-role="synth" aria-selected="false">Keys</button>
+  </div>
+  <p id="picker-status" class="lib-status" role="status"></p>
+  <div id="picker-list" class="picker-list"></div>
+  <div class="form-actions picker-foot"><button type="button" id="picker-sounds" class="action">Manage sounds</button></div>
 </dialog>
 
 <dialog id="metronome-dialog" aria-labelledby="metronome-title">

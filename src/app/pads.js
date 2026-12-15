@@ -202,6 +202,7 @@ export function initPads() {
     sel.value = String(app.octave);
   }
   function renderPads() {
+    $('sound-name').textContent = selected[app.role].name;
     for (let i = 0; i < 16; i++) {
       notes[i] = app.role === 'drums' ? 36 + i : noteAt(i, app.octave);
       const label = app.role === 'drums' ? selected.drums.labels[i] : pitchLabel(notes[i]);
