@@ -29,6 +29,25 @@ export function initRefresh() {
     $('lag-warn').hidden = false;
   }
   Engine.onState(s => { if (s === 'running') setTimeout(check, 600); }); // the browser knows the output delay a moment after sound starts
+
+  /* ---- A stalled sound output: the browser's audio clock stops moving (after switching speakers or headphones,
+   * the computer sleeping, or another app taking the sound). Everything timed by it freezes: a count-in stuck on
+   * one number, a loop that never plays. Try to restart the sound; if it won't come back, stop and say so. ---- */
+  let lastT = -1, stillFor = 0, tried = false;
+  setInterval(() => {
+    const c = Engine.ctx(); if (!c || document.hidden) { lastT = -1; stillFor = 0; return; }
+    const playing = (app.looper && app.looper.state() !== 'stopped') || app.song?.playing?.();
+    if (!playing) { lastT = -1; stillFor = 0; tried = false; return; }
+    if (c.currentTime !== lastT) { lastT = c.currentTime; stillFor = 0; tried = false; return; }
+    stillFor += 500;
+    if (stillFor >= 1000 && !tried) { tried = true; Engine.unlock(); return; } // first, try to wake it
+    if (stillFor >= 2500) {
+      stillFor = 0; tried = false; lastT = -1;
+      try { if (app.looper.state() !== 'stopped') app.looper.togglePlay(); app.song?.stop?.(); } catch {}
+      $('lag-text').textContent = 'The sound stopped: your speakers or headphones stopped answering the browser (this happens after switching audio devices, the computer sleeping, or another app taking the sound). Tap Refresh to bring it back. Your loop is saved.';
+      $('lag-warn').hidden = false;
+    }
+  }, 500);
   navigator.mediaDevices?.addEventListener?.('devicechange', () => { warned = 0; setTimeout(check, 1200); }); // headphones in or out
   document.addEventListener('click', e => { if (e.target.closest?.('#loop-main-play,#song-play,#loop-main-rec')) setTimeout(check, 300); }, true);
 }

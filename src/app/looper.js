@@ -1043,7 +1043,8 @@ export function initLooper() {
     update();
     return {
       noteOn, noteOff, state: () => state, layers: () => layers,
-      togglePlay() { if (state !== 'stopped') stop(); else if (layers.length) play(); else record(); },
+      // Space (and Play) only ever plays or stops; recording is Enter (or ● Record)
+      togglePlay() { if (state !== 'stopped') stop(); else if (layers.length) play(); else $('room-notice').textContent = 'Nothing to play yet: press Enter (or ● Record) to record.'; },
       rec() { layers.length ? overdubToggle() : record(); },
       toggleLayer(n) { const l = layers[n]; if (l) setMuted(l.id, !l.muted); },
       recAudio: () => recordAudio(),
