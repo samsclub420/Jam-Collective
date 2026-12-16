@@ -1717,3 +1717,7 @@ body[data-view="song"] .beat-dots{display:none}
 .arr-rg.sel .arr-rg-edge::after{content:"";position:absolute;top:50%;left:50%;width:3px;height:18px;margin:-9px 0 0 -1.5px;border-radius:2px;background:var(--text);opacity:.9}
 .arr-rg.sel .arr-rg-edge:hover{background:color-mix(in srgb,var(--text) 40%,transparent)}
 .arr-rg-edge{cursor:ew-resize !important}
+/* pinch-zooming: the tracks stretch under your fingers; the thin lines come back when you let go */
+.arr-grid.pinching .arr-lane,.arr-grid.pinching .arr-ruler,.arr-grid.pinching .arr-marks{will-change:transform}
+.arr-grid.pinching .arr-ph,.arr-grid.pinching .arr-start,.arr-grid.pinching .arr-cursor,.arr-grid.pinching .arr-pin-line{visibility:hidden}
+#notes-grid.pinching{will-change:transform}

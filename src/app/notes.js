@@ -250,14 +250,33 @@ export function initNotes() {
     zoom = nz; measure(); render();
     scroller.scrollLeft = Math.max(0, scroller.scrollLeft + (grid.getBoundingClientRect().left + b * pxBeat) - x);
   }
-  {
-    let acc = 1, ax = null, rq = 0, g0 = 1, inGesture = false;
-    const PINCH_WHEEL = 0.022, PINCH_GAIN = 2; // the zoom follows your fingers: spread them twice as far apart → 4× zoom, bring them back → back where you were
-    const soon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; const f = acc; acc = 1; setZoom(zoom * f, ax); }); };
-    scroller.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); if (inGesture) return; acc *= Math.exp(-ev.deltaY * PINCH_WHEEL); ax = ev.clientX; soon(); }, { passive: false }); // (in Safari the gesture events below do the zooming)
-    scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); inGesture = true; g0 = zoom; ax = ev.clientX; });
-    scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); acc = (g0 * Math.pow(ev.scale, PINCH_GAIN)) / zoom; ax = ev.clientX ?? ax; soon(); });
-    scroller.addEventListener('gestureend', ev => { ev.preventDefault(); inGesture = false; });
+  { // pinch: while your fingers move, the notes stretch (nothing is rebuilt, so the browser keeps sending the pinch); sharp again when you let go
+    const PINCH_WHEEL = 0.022, PINCH_GAIN = 2; // spread your fingers twice as far apart → 4× zoom, bring them back → back where you were
+    let pz = null, idle = 0, rq = 0, lastX = null;
+    scroller.addEventListener('pointermove', ev => { lastX = ev.clientX; }, { passive: true });
+    const clampF = f => Math.max(0.25, Math.min(16, pz.z0 * f)) / pz.z0;
+    function begin(x) {
+      if (pz) return;
+      const gr = grid.getBoundingClientRect();
+      pz = { z0: zoom, f: 1, x: x ?? lastX ?? gr.left + 100, left: gr.left, gesture: false, gf: 1 };
+      grid.classList.add('pinching');
+    }
+    function frame() { rq = 0; if (!pz) return; grid.style.transformOrigin = (pz.x - pz.left) + 'px 0'; grid.style.transform = 'scaleX(' + clampF(pz.f) + ')'; }
+    function end() {
+      clearTimeout(idle); if (!pz) return;
+      const f = clampF(pz.f), x = pz.x, z0 = pz.z0; pz = null;
+      grid.style.transform = ''; grid.style.transformOrigin = ''; grid.classList.remove('pinching');
+      setZoom(z0 * f, x);
+    }
+    const moved = () => { clearTimeout(idle); idle = setTimeout(end, 250); if (!rq) rq = requestAnimationFrame(frame); };
+    scroller.addEventListener('wheel', ev => {
+      if (!ev.ctrlKey) return; ev.preventDefault();
+      begin(ev.clientX); if (pz.gesture) return;
+      pz.f *= Math.exp(-ev.deltaY * PINCH_WHEEL); moved();
+    }, { passive: false });
+    scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); begin(ev.clientX); pz.gesture = true; pz.gf = pz.f; });
+    scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); if (!pz) { begin(ev.clientX); pz.gesture = true; } pz.f = pz.gf * Math.pow(ev.scale, PINCH_GAIN); moved(); });
+    scroller.addEventListener('gestureend', ev => { ev.preventDefault(); end(); });
     dialog.addEventListener('keydown', ev => {
       if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || !['=', '+', '-', '_'].includes(ev.key)) return;
       ev.preventDefault(); ev.stopPropagation(); setZoom(zoom * (ev.key === '-' || ev.key === '_' ? 1 / 1.5 : 1.5));

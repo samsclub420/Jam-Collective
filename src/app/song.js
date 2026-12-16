@@ -964,14 +964,41 @@ export function initSong() {
       const want = Math.max(16, songBeats() || 16);
       ppb = Math.max(ZMIN, Math.min(ZMAX, (scroller.clientWidth - HEAD() - 30) / want)); store.set('arrZoom', ppb); render(); scroller.scrollLeft = 0;
     }
-    { // pinch: Chrome and Firefox send it as a wheel with Ctrl; Safari (and DuckDuckGo) as gesture events
-      let acc = 1, ax = null, rq = 0;
-      const soon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; const f = acc; acc = 1; zoomAt(f, ax); }); };
-      scroller.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); if (inGesture) return; acc *= Math.exp(-ev.deltaY * PINCH_WHEEL); ax = ev.clientX; soon(); }, { passive: false }); // (in Safari the gesture events below do the zooming)
-      let g0 = 0, inGesture = false;
-      scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); inGesture = true; g0 = ppb; ax = ev.clientX; });
-      scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); acc = (g0 * Math.pow(ev.scale, PINCH_GAIN)) / ppb; ax = ev.clientX ?? ax; soon(); });
-      scroller.addEventListener('gestureend', ev => { ev.preventDefault(); inGesture = false; });
+    /* Pinch: Chrome and Firefox send it as a wheel with Ctrl; Safari (and DuckDuckGo) as gesture events, which all go
+     * to whatever was under your fingers when the pinch began. So while your fingers move nothing is rebuilt (that
+     * would remove the very thing the browser is sending the pinch to, and the pinch would stop after one step):
+     * the tracks just stretch, following your fingers, and they're redrawn sharp when you let go. */
+    {
+      let pz = null, idle = 0, rq = 0, lastX = null; // pz: { g0 (zoom at the start), f (how far from it), x, left, gesture }
+      scroller.addEventListener('pointermove', ev => { lastX = ev.clientX; }, { passive: true });
+      const parts = () => grid.querySelectorAll('.arr-lane, .arr-ruler, .arr-marks');
+      const clampF = f => Math.max(ZMIN, Math.min(ZMAX, pz.g0 * f)) / pz.g0;
+      function begin(x) {
+        if (pz) return;
+        pz = { g0: ppb, f: 1, x: x ?? lastX ?? scroller.getBoundingClientRect().left + HEAD() + 100, left: grid.getBoundingClientRect().left + HEAD(), gesture: false, gf: 1 };
+        grid.classList.add('pinching');
+      }
+      function frame() {
+        rq = 0; if (!pz) return;
+        const f = clampF(pz.f), ox = pz.x - pz.left;
+        for (const n of parts()) { n.style.transformOrigin = ox + 'px 50%'; n.style.transform = 'scaleX(' + f + ')'; }
+      }
+      function end() {
+        clearTimeout(idle); if (!pz) return;
+        const f = clampF(pz.f), x = pz.x; pz = null;
+        for (const n of parts()) { n.style.transform = ''; n.style.transformOrigin = ''; }
+        grid.classList.remove('pinching');
+        zoomAt(f, x);
+      }
+      const moved = () => { clearTimeout(idle); idle = setTimeout(end, 250); if (!rq) rq = requestAnimationFrame(frame); }; // a pause ends it too, in case the browser never says the pinch is over
+      scroller.addEventListener('wheel', ev => {
+        if (!ev.ctrlKey) return; ev.preventDefault();
+        begin(ev.clientX); if (pz.gesture) return; // Safari: its gesture events below are the ones that count
+        pz.f *= Math.exp(-ev.deltaY * PINCH_WHEEL); moved();
+      }, { passive: false });
+      scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); begin(ev.clientX); pz.gesture = true; pz.gf = pz.f; });
+      scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); if (!pz) { begin(ev.clientX); pz.gesture = true; } pz.f = pz.gf * Math.pow(ev.scale, PINCH_GAIN); moved(); });
+      scroller.addEventListener('gestureend', ev => { ev.preventDefault(); end(); });
     }
     $('arr-zin').addEventListener('click', () => zoom(1.4));
     $('arr-zout').addEventListener('click', () => zoom(1 / 1.4));
