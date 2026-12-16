@@ -1691,3 +1691,12 @@ body[data-view="song"] .beat-dots{display:none}
 .amp-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .amp-hear[aria-pressed="true"]{background:#e0a24a;border-color:#e0a24a;color:#1a1207}
 @media (max-width:720px){.amp-knobs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* Song on a computer: the top bar holds only the transport; "Record with" is its own tidy row in the page */
+.song-recwith.own-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:8px 12px;margin:0 0 10px;border:1px solid var(--line);border-top:1px solid var(--line);border-radius:16px;background:var(--case)}
+.song-recwith.own-row>.eyebrow{display:inline}
+.song-recwith.own-row .song-src .lbl{display:inline}
+.song-recwith.own-row #song-keys{display:inline-flex}
+.song-recwith.own-row #song-keys[hidden]{display:none}
+.song-recwith.own-row .song-clickbtn{margin-left:auto}
+.song-recwith.own-row .song-input{white-space:nowrap}

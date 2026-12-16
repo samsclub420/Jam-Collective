@@ -954,7 +954,7 @@ export function initSong() {
     function paintInput() {
       const on = Input.connected(), row = $('song-input');
       row.hidden = src !== 'audio'; row.dataset.on = String(on);
-      $('song-input-text').textContent = on ? (Input.label() || 'Your input') + (Input.channels() >= 2 ? ' · input ' + (Input.channel() === 'mix' ? '1+2' : Input.channel()) : '') : 'Not connected yet (Record connects it)';
+      $('song-input-text').textContent = on ? (Input.label() || 'Your input') + (Input.channels() >= 2 ? ' · input ' + (Input.channel() === 'mix' ? '1+2' : Input.channel()) : '') : 'Not connected';
       $('song-input-btn').textContent = on ? 'Change' : 'Connect';
     }
     $('song-input-btn').addEventListener('click', () => {
@@ -1090,8 +1090,15 @@ export function initSong() {
     const wideQ = matchMedia('(min-width:900px)');
     function dock() {
       const deck = $('song-deck'), bar = document.querySelector('.bar'), proj = bar?.querySelector('.proj');
-      if (app.View?.is('song') && wideQ.matches && proj) { if (deck.parentElement !== bar) proj.after(deck); deck.classList.add('in-bar'); }
-      else if (deck.parentElement !== panel) { panel.insertBefore(deck, status); deck.classList.remove('in-bar'); }
+      const withRow = deck.querySelector('.song-recwith') || $('song-panel').querySelector('.song-recwith');
+      if (app.View?.is('song') && wideQ.matches && proj) {
+        if (deck.parentElement !== bar) proj.after(deck); deck.classList.add('in-bar');
+        // only Play, Record, the time and the tempo fit up there: "Record with" gets its own row in the page
+        if (withRow.parentElement !== panel) { panel.insertBefore(withRow, status); withRow.classList.add('own-row'); }
+      } else {
+        if (deck.parentElement !== panel) { panel.insertBefore(deck, status); deck.classList.remove('in-bar'); }
+        if (withRow.parentElement !== deck) { deck.append(withRow); withRow.classList.remove('own-row'); }
+      }
     }
     wideQ.addEventListener('change', () => { dock(); if (app.View?.is('song')) render(); });
     function onView(on) { dock(); if (on) { render(); paint(); } }
