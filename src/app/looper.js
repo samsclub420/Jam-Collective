@@ -107,6 +107,7 @@ export function initLooper() {
     const loopTempo = () => audioBpm || app.metro.tempo();
     let applyingRemote = false, remoteTransport = false;
     let odAt = null; // an overdub waiting for its count-in: when it starts (audio clock)
+    let takeFrom = null, takeTo = null; // the take being recorded over the loop: from its bar 1 to the end of its bars, then it stops by itself
     // Shared play: when beat 1 of the playing loop falls, on the wall clock (ms). If the sound stops and starts again
     // (a page that hasn't been tapped yet, a phone waking up) the loop goes back to exactly where it should be.
     let syncAt = null, pendingAt = null;
@@ -189,7 +190,11 @@ export function initLooper() {
       if (state === 'count' && nowBeat >= 0) { state = firstTake ? 'record' : 'play'; update(); }
       if (state === 'record' && nowBeat >= len()) { finishFirstTake(); if (state === 'stopped') return; }
       if (arec && !arec.live && c.currentTime >= arec.start) { arec.live = true; update(); }
-      if (odAt !== null && c.currentTime >= odAt - 0.02) { odAt = null; overdub = true; take = []; held.clear(); update(); }
+      if (odAt !== null && c.currentTime >= odAt - 0.02) { takeFrom = odAt; takeTo = odAt + takeLen() * period; odAt = null; overdub = true; take = []; held.clear(); update(); }
+      if (overdub && takeTo !== null && c.currentTime >= takeTo - 0.005) { // one pass of its bars: the take is done (no doubling up)
+        const at = takeTo; overdub = false; takeFrom = takeTo = null; finalize(at); update();
+        $('room-notice').textContent = 'Take done: ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Press Record for another.';
+      }
       if (arec && c.currentTime >= arec.end + arec.lat + arec.tail + 0.06) finishAudio();
       const end = (c.currentTime + 0.1 - origin) / period;
       if (end <= cursor) return;
@@ -201,7 +206,7 @@ export function initLooper() {
         if (inTake && !takeClick) continue;
         // the 4 beats before a take that starts while the loop plays: its count-in
         const counting = (odAt !== null && at >= odAt - 4 * period - 0.01 && at < odAt - 0.01) || (arec && !arec.live && at >= arec.start - 4 * period - 0.01 && at < arec.start - 0.01);
-        if (k < 0 || state === 'record' || state === 'count' || overdub || clickOn || inTake || counting) clickAt(at, ((k % 4) + 4) % 4 === 0);
+        if (k < 0 || counting || clickOn || (inTake && takeClick)) clickAt(at, ((k % 4) + 4) % 4 === 0); // the count-in always; otherwise only with the click on
       } else if (clickOn) { // a section: click on the loop's own beats inside it
         for (let cyc = Math.floor(Math.max(cursor, 0) / L); cyc * L < end; cyc++) for (let j = Math.ceil(B - 1e-9); j < B + L - 1e-9; j++) {
           const v = cyc * L + (j - B); if (v >= Math.max(cursor, 0) && v < end) clickAt(origin + v * period, j % 4 === 0);
@@ -241,21 +246,39 @@ export function initLooper() {
       drawView(); paintBeat(beat);
       raf = requestAnimationFrame(draw);
     }
+    // Play's bar strip: one segment per bar of the loop. Stopped: the bars the next recording fills.
+    // Playing: the bar you're on. Recording: the take's bars in red, the current one brightest.
+    let stripKey = '';
+    function paintStrip(cur = -1) {
+      const box = $('play-barline'); if (!box) return;
+      const recNow = takeFrom !== null || state === 'record' || (state === 'count' && firstTake);
+      const a = takeFrom !== null && origin !== undefined ? Math.floor(loopBeat((takeFrom - origin) / period) / 4) % bars : 0;
+      const key = bars + '|' + recBars + '|' + cur + '|' + recNow + '|' + a;
+      if (key === stripKey) return; stripKey = key;
+      if (box.children.length !== bars) box.replaceChildren(...Array.from({ length: bars }, () => document.createElement('i')));
+      [...box.children].forEach((seg, k) => {
+        const inTake = ((k - a + bars) % bars) < recBars;
+        seg.className = (inTake ? (recNow ? 'take rec' : 'take') : '') + (k === cur ? ' on' : '');
+      });
+      box.title = recNow ? 'Recording ' + recBars + (recBars === 1 ? ' bar' : ' bars') : 'Loop: ' + bars + (bars === 1 ? ' bar' : ' bars') + ' · next recording: ' + recBars;
+    }
     // The count-in and the beat you're on, in every view: a big 4-3-2-1, then four dots in the top bar
     let beatKey = '';
     function paintBeat(beat) {
       const dots = $('beat-dots'), ci = $('count-in');
-      if (beat === null) { dots.hidden = true; ci.hidden = true; ci.textContent = ''; beatKey = ''; return; }
+      if (beat === null) { dots.hidden = true; ci.hidden = true; ci.textContent = ''; beatKey = ''; paintStrip(-1); return; }
+      paintStrip(beat < 0 ? -1 : Math.floor(loopBeat(beat) / 4) % bars);
       let count = beat < 0 ? Math.min(4, Math.ceil(-beat)) : 0;
       if (!count && odAt !== null) { const left = (odAt - ctx().currentTime) / period; if (left > 0 && left <= 4) count = Math.ceil(left); }
       if (!count && arec && !arec.live) { const left = (arec.start - ctx().currentTime) / period; if (left > 0 && left <= 4) count = Math.ceil(left); } // an audio take about to start
       const rec = state === 'record' || overdub || Boolean(arec) || odAt !== null || (state === 'count' && firstTake);
       const p = beat < 0 ? null : loopBeat(beat), on = count ? 4 - count : Math.floor(p % 4);
-      const key = count + '|' + on + '|' + (p === null ? '' : Math.floor(p / 4)) + '|' + rec;
+      const key = count + '|' + on + '|' + (p === null ? '' : Math.floor(p / 4)) + '|' + rec + '|' + (takeFrom !== null ? Math.floor((beat - (takeFrom - origin) / period) / 4) : '');
       if (key === beatKey) return;
       beatKey = key;
       dots.hidden = false; dots.dataset.rec = rec ? '1' : '0'; dots.dataset.count = count ? '1' : '0';
-      $('beat-bar').textContent = count ? 'Count' : (Math.floor(p / 4) + 1) + '/' + bars;
+      const tb = !count && takeFrom !== null && p !== null ? beat - (takeFrom - origin) / period : null; // into the take, in beats
+      $('beat-bar').textContent = count ? 'Count' : tb !== null && tb >= 0 ? (Math.floor(tb / 4) + 1) + '/' + recBars : (Math.floor(p / 4) + 1) + '/' + bars;
       dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === on));
       ci.hidden = !count; ci.dataset.rec = rec ? '1' : '0';
       if (count && ci.textContent !== String(count)) { ci.textContent = count; ci.classList.remove('beat'); void ci.offsetWidth; ci.classList.add('beat'); }
@@ -304,16 +327,17 @@ export function initLooper() {
       if (range) { range = null; if (state === 'play') { halt(); run(false); } } // recording always uses the whole loop
       if (!layers.length && state === 'stopped') return record();
       if (state === 'play') {
-        if (overdub) { overdub = false; finalize(ctx().currentTime); }
+        if (overdub) { overdub = false; takeFrom = takeTo = null; finalize(ctx().currentTime); }
         else if (odAt !== null) odAt = null; // pressed again during the count-in: cancel
         else { // count in on the metronome: the take starts on the next bar's 1 that's at least 4 beats away
           const c = ctx(), nowBeat = (c.currentTime - origin) / period;
-          odAt = origin + (Math.ceil((nowBeat + 4 - 0.05) / 4) * 4) * period;
+          // the take starts where the loop starts (its bar 1), with a full 4-beat count-in before it
+          const L = len(); odAt = origin + (Math.ceil((nowBeat + 4 - 0.05) / L) * L) * period;
         }
         update();
       } else if (state === 'stopped') {
         overdub = true; take = []; held.clear(); firstTake = false;
-        if (run(true)) { state = 'count'; update(); }
+        if (run(true)) { state = 'count'; takeFrom = origin; takeTo = origin + takeLen() * period; update(); }
       }
     }
     function play() {
@@ -326,7 +350,7 @@ export function initLooper() {
       if (arec) { arec = null; Input.capture(false); }
       app.partner?.audioStop();
       if (overdub && state !== 'count') finalize(ctx().currentTime);
-      halt(); held.clear(); odAt = null; syncAt = null; pendingAt = null;
+      halt(); held.clear(); odAt = null; syncAt = null; pendingAt = null; takeFrom = takeTo = null;
       state = 'stopped'; overdub = false; firstTake = false; take = null;
       update();
     }
@@ -342,7 +366,7 @@ export function initLooper() {
 
     function noteOn(pad, ev, ago = 0) {
       // a hit a hair before the count-in's "1" belongs to the take
-      if (odAt !== null && ctx() && (odAt - ctx().currentTime) / period <= 0.25) { odAt = null; overdub = true; take = []; held.clear(); update(); }
+      if (odAt !== null && ctx() && (odAt - ctx().currentTime) / period <= 0.25) { takeFrom = odAt; takeTo = odAt + takeLen() * period; odAt = null; overdub = true; take = []; held.clear(); update(); }
       if (!take || !(state === 'record' || state === 'count' || overdub)) return;
       const c = ctx(); if (!c) return;
       const t = c.currentTime - ago;
@@ -364,6 +388,8 @@ export function initLooper() {
 
     function update() {
       const has = layers.length > 0, running = state !== 'stopped';
+      app.metro?.paint?.(); // the Metronome button shows the loop's click while it plays
+      if (!running) paintStrip(-1);
       if (!running) paintBeat(null);
       btn.dataset.state = state === 'record' || state === 'count' || overdub || (arec && arec.live) ? 'rec' : running ? 'play' : 'off';
       if (!running) btn.textContent = has ? 'Loop · ' + layers.length : 'Loop';
@@ -546,6 +572,14 @@ export function initLooper() {
     function paintRuler() {
       const c = prep($('lv-ruler')); if (!c) return; const { g, w, h } = c, L = len();
       g.font = '600 10px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+      { // how many bars the recording takes: shaded (red while it's landing)
+        const T = takeLen(), live = takeFrom !== null && origin !== undefined;
+        const a = live ? loopBeat((takeFrom - origin) / period) % L : 0, wide = Math.min(T, L) / L * w, x0 = a / L * w;
+        g.fillStyle = live ? '#E86A5030' : '#D9BC8C1c';
+        g.fillRect(x0, 0, Math.min(wide, w - x0), h); if (x0 + wide > w + 1) g.fillRect(0, 0, x0 + wide - w, h);
+        g.fillStyle = live ? '#E86A50' : '#D9BC8C'; g.fillRect(x0, h - 3, Math.min(wide, w - x0), 3); if (x0 + wide > w + 1) g.fillRect(0, h - 3, x0 + wide - w, 3);
+        if (layers.length || live) { const label = (live ? '● recording ' : 'next take ') + T / 4 + (T === 4 ? ' bar' : ' bars'); g.fillText(label, Math.max(4, Math.min(w - g.measureText(label).width - 6, x0 + Math.min(wide, w - x0) - g.measureText(label).width - 6)), 26); }
+      }
       for (let k = 0; k < L; k++) {
         const x = Math.round(k / L * w);
         g.fillStyle = k % 4 === 0 ? '#b1b6a9' : '#ffffff30';
@@ -713,7 +747,7 @@ export function initLooper() {
         state = 'count'; start = origin;
       } else {
         const L = takeLen(), nowBeat = (c.currentTime - origin) / period;
-        start = state === 'count' ? origin : origin + Math.ceil(nowBeat / L) * L * period; // the next bar 1
+        start = state === 'count' ? origin : origin + Math.ceil((nowBeat + 4 - 0.05) / len()) * len() * period; // the loop's next bar 1, with room for the count-in
       }
       const sing = singNext && Date.now() - singNext < 120000; singNext = 0; // a Sing take: your voice becomes notes, the audio isn't kept
       arec = { sing, bars: recBars, start, end: start + takeLen() * period, lat: Math.max(0, Input.latency() + nudge), bpm: 60 / period, live: false,
@@ -947,7 +981,8 @@ export function initLooper() {
       l.bars = n; fit(); persist(); update();
     }
     dialog.querySelectorAll('[data-quant]').forEach(b => b.addEventListener('click', () => { quant = +b.dataset.quant; persist(); update(); }));
-    dialog.querySelectorAll('[data-click]').forEach(b => b.addEventListener('click', () => { clickOn = b.dataset.click === '1'; persist(false); update(); }));
+    dialog.querySelectorAll('[data-click]').forEach(b => b.addEventListener('click', () => setClick(b.dataset.click === '1')));
+    function setClick(on) { clickOn = Boolean(on); persist(false); update(); app.metro?.paint?.(); } // the one click setting (the Metronome button too)
     document.addEventListener('visibilitychange', () => { if (document.hidden && state !== 'stopped') stop(); });
 
     /* ---- saved loops: copy the loop out to the library, and back in ---- */
@@ -1013,6 +1048,7 @@ export function initLooper() {
       toggleLayer(n) { const l = layers[n]; if (l) setMuted(l.id, !l.muted); },
       recAudio: () => recordAudio(),
       recSing: () => recordSing(),
+      setClick, clickOn: () => clickOn,
       audioLayers: () => layers.filter(l => l.kind === 'audio' && l.pcm),
       refresh: () => update(),
       setLayerMuted: (id, m) => setMuted(id, m),

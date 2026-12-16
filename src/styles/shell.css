@@ -1630,3 +1630,13 @@ body[data-view="song"] .beat-dots{display:none}
 @media (max-width:899px){ .refresh-btn .lbl{display:none} .refresh-btn{width:40px;min-width:40px;padding:0;justify-content:center} }
 .lag-warn{max-width:min(620px,calc(100vw - 24px))}
 .lag-warn span{font-size:13px}
+
+/* Play: the chosen length lights up, and a strip shows the loop's bars */
+.play-bars .action[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink,#17140f);border-color:var(--accent)}
+.play-barline{display:flex;gap:3px;align-items:center;margin-left:8px;min-width:0}
+.play-barline i{width:18px;height:8px;border-radius:3px;background:rgba(243,239,230,.12);transition:background .06s,box-shadow .06s}
+.play-barline i.take{background:rgba(217,188,140,.45)}
+.play-barline i.rec{background:rgba(232,106,80,.45)}
+.play-barline i.on{background:#f3efe6;box-shadow:0 0 8px rgba(243,239,230,.6)}
+.play-barline i.rec.on{background:#E86A50;box-shadow:0 0 10px #E86A50}
+@media (max-width:899px){ .play-barline{margin-left:4px;gap:2px} .play-barline i{width:10px;height:7px} }

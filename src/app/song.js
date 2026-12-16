@@ -1052,6 +1052,7 @@ export function initSong() {
     paint(); boot();
 
     return {
+      setClick(on) { clickOn = Boolean(on); store.set('songClick', clickOn); paint(); },
       stop, open, onView, noteOn, noteOff, playing: () => playing, recording: () => Boolean(rec), currentId: () => song.id,
       renamed(id, name) { if (id === song.id) { song.name = name; persist(); } },
       /* ---- a song shared in a room ---- */

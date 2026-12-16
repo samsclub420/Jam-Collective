@@ -107,7 +107,7 @@ export function initPartner() {
       $('partner-link').hidden = !paired(); if (paired()) $('partner-link').textContent = linkText();
       $('partner-status').textContent = !Realtime.configured
         ? 'Partner Jam needs a Supabase project. Put your project URL and anon key in SUPABASE_URL and SUPABASE_ANON_KEY at the top of the script. Pads, synth and metronome all work without it.'
-        : status || (invite ? 'Join to hear each other’s instruments and the shared metronome.'
+        : status || (invite ? 'Join to hear each other’s instruments and play at the same tempo.'
           : 'Link your phone and computer, or jam with a friend. Create a room here, then join it on the other device with the code or link.');
       $('partner-join').hidden = !Realtime.configured || inRoom;
       $('partner-device').hidden = !Realtime.configured;
@@ -160,7 +160,7 @@ export function initPartner() {
     function shareSettings() { send({ kind: 'settings', instrument: app.role, tuning: { key: app.key, scale: app.scale } }); }
     function sendRoomState() {
       shareSettings();
-      send(transport || { kind: 'transport', mode: Click.mode(), bpm: app.metro.tempo(), start: 0 });
+      send({ kind: 'tempo', bpm: app.metro.tempo() }); // the tempo is shared; each device's metronome is its own
     }
     // the shared project: the whole loop or song goes over after each change (a moment later, so quick edits travel together)
     let loopTimer = 0, songTimer = 0;
@@ -378,9 +378,11 @@ export function initPartner() {
         if (dialog.open) render();
       }
       else if (d.kind === 'loop-stop') app.looper.remoteStop();
-      else if (d.kind === 'transport' && index === 1 && ['off', 'count', 'continuous'].includes(d.mode) && Number.isFinite(d.bpm)) {
-        transport = d; app.metro.apply(d.mode, d.bpm, d.start ? d.start + (skew || 0) : undefined); // their start time, on our clock
-      } else if (d.kind === 'request' && index === 0) lead(d.mode, d.bpm);
+      // The tempo is shared; the metronome stays on the device that turned it on. (Older builds send their
+      // metronome as 'transport' or 'request': only the tempo is used.)
+      else if ((d.kind === 'tempo' || d.kind === 'transport' || d.kind === 'request') && Number.isFinite(d.bpm) && d.bpm >= 40 && d.bpm <= 240) {
+        if (Math.abs(d.bpm - app.metro.tempo()) > 0.01) app.metro.setQuiet(d.bpm);
+      }
       else if (d.kind === 'settings') {
         const t = d.tuning || {};
         if (Number.isInteger(t.key) && t.key >= 0 && t.key < 12 && app.scales.has(t.scale) && (t.key !== app.key || t.scale !== app.scale)) {
@@ -486,6 +488,7 @@ export function initPartner() {
     }
     return {
       paired, transport: requested, shareSettings,
+      tempo(bpm) { if (paired()) send({ kind: 'tempo', bpm }); },
       shared: () => paired(),
       needSound: () => paintSound(),
       saved(what, name) { if (paired()) send({ kind: 'saved', what, name }); }, // in a room the loop and song are one shared project
