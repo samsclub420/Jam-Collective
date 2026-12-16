@@ -20,6 +20,12 @@
 </head>
 <body class="stage" data-instrument="drums">
 <div class="count-in" id="count-in" hidden aria-live="assertive"></div>
+<div class="sing-live" id="sing-live" role="status" hidden>
+  <div class="sing-live-text"><b id="sing-live-title">♪ Get ready…</b><small id="sing-live-sub">Sing after the count</small>
+    <span class="sing-level" aria-hidden="true"><i id="sing-level"></i></span></div>
+  <button type="button" class="action primary sing-finish" id="sing-finish">■ Finish</button>
+  <button type="button" class="action" id="sing-cancel">Cancel</button>
+</div>
 <div class="room-saved lag-warn" id="lag-warn" role="status" hidden><span id="lag-text"></span><button type="button" class="action primary" id="lag-refresh">↻ Refresh</button><button type="button" class="room-saved-x" id="lag-x" aria-label="Close">×</button></div>
 <div class="room-saved" id="sing-done" role="status" hidden><span id="sing-done-text"></span><button type="button" class="action" id="sing-key">Use this key</button><button type="button" class="action primary" id="sing-edit">Edit · instrument</button><button type="button" class="room-saved-x" id="sing-x" aria-label="Close">×</button></div>
 <div class="room-saved" id="room-saved" role="status" hidden><span id="room-saved-text"></span><button type="button" class="action primary" id="room-saved-yes">Save mine</button><button type="button" class="room-saved-x" id="room-saved-x" aria-label="Not now">×</button></div>

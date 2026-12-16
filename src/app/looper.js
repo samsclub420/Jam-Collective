@@ -244,6 +244,7 @@ export function initLooper() {
         btn.textContent = (state === 'record' || overdub || (arec && arec.live) ? '● ' : '▶ ') + (Math.floor(pos / 4) + 1) + '.' + (Math.floor(pos % 4) + 1);
       }
       drawView(); paintBeat(beat);
+      if (arec && arec.sing) { const lv = Math.min(1, Math.sqrt(Input.level() * 3)); $('sing-level').style.width = Math.round(lv * 100) + '%'; } // it hears you
       raf = requestAnimationFrame(draw);
     }
     // Play's bar strip: one segment per bar of the loop. Stopped: the bars the next recording fills.
@@ -429,7 +430,13 @@ export function initLooper() {
       $('input-panel').hidden = !conn;
       ab.hidden = !conn;
       ir.textContent = arec && !arec.sing ? (arec.live ? '● Recording audio' : 'Waiting for bar 1…') : '● Audio';
-      const sg = $('sing-rec');
+      const sg = $('sing-rec'), live = $('sing-live'), singing = Boolean(arec && arec.sing);
+      live.hidden = !singing;
+      if (singing) {
+        $('sing-live-title').textContent = arec.live ? '♪ Listening: sing now' : '♪ Get ready…';
+        $('sing-live-sub').textContent = arec.live ? 'Up to ' + arec.bars + (arec.bars === 1 ? ' bar' : ' bars') + ' · Finish (or Enter) when you’re done' : 'Sing after the 4-beat count-in';
+        $('sing-finish').hidden = !arec.live;
+      }
       sg.textContent = arec && arec.sing ? (arec.live ? '♪ Listening · tap to finish' : '♪ Get ready…') : '♪ Sing';
       sg.setAttribute('aria-pressed', String(Boolean(arec && arec.sing)));
       sg.title = arec && arec.sing ? (arec.live ? 'Tap to finish: what you sang becomes notes' : 'Tap to cancel') : 'Sing or hum a line: it becomes notes (the recording isn’t kept)';
@@ -635,7 +642,7 @@ export function initLooper() {
       if (take || arec) { // the take being recorded right now
         const head = document.createElement('div'); head.className = 'lv-head';
         head.innerHTML = '<b>●</b><span class="lv-name"></span><span class="lv-sub"></span>';
-        head.querySelector('.lv-name').textContent = arec ? 'Recording audio' : 'Recording';
+        head.querySelector('.lv-name').textContent = arec ? (arec.sing ? 'Singing → notes' : 'Recording audio') : 'Recording';
         head.querySelector('.lv-sub').textContent = arec ? (Input.label() || 'Input') : 'Play pads or keys';
         recLane = laneCanvas(paintRecLane);
         out.push(row('recording', arec ? 'audio' : 'drums', head, recLane));
@@ -950,6 +957,8 @@ export function initLooper() {
     $('input-nudge').addEventListener('change', e => { nudge = +e.target.value / 1000; store.set('inputNudge', +e.target.value); });
     $('input-rec').addEventListener('click', () => { app.enable(); recordAudio(); });
     $('sing-rec').addEventListener('click', () => { app.enable(); recordSing(); });
+    $('sing-finish').addEventListener('click', () => { if (arec && arec.sing && arec.live) recordSing(); });
+    $('sing-cancel').addEventListener('click', () => { if (arec && arec.sing) { arec = null; Input.capture(false); $('room-notice').textContent = 'Singing cancelled.'; update(); } });
     $('loop-audio').addEventListener('click', () => { app.enable(); recordAudio(); });
     $('lv-input').addEventListener('toggle', () => { if ($('lv-input').open && Input.connected() && !meterRaf) meter(); });
     $('lv-slower').addEventListener('click', () => app.metro.nudge(-5));
@@ -1055,6 +1064,7 @@ export function initLooper() {
       toggleLayer(n) { const l = layers[n]; if (l) setMuted(l.id, !l.muted); },
       recAudio: () => recordAudio(),
       recSing: () => recordSing(),
+      singing: () => Boolean(arec && arec.sing && arec.live), // Enter finishes a Sing take
       playFrom: b => play(b), // start playing at a beat (from the note editor's cursor)
       setClick, clickOn: () => clickOn,
       audioLayers: () => layers.filter(l => l.kind === 'audio' && l.pcm),

@@ -1645,3 +1645,18 @@ body[data-view="song"] .beat-dots{display:none}
 .pad.hit,.pk.hit,.dpad.hit{animation:note-hit .22s ease-out}
 @keyframes note-hit{0%{filter:brightness(2) saturate(1.25)}100%{filter:none}}
 @media (prefers-reduced-motion:reduce){ .pad.hit,.pk.hit,.dpad.hit{animation:none} }
+
+/* Singing: a big bar to finish (or cancel), with the mic level so you can see it hears you */
+.sing-live{position:fixed;left:50%;bottom:calc(var(--nav-h,64px) + env(safe-area-inset-bottom,0px) + 16px);transform:translateX(-50%);z-index:88;
+  display:flex;align-items:center;gap:12px;width:min(560px,calc(100vw - 24px));padding:12px 12px 12px 18px;border-radius:18px;
+  border:1px solid #E86A50;background:rgba(22,22,24,.97);box-shadow:0 12px 34px rgba(0,0,0,.55),0 0 0 4px rgba(232,106,80,.18)}
+.sing-live[hidden]{display:none}
+.sing-live-text{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
+.sing-live-text b{font:600 16px/1.2 var(--sans);color:var(--text)}
+.sing-live-text small{font:500 12px/1.3 var(--sans);color:var(--quiet)}
+.sing-level{display:block;height:6px;margin-top:5px;border-radius:3px;background:rgba(243,239,230,.12);overflow:hidden}
+.sing-level i{display:block;height:100%;width:0;background:linear-gradient(90deg,#7dd3a0,#E86A50);transition:width .06s}
+.sing-live .sing-finish{min-height:46px;padding:0 20px;font-size:15px;background:#E86A50;border-color:#E86A50;color:#1F0C07;white-space:nowrap}
+.sing-live .sing-finish[hidden]{display:none}
+.sing-live .action{white-space:nowrap}
+@media (min-width:900px){ .sing-live{bottom:28px} }

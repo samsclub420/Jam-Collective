@@ -196,7 +196,7 @@ export function initPads() {
     switch (e.key) {
       // settings and transport live on the keys around the edge; letters and numbers play
       case ' ': return () => app.looper.togglePlay();
-      case 'Enter': return e.shiftKey ? () => app.looper.recAudio() : () => app.looper.rec();
+      case 'Enter': return e.shiftKey ? () => app.looper.recAudio() : () => (app.looper.singing?.() ? app.looper.recSing() : app.looper.rec()); // while singing, Enter finishes
       case '`': return () => app.metro.toggle();
       case 'ArrowUp': return () => app.metro.nudge(5);
       case 'ArrowDown': return () => app.metro.nudge(-5);
