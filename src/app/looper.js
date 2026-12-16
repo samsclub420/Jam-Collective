@@ -284,15 +284,15 @@ export function initLooper() {
       if (count && ci.textContent !== String(count)) { ci.textContent = count; ci.classList.remove('beat'); void ci.offsetWidth; ci.classList.add('beat'); }
       if (!count) ci.textContent = '';
     }
-    function run(countIn) {
+    function run(countIn, from = 0) { // from: the beat to start at (the note editor's cursor), 0 = bar 1
       if (app.song?.playing()) app.song.stop(); // one thing plays at a time
       Engine.unlock();
       const c = ctx(); if (!c) return false;
       Click.stop(); // the looper keeps its own click, locked to the loop
       halt();
       period = 60 / loopTempo(); Engine.setDelayTime(period * 0.75);
-      origin = c.currentTime + 0.08 + (countIn ? 4 * period : 0);
-      cursor = countIn ? -4 : 0;
+      origin = c.currentTime + 0.08 + (countIn ? 4 * period : 0) - (countIn ? 0 : from * period);
+      cursor = countIn ? -4 : from;
       syncAt = Date.now() + (origin - c.currentTime) * 1000;
       if (!remoteTransport) app.partner?.loopGo?.(syncAt); // in a room: both loops start on the same beat
       timer = setInterval(tick, 25); tick();
@@ -340,10 +340,10 @@ export function initLooper() {
         if (run(true)) { state = 'count'; takeFrom = origin; takeTo = origin + takeLen() * period; update(); }
       }
     }
-    function play() {
+    function play(from = 0) {
       if (!layers.length || state !== 'stopped') return;
       firstTake = false; overdub = false;
-      if (run(false)) { state = 'play'; update(); }
+      if (run(false, Math.max(0, Math.min(len() - 0.01, from)))) { state = 'play'; update(); }
     }
     function stop() {
       if (!remoteTransport && state !== 'stopped') app.partner?.loopStop?.();
@@ -1049,6 +1049,7 @@ export function initLooper() {
       toggleLayer(n) { const l = layers[n]; if (l) setMuted(l.id, !l.muted); },
       recAudio: () => recordAudio(),
       recSing: () => recordSing(),
+      playFrom: b => play(b), // start playing at a beat (from the note editor's cursor)
       setClick, clickOn: () => clickOn,
       audioLayers: () => layers.filter(l => l.kind === 'audio' && l.pcm),
       refresh: () => update(),

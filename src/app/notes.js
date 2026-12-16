@@ -277,10 +277,12 @@ export function initNotes() {
     paintPlay();
   }
   // The playhead is always on screen: where it's playing, or (stopped) where Play will start. The view follows it.
+  // The cursor: where the mouse is over the grid (on the grid). Paste lands there; stopped, the play line follows it and Play starts there.
+  let cursorBeat = null;
   function placeHead(follow) {
     const ph = $('notes-ph'); if (!ph) return;
     const p0 = ext ? (ext.position?.() ?? null) : app.looper.position(), p = p0 == null ? null : p0 % beats; // a shorter track repeats: show where in it
-    const idle = p == null, at = idle ? (range ? range.a : 0) : p;
+    const idle = p == null, at = idle ? (cursorBeat != null && !ext ? cursorBeat : range ? range.a : 0) : p;
     ph.classList.toggle('idle', idle); ph.style.left = at * pxBeat + 'px';
     if (follow && !idle && !drag) {
       const x = at * pxBeat, L = scroller.scrollLeft, w = scroller.clientWidth - 64;
@@ -298,7 +300,11 @@ export function initNotes() {
     await Engine.unlock();
     if (ext) { ext.toggle?.(); paintPlay(); return; } // in a song: plays the song from this block
     if (app.looper.state() !== 'stopped') { app.looper.togglePlay(); started = false; }
-    else { app.looper.audition(layerId, solo); app.looper.setRange(range); app.looper.togglePlay(); started = true; }
+    else {
+      app.looper.audition(layerId, solo); app.looper.setRange(range);
+      if (!range && cursorBeat != null) app.looper.playFrom(cursorBeat); else app.looper.togglePlay(); // from the cursor
+      started = true;
+    }
     paintPlay();
   });
   dialog.querySelectorAll('.notes-tools button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault())); // clicking doesn't leave focus on a button
@@ -359,6 +365,11 @@ export function initNotes() {
     render();
   });
   grid.addEventListener('pointermove', ev => {
+    if (ev.pointerType !== 'touch') { // the cursor follows the mouse (on the grid)
+      const g = snap || 0.25, x = at(ev).x;
+      cursorBeat = Math.max(0, Math.min(beats - g, Math.floor(x / g + 0.5) * g));
+      if (!drag && app.looper.state() === 'stopped') placeHead(false);
+    }
     if (!drag || drag.mode === 'none') return;
     if (drag.mode === 'erase') { eraseAt(ev.clientX, ev.clientY); return; }
     if (drag.mode === 'range' || drag.mode === 'range-edge') {
@@ -560,7 +571,7 @@ export function initNotes() {
     if (clip.kind !== (role === 'drums' ? 'drums' : 'synth')) { info.textContent = clip.kind === 'drums' ? 'Those are drum hits: paste them into a drum track.' : 'Those are notes: paste them into a keys or bass track.'; return; }
     const g = snap || 0.25, playing = ext ? ext.playing?.() : app.looper.state() !== 'stopped';
     const ph = playing ? (ext ? ext.position?.() : app.looper.position()) : null;
-    let at = ph != null ? Math.round((ph % beats) / g) * g : clip.next;
+    let at = cursorBeat != null ? cursorBeat : ph != null ? Math.round((ph % beats) / g) * g : clip.next; // where the mouse is
     if (at >= beats - 1e-6) at = 0; // past the end: start again from the top
     const copies = [];
     for (const e of clip.notes) {
@@ -669,7 +680,7 @@ export function initNotes() {
   function show() {
     hist = []; fut = []; base = copy(events); paintHist(); sel = null; paintInst(); paintTBars();
     dialog.showModal();
-    zoom = 1; range = null; picked = new Set(); rows = rowsFor(); readGuides(); paintGuidesBtn(); measure(); render(); paintPlay();
+    zoom = 1; range = null; picked = new Set(); cursorBeat = null; rows = rowsFor(); readGuides(); paintGuidesBtn(); measure(); render(); paintPlay();
     if (!raf) raf = requestAnimationFrame(frame);
     // start at the notes: scroll so the lowest-pitched cluster is in view
     if (events.length && role !== 'drums') {
