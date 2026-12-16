@@ -88,7 +88,12 @@ export function initNotes() {
     for (const g of guides) { const d = Math.abs(g.b - x); if (d <= M && (!best || d < Math.abs(best - x))) best = g.b; }
     return best;
   }
+  // While dragging, the grid is redrawn at most once a frame (each redraw rebuilds every note: doing it on every
+  // mouse move is what made dragging lag)
+  let rq = 0;
+  const renderSoon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); }); };
   function render() {
+    if (rq) { cancelAnimationFrame(rq); rq = 0; }
     layout();
     const W = beats * pxBeat, H = rows.length * rowH + TOP;
     grid.style.width = W + 'px'; grid.style.height = H + 'px'; grid.style.setProperty('--top', TOP + 'px');
@@ -263,8 +268,10 @@ export function initNotes() {
   function paintHist() { $('notes-undo').disabled = !hist.length; $('notes-redo').disabled = !fut.length; }
 
   // ---- play this track on its own (or the whole loop), with a playhead over the notes
-  function paintPlay() {
+  let painted = '';
+  function paintPlay() { // runs every frame: touches the buttons only when something changed
     const on = ext ? Boolean(ext.playing?.()) : app.looper.state() !== 'stopped';
+    if (painted === on + '|' + solo) return; painted = on + '|' + solo;
     $('notes-play').textContent = on ? '■ Stop' : '▶ Play'; $('notes-play').setAttribute('aria-pressed', String(on));
     $('notes-solo').setAttribute('aria-pressed', String(solo));
     $('notes-solo').textContent = solo ? 'This track only' : 'With the whole loop';
@@ -303,7 +310,7 @@ export function initNotes() {
     if (app.looper.state() !== 'stopped') { app.looper.togglePlay(); started = false; }
     else {
       app.looper.audition(layerId, solo); app.looper.setRange(range);
-      if (!range && cursorBeat != null) app.looper.playFrom(cursorBeat); else app.looper.togglePlay(); // from the cursor
+      app.looper.playFrom(!range && cursorBeat != null ? cursorBeat : 0); // from the cursor, or the section's start (never Make's cursor)
       started = true;
     }
     paintPlay();
@@ -384,7 +391,7 @@ export function initNotes() {
         const v = drag.sn(x);
         range = drag.side === 'a' ? { a: Math.min(v, range.b - g), b: range.b } : { a: range.a, b: Math.max(v, range.a + g) };
       }
-      render(); return;
+      renderSoon(); return;
     }
     const p = at(ev), e = events[drag.i], dx = ev.clientX - drag.cx, dy = ev.clientY - drag.cy;
     if (!drag.live) { // a click that wobbles a pixel or two is still a click
@@ -400,7 +407,7 @@ export function initNotes() {
         if (r >= r0 && r <= r1 && end > a && n.b < b) picked.add(n);
       }
       sel = picked.size ? events.indexOf(chosen()[0]) : null;
-      render();
+      renderSoon();
       const box = el('div', 'notes-box');
       box.style.left = a * pxBeat + 'px'; box.style.width = (b - a) * pxBeat + 'px';
       box.style.top = TOP + Math.max(0, r0) * rowH + 'px'; box.style.height = (Math.min(rows.length - 1, r1) - Math.max(0, r0) + 1) * rowH + 'px';
@@ -423,7 +430,7 @@ export function initNotes() {
         drag.db = db; drag.dr = dr; drag.moved = true;
         for (const g of G) { g.o.b = +(g.b0 + db).toFixed(4); g.o.n = rows[rowOf(g.n0) + dr]; }
         if (pitchMoved) hear(e);
-        render();
+        renderSoon();
       }
     } else if (drag.mode === 'size' || drag.mode === 'head') {
       // Free (or holding Option/Alt): any length. Otherwise ends land on the grid you picked under Snap.
@@ -441,7 +448,7 @@ export function initNotes() {
         const delta = target - drag.b0;
         for (const g of G) { const endB = g.b0 + g.d0; g.o.b = +Math.max(0, Math.min(endB - min, g.b0 + delta)).toFixed(4); g.o.d = +(endB - g.o.b).toFixed(4); }
       }
-      drag.moved = true; drag.sized = true; render();
+      drag.moved = true; drag.sized = true; renderSoon();
     }
   });
   const end = () => {
@@ -514,12 +521,7 @@ export function initNotes() {
   }
   $('notes-dup').addEventListener('click', dup);
   dialog.addEventListener('keydown', ev => {
-    // Space plays or stops here too, and never re-presses the button you clicked last
-    if (ev.key === ' ' && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.target.closest('select,input,textarea')) {
-      ev.preventDefault(); ev.stopPropagation();
-      if (!ev.repeat) { document.activeElement?.blur?.(); $('notes-play').click(); }
-      return;
-    }
+    // (Space: handled for the whole page below, so it plays this track and its section wherever the focus is)
     // (Delete and Backspace: handled for the whole page below, so they work wherever the focus is)
     if (!ev.target.closest('select,input,textarea') && !ev.metaKey && !ev.ctrlKey) {
       const arrows = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 };
@@ -547,6 +549,16 @@ export function initNotes() {
     if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && ev.key.toLowerCase() === 'z') { ev.preventDefault(); ev.stopPropagation(); (ev.shiftKey ? redo : undo)(); }
     else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'y') { ev.preventDefault(); ev.stopPropagation(); redo(); }
   });
+  // Space plays or stops what this window plays (this track, its section, from the cursor), even after a click has
+  // moved the focus out of the window: otherwise Make's own Space would take it and play the whole loop.
+  window.addEventListener('keydown', ev => {
+    if (!dialog.open || ev.key !== ' ' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const t = ev.target, typing = t.closest?.('textarea,select,[contenteditable]') || (t.matches?.('input') && !/^(range|checkbox|radio|button)$/.test(t.type));
+    if (typing) return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (!ev.repeat) { document.activeElement?.blur?.(); $('notes-play').click(); } // and never re-presses the button you clicked last
+  }, true);
+  window.addEventListener('keyup', ev => { if (dialog.open && ev.key === ' ' && ev.target.matches?.('button')) ev.preventDefault(); }, true);
   document.addEventListener('keydown', ev => {
     if (!dialog.open || (ev.key !== 'Backspace' && ev.key !== 'Delete')) return;
     const t = ev.target, typing = t.closest?.('textarea,select,[contenteditable]') || (t.matches?.('input') && !/^(range|checkbox|radio|button)$/.test(t.type));
