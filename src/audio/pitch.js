@@ -9,7 +9,7 @@
 const HOP = 512;
 
 // The pitch (Hz) of each HOP-long frame, or 0 where there isn't a clear one
-export function detect(pcm, sr) {
+export function detect(pcm, sr, th = 0.14) {
   const D = 4, rate = sr / D, n = Math.floor(pcm.length / D), x = new Float32Array(n);
   for (let i = 0; i < n; i++) { const j = i * D; x[i] = (pcm[j] + (pcm[j + 1] || 0) + (pcm[j + 2] || 0) + (pcm[j + 3] || 0)) / 4; }
   const W = 512, minLag = Math.floor(rate / 1000), maxLag = Math.min(W - 1, Math.ceil(rate / 38)); // 38 Hz (low bass) to 1 kHz
@@ -22,7 +22,7 @@ export function detect(pcm, sr) {
     for (let tau = 1; tau <= maxLag; tau++) {
       let s = 0; for (let i = 0; i < W; i++) { const v = x[c + i] - x[c + i + tau]; s += v * v; }
       run += s; d[tau] = run ? s * tau / run : 1;
-      if (tau > minLag && d[tau] < 0.14 && d[tau] < d[tau - 1] && (tau === maxLag || true)) {
+      if (tau > minLag && d[tau] < th && d[tau] < d[tau - 1] && (tau === maxLag || true)) {
         // walk to the bottom of this dip
         let t = tau; while (t + 1 <= maxLag) { let s2 = 0; for (let i = 0; i < W; i++) { const v = x[c + i] - x[c + i + t + 1]; s2 += v * v; } run += s2; d[t + 1] = s2 * (t + 1) / run; if (d[t + 1] < d[t]) t++; else break; }
         best = t; break;
@@ -120,8 +120,9 @@ export const _test = { detect, HOP };
  * spb: seconds per beat. grid: the beat grid starts and lengths land on (0.25 = sixteenths, 0 = as sung).
  * Returns [{ b, n, d }] in beats and MIDI note numbers.
  */
-export function toNotes(pcm, sr, spb, grid = 0.25) {
-  const f0 = detect(pcm, sr), F = f0.length, fs = HOP / sr; // seconds per frame
+// opts: { key, scale: [pitch classes from the key] } — the key set in the app; it's used if the singing fits it
+export function toNotes(pcm, sr, spb, grid = 0.25, opts = {}) {
+  const f0 = detect(pcm, sr, 0.2), F = f0.length, fs = HOP / sr; // seconds per frame; a voice needs a looser pitch test than an instrument
   // loudness per frame, to split a note sung twice on the same pitch
   const rms = new Float32Array(F);
   for (let f = 0; f < F; f++) { let s = 0; const a = f * HOP, b = Math.min(pcm.length, a + HOP); for (let i = a; i < b; i++) s += pcm[i] * pcm[i]; rms[f] = Math.sqrt(s / Math.max(1, b - a)); }
@@ -141,9 +142,11 @@ export function toNotes(pcm, sr, spb, grid = 0.25) {
   const close = endF => {
     if (!cur) return;
     const len = (endF - cur.f) * fs;
-    if (len >= 0.09) { // shorter is a consonant or a slide, not a note
-      const p = cur.ps.slice().sort((a, b) => a - b), mid = p[p.length >> 1];
-      notes.push({ t: cur.f * fs, len, n: Math.round(mid) });
+    if (len >= 0.03) {
+      // the note's pitch from its steady middle: a voice scoops into a note and falls off at the end
+      const ps = cur.ps, a = Math.floor(ps.length * 0.25), b = Math.max(a + 1, Math.ceil(ps.length * 0.85));
+      const mid = ps.slice(a, b).sort((x, y) => x - y), p = mid[mid.length >> 1];
+      notes.push({ t: cur.f * fs, len, p, end: endF * fs });
     }
     cur = null;
   };
@@ -162,6 +165,37 @@ export function toNotes(pcm, sr, spb, grid = 0.25) {
     jump = 0; cur.ps.push(v); cur.peak = Math.max(cur.peak, rms[f]);
   }
   close(F);
+  // a quick scoop (or a consonant) leading straight into a note is part of that note
+  for (let i = notes.length - 2; i >= 0; i--) {
+    const x = notes[i], y = notes[i + 1];
+    if (x.len < 0.14 && y.t - x.end < 0.035 && Math.abs(y.p - x.p) < 4) { y.len += y.t - x.t; y.t = x.t; notes.splice(i, 1); }
+  }
+  for (let i = notes.length - 1; i >= 0; i--) if (notes[i].len < 0.09) notes.splice(i, 1); // shorter is a slide or a breath, not a note
+  // how sharp or flat the singing sits overall (most people are off by a few tens of cents): take it out before naming notes
+  let sx = 0, sy = 0;
+  for (const x of notes) { const a = 2 * Math.PI * x.p; sx += Math.cos(a) * x.len; sy += Math.sin(a) * x.len; }
+  const offset = notes.length ? Math.atan2(sy, sx) / (2 * Math.PI) : 0; // semitones, -0.5..0.5
+  for (const x of notes) x.c = x.p - offset;
+  // the key: the app's own if the singing fits it, else the one the singing sounds like
+  const weightIn = (key, pcs) => { let w = 0, all = 0; for (const x of notes) { all += x.len; if (pcs.includes((((Math.round(x.c) - key) % 12) + 12) % 12)) w += x.len; } return all ? w / all : 0; };
+  let key = null, pcs = null, fromApp = false, mode = null;
+  const appScale = Array.isArray(opts.scale) ? opts.scale : null;
+  if (appScale && appScale.length === 12) { pcs = null; } // "No scale": every note allowed
+  else if (appScale && Number.isInteger(opts.key) && weightIn(opts.key, appScale) >= 0.8) { key = opts.key; pcs = appScale; fromApp = true; }
+  else if (notes.length >= 3) {
+    const k = keyOf(notes.map(x => ({ n: Math.round(x.c), d: x.len })));
+    if (k) { key = k.key; mode = k.mode; pcs = k.mode === 'major' ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 3, 5, 7, 8, 10]; }
+  }
+  // each note: the nearest note of the key (so a slightly-off note lands on the right one, not the one beside it)
+  for (const x of notes) {
+    if (!pcs) { x.n = Math.round(x.c); continue; }
+    let best = Math.round(x.c);
+    for (let m = Math.round(x.c) - 2; m <= Math.round(x.c) + 2; m++) {
+      if (!pcs.includes((((m - key) % 12) + 12) % 12)) continue;
+      if (!pcs.includes((((best - key) % 12) + 12) % 12) || Math.abs(m - x.c) < Math.abs(best - x.c)) best = m;
+    }
+    x.n = best;
+  }
   // into beats, on the grid
   const q = x => (grid ? Math.round(x / grid) * grid : +x.toFixed(3));
   const out = [];
@@ -172,6 +206,7 @@ export function toNotes(pcm, sr, spb, grid = 0.25) {
     out.push({ b, n: Math.max(24, Math.min(108, x.n)), d });
   }
   for (let i = 0; i < out.length - 1; i++) out[i].d = Math.min(out[i].d, Math.max(grid || 0.1, out[i + 1].b - out[i].b)); // a line: no overlaps
+  out.info = { key, mode, fromApp, cents: Math.round(offset * 100) }; // what was used: the key, and how sharp (+) or flat (−) the singing sat
   return out;
 }
 

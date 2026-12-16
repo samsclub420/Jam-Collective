@@ -32,6 +32,7 @@ import { initDrawer } from './app/drawer.js';
 import { initFullscreen } from './app/fullscreen.js';
 import { initPartner } from './app/partner.js';
 import { initShell } from './app/shell.js';
+import { initRefresh } from './app/refresh.js';
 
 // Same order the single-file version ran in.
 initPads();
@@ -52,6 +53,7 @@ initDrawer();
 initFullscreen();
 initPartner();
 initShell();
+initRefresh();
 
 // Handy from the browser console when something misbehaves.
 window.jam = { app, Engine, Input, Click, Realtime, Auth, LoopSync };

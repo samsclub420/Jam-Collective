@@ -730,7 +730,9 @@ export function initLooper() {
     }
     function singToNotes(pcm, a) {
       const grid = quant ? 1 / quant : 0;
-      let notes = toNotes(pcm, Engine.ctx().sampleRate, 60 / a.bpm, grid);
+      // your key (if what you sang fits it) keeps the notes in it; otherwise the key you sang in is found
+      let notes = toNotes(pcm, Engine.ctx().sampleRate, 60 / a.bpm, grid, { key: app.key, scale: app.scales?.get(app.scale)?.[1] });
+      const info = notes.info || {};
       const L = (a.bars || recBars) * 4;
       notes = notes.filter(x => x.b >= 0 && x.b < L).map(x => ({ ...x, d: Math.min(x.d, L - x.b) }));
       if (!notes.length) { $('room-notice').textContent = 'No notes heard. Sing (or hum) clearly into the mic, one note at a time.'; update(); return; }
@@ -739,17 +741,18 @@ export function initLooper() {
       l.name = 'Sung line'; l.bars = a.bars || recBars;
       layers.push(l); fit(); persist(); update();
       // which key it sounds like, so the pads (and your partner) can follow
-      const k = keyOf(notes);
+      const k = info.key !== null && info.key !== undefined ? { key: info.key, mode: info.fromApp ? null : info.mode, fromApp: info.fromApp, cents: info.cents } : keyOf(notes);
       app.singResult?.(l.id, notes.length, k);
     }
     // After a Sing take: what was heard, the key it sounds like, and one tap to edit it or play it on another instrument
     let singLayer = null, singKey = null;
     app.singResult = (id, count, k) => {
       singLayer = id; singKey = k;
-      const keyName = k ? $('key').options[k.key]?.textContent + ' ' + k.mode : '';
-      $('sing-done-text').textContent = 'Heard ' + count + (count === 1 ? ' note' : ' notes') + (k ? ' · sounds like ' + keyName : '') + '.';
+      const keyName = k ? $('key').options[k.key]?.textContent + ' ' + (k.fromApp ? ($('scale').selectedOptions[0]?.textContent || '').toLowerCase() : k.mode) : '';
+      const off = k && Math.abs(k.cents || 0) >= 12 ? ' You sang about ' + Math.abs(k.cents) + ' cents ' + (k.cents > 0 ? 'sharp' : 'flat') + '; that’s corrected.' : '';
+      $('sing-done-text').textContent = 'Heard ' + count + (count === 1 ? ' note' : ' notes') + (k ? (k.fromApp ? ', kept in your key (' + keyName + ')' : ' · in ' + keyName) : '') + '.' + off;
       const scale = k && (k.mode === 'major' ? 'major' : 'aeolian');
-      $('sing-key').hidden = !k || (app.key === k.key && app.scale === scale);
+      $('sing-key').hidden = !k || k.fromApp || (app.key === k.key && app.scale === scale);
       $('sing-key').textContent = k ? 'Set key to ' + keyName : '';
       $('sing-done').hidden = false;
     };

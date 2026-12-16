@@ -1613,3 +1613,20 @@ body[data-view="song"] .beat-dots{display:none}
 #notes-del[aria-pressed="true"]{color:#2a140d;background:#E86A50;border-color:#E86A50}
 .notes-grid.erasing,.erasing .nn{cursor:crosshair}
 .erasing .nn:hover{outline:2px solid #E86A50;outline-offset:1px}
+
+/* note editor: the other tracks as guides */
+.notes-guides{position:absolute;inset:0;pointer-events:none;z-index:0}
+.ng-line{position:absolute;top:var(--top,26px);bottom:0;width:1px;margin-left:-.5px;background:rgba(120,190,255,.26)}
+.ng-line.drums{background:rgba(232,176,104,.32)}
+.ng-line.both{background:rgba(243,239,230,.34)}
+.ng-line.hot{width:2px;margin-left:-1px;background:#7dd3fc;box-shadow:0 0 8px #7dd3fc}
+.ng-tick{position:absolute;top:17px;width:3px;height:8px;margin-left:-1.5px;border-radius:2px;background:#6cb8f0;opacity:.85}
+.ng-tick.drums{background:#e8b068}
+.ng-tick.both{background:#f3efe6}
+#notes-guides-btn[hidden]{display:none}
+
+/* ↻ Refresh, and the slow-output warning */
+.refresh-btn .ico{flex:none}
+@media (max-width:899px){ .refresh-btn .lbl{display:none} .refresh-btn{width:40px;min-width:40px;padding:0;justify-content:center} }
+.lag-warn{max-width:min(620px,calc(100vw - 24px))}
+.lag-warn span{font-size:13px}

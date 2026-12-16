@@ -65,6 +65,29 @@ export function initNotes() {
   }
   const drumNames = () => (app.catalogs.drums.find(k => k.id === sound) || app.catalogs.drums[0]).labels;
 
+  /* ---- The other tracks as guides: where their notes and hits fall, so this one can be timed to them ---- */
+  let guidesOn = store.get('notesGuides', true) !== false, guides = [], hotGuide = null;
+  function readGuides() {
+    guides = [];
+    if (ext || layerId == null || !guidesOn) return;
+    const L = app.looper.beats(), at = new Map(); // position -> 'drums' | 'synth' | 'both'
+    for (const l of app.looper.layers()) {
+      if (l.id === layerId || l.kind === 'audio' || !l.events.length) continue;
+      const T = (app.looper.barsOf?.(l.id) || L / 4) * 4;
+      for (let o = 0; o < L - 1e-6; o += T) for (const e of l.events) {
+        const p = +(((e.b + o) % beats + beats) % beats).toFixed(4), k = e.r === 'drums' ? 'drums' : 'synth', was = at.get(p);
+        at.set(p, was && was !== k ? 'both' : k);
+      }
+    }
+    guides = [...at.entries()].map(([b, k]) => ({ b, k })).sort((a, c) => a.b - c.b);
+  }
+  // within ~10 px of another track's note: land exactly on it (hold Option/Alt for none)
+  function magnet(x, ev) {
+    if (!guides.length || ev?.altKey) return null;
+    const M = Math.max(0.03, 10 / pxBeat); let best = null;
+    for (const g of guides) { const d = Math.abs(g.b - x); if (d <= M && (!best || d < Math.abs(best - x))) best = g.b; }
+    return best;
+  }
   function render() {
     layout();
     const W = beats * pxBeat, H = rows.length * rowH + TOP;
@@ -79,6 +102,15 @@ export function initNotes() {
       return k;
     }));
     const shade = el('div', 'notes-rows');
+    // the other tracks: a faint line through the grid at each of their notes, and a tick on the strip (drums warm, notes cool)
+    if (guides.length) {
+      const gl = el('div', 'notes-guides');
+      for (const g of guides) {
+        const ln = el('i', 'ng-line ' + g.k + (hotGuide !== null && Math.abs(hotGuide - g.b) < 1e-4 ? ' hot' : '')); ln.style.left = g.b * pxBeat + 'px'; gl.append(ln);
+        const tk = el('b', 'ng-tick ' + g.k); tk.style.left = g.b * pxBeat + 'px'; gl.append(tk);
+      }
+      shade.append(gl);
+    }
     if (role !== 'drums') rows.forEach((n, i) => { if (BLACK.has(n % 12)) { const r = el('i'); r.style.top = TOP + i * rowH + 'px'; r.style.height = rowH + 'px'; shade.append(r); } });
     // The strip on top: bar numbers, and the section Play loops (drag across it to mark one)
     const bars = el('div', 'notes-ruler'); bars.id = 'notes-ruler';
@@ -270,6 +302,8 @@ export function initNotes() {
     paintPlay();
   });
   dialog.querySelectorAll('.notes-tools button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault())); // clicking doesn't leave focus on a button
+  function paintGuidesBtn() { const b = $('notes-guides-btn'); b.hidden = Boolean(ext); b.setAttribute('aria-pressed', String(guidesOn)); }
+  $('notes-guides-btn').addEventListener('click', () => { guidesOn = !guidesOn; store.set('notesGuides', guidesOn); readGuides(); paintGuidesBtn(); render(); });
   $('notes-solo').addEventListener('click', () => {
     solo = !solo; store.set('notesSolo', solo);
     if (app.looper.state() !== 'stopped') app.looper.audition(layerId, solo);
@@ -365,12 +399,14 @@ export function initNotes() {
     if (drag.mode === 'move') {
       // the whole selection moves by whole grid steps, so notes that sit off the grid keep their feel
       let db = q(dx / pxBeat);
+      const mg = magnet(drag.b0 + dx / pxBeat, ev); hotGuide = mg; if (mg !== null) db = +(mg - drag.b0).toFixed(4); // onto another track's note
       db = Math.max(db, -Math.min(...G.map(g => g.b0)));
       db = Math.min(db, beats - Math.max(...G.map(g => g.b0 + (role === 'drums' ? 0.25 : g.d0))));
       let dr = Math.round(dy / rowH);
       dr = Math.max(dr, -Math.min(...G.map(g => rowOf(g.n0))));
       dr = Math.min(dr, rows.length - 1 - Math.max(...G.map(g => rowOf(g.n0))));
-      if (db !== drag.db || dr !== drag.dr) {
+      if (db !== drag.db || dr !== drag.dr || mg !== drag.mg) {
+        drag.mg = mg;
         const pitchMoved = dr !== drag.dr;
         drag.db = db; drag.dr = dr; drag.moved = true;
         for (const g of G) { g.o.b = +(g.b0 + db).toFixed(4); g.o.n = rows[rowOf(g.n0) + dr]; }
@@ -383,11 +419,13 @@ export function initNotes() {
       const free = lenFree || ev.altKey || !snap, step = free ? 0.01 : snap, min = free ? 0.05 : snap;
       const qe = x => Math.round(x / step) * step;
       if (drag.mode === 'size') {
-        const target = free ? drag.b0 + drag.d0 + (p.x - drag.x0) : qe(drag.b0 + drag.d0 + (p.x - drag.x0));
+        const raw = drag.b0 + drag.d0 + (p.x - drag.x0), mg = magnet(raw, ev); hotGuide = mg;
+        const target = mg !== null ? mg : free ? raw : qe(raw); // an end can meet another track's note too
         const delta = target - (drag.b0 + drag.d0);
         for (const g of G) g.o.d = +Math.max(min, Math.min(beats - g.o.b, g.d0 + delta)).toFixed(4);
       } else { // the head: each end stays put
-        const target = free ? drag.b0 + (p.x - drag.x0) : qe(drag.b0 + (p.x - drag.x0));
+        const raw = drag.b0 + (p.x - drag.x0), mg = magnet(raw, ev); hotGuide = mg;
+        const target = mg !== null ? mg : free ? raw : qe(raw);
         const delta = target - drag.b0;
         for (const g of G) { const endB = g.b0 + g.d0; g.o.b = +Math.max(0, Math.min(endB - min, g.b0 + delta)).toFixed(4); g.o.d = +(endB - g.o.b).toFixed(4); }
       }
@@ -395,6 +433,7 @@ export function initNotes() {
     }
   });
   const end = () => {
+    if (hotGuide !== null) { hotGuide = null; queueMicrotask(render); }
     if (drag && drag.mode === 'erase') { drag = null; return; }
     if (drag && (drag.mode === 'range' || drag.mode === 'range-edge')) {
       // a click on the strip (no drag): loop one bar from there
@@ -587,7 +626,7 @@ export function initNotes() {
   function show() {
     hist = []; fut = []; base = copy(events); paintHist(); sel = null; paintInst(); paintTBars();
     dialog.showModal();
-    zoom = 1; range = null; picked = new Set(); rows = rowsFor(); measure(); render(); paintPlay();
+    zoom = 1; range = null; picked = new Set(); rows = rowsFor(); readGuides(); paintGuidesBtn(); measure(); render(); paintPlay();
     if (!raf) raf = requestAnimationFrame(frame);
     // start at the notes: scroll so the lowest-pitched cluster is in view
     if (events.length && role !== 'drums') {
