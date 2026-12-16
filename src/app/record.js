@@ -1,6 +1,7 @@
 import { $, store } from '../lib/dom.js';
 import { Engine } from '../audio/engine.js';
 import { Input } from '../audio/input.js';
+import { AMP_PRESETS, AMP_KNOBS } from '../audio/amp.js';
 import { app } from './app.js';
 
 /* ---- Record: your own instruments through an audio interface. Level meter, tuner, input choice, what you're recording ---- */
@@ -57,6 +58,55 @@ export function initRecord() {
       });
     }
 
+    /* ---- the amp: on/off, a sound to start from, knobs, and hearing yourself through it ---- */
+    const presetOf = p => Object.keys(AMP_PRESETS).find(k => AMP_KNOBS.every(([n]) => AMP_PRESETS[k][n] === p[n]) && AMP_PRESETS[k].cab === p.cab) || '';
+    $('amp-presets').replaceChildren(...Object.entries(AMP_PRESETS).map(([id, pr]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = pr.name; b.dataset.preset = id;
+      b.addEventListener('click', () => { Input.setAmpParams({ ...pr }); if (!Input.amp()) Input.setAmp(true); paintAmp(true); });
+      return b;
+    }));
+    $('amp-knobs').replaceChildren(...AMP_KNOBS.map(([id, name]) => {
+      const w = document.createElement('label'); w.className = 'amp-knob';
+      const t = document.createElement('span'); t.textContent = name;
+      const r = document.createElement('input'); r.type = 'range'; r.min = '0'; r.max = '10'; r.step = '0.5'; r.dataset.knob = id; r.setAttribute('aria-label', 'Amp ' + name);
+      const v = document.createElement('b');
+      r.addEventListener('input', () => { Input.setAmpParams({ [id]: +r.value }); if (!Input.amp()) Input.setAmp(true); paintAmp(false); });
+      w.append(t, r, v); return w;
+    }));
+    async function hear(on) {
+      if (on && !Input.connected()) { $('input-connect').click(); for (let i = 0; i < 60 && !Input.connected(); i++) await new Promise(r => setTimeout(r, 100)); }
+      if (on && !Input.connected()) return;
+      Engine.unlock(); Input.setMonitor(on); app.looper?.refresh(); paintAmp(false);
+    }
+    $('amp-on').addEventListener('click', () => {
+      const on = !Input.amp(); Input.setAmp(on);
+      if (on && !Input.monitoring()) hear(true); // turning the amp on means you want to hear it
+      paintAmp(false);
+    });
+    $('amp-hear').addEventListener('click', () => hear(!Input.monitoring()));
+    document.querySelectorAll('#rec-amp [data-amprec]').forEach(b => b.addEventListener('click', () => { Input.setAmpRec(b.dataset.amprec === '1'); paintAmp(false); }));
+    function paintAmp(knobs) {
+      const p = Input.ampParams(), on = Input.amp(), conn = Input.connected();
+      $('rec-amp').classList.toggle('off', !on);
+      $('amp-on').textContent = on ? 'Amp on' : 'Amp off'; $('amp-on').setAttribute('aria-pressed', String(on));
+      const cur = presetOf(p);
+      $('amp-presets').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(on && b.dataset.preset === cur)));
+      $('amp-knobs').querySelectorAll('input').forEach(r => {
+        if (knobs || document.activeElement !== r) r.value = String(p[r.dataset.knob]);
+        r.nextElementSibling.textContent = (+p[r.dataset.knob]).toFixed(1).replace(/\.0$/, '');
+      });
+      const mon = Input.monitoring() && conn;
+      $('amp-hear').textContent = mon ? 'Hearing yourself · tap to stop' : conn ? 'Hear yourself' : 'Connect & hear yourself';
+      $('amp-hear').setAttribute('aria-pressed', String(mon));
+      document.querySelectorAll('#rec-amp [data-amprec]').forEach(b => { b.setAttribute('aria-pressed', String((b.dataset.amprec === '1') === Input.ampRec())); b.disabled = !on; });
+      const c = Engine.ctx(), ms = c && conn ? Math.round(((c.baseLatency || 0) + Input.latency()) * 1000) : 0; // what you hear lags your strings by this much
+      $('amp-lat').textContent = mon && ms ? 'about ' + ms + ' ms delay' : '';
+      $('amp-tip').textContent = !conn ? 'Connect your input, then turn the amp on to play through it before you record. Use headphones, so the speakers don’t feed back.'
+        : mon ? (on ? 'You’re playing through the amp. Pick a sound, shape it with the knobs, then record from Make or Song.' : 'You’re hearing your plain input. Turn the amp on to play through it.')
+        : 'Tap Hear yourself to play through ' + (on ? 'the amp' : 'your input') + ' before you record. Use headphones, so the speakers don’t feed back.';
+    }
+    paintAmp(true);
+
     function frame(t) {
       raf = requestAnimationFrame(frame);
       const conn = Input.connected();
@@ -65,6 +115,7 @@ export function initRecord() {
       rt.textContent = ir.textContent === '● Audio' ? '● Record a take' : ir.textContent;
       rt.setAttribute('aria-pressed', ir.getAttribute('aria-pressed'));
       paintInputs();
+      if (t - (frame.amp || 0) > 250) { frame.amp = t; paintAmp(false); }
       if (!conn) {
         $('rec-meter-bar').style.width = '0%'; $('rec-db').textContent = '—'; $('rec-clip').hidden = true;
         $('rec-level-tip').textContent = 'Connect your interface below to see its level.';

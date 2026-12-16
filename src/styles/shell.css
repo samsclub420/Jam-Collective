@@ -1673,3 +1673,21 @@ body[data-view="song"] .beat-dots{display:none}
 .arr-cycle{position:absolute;top:0;bottom:0;background:rgba(110,180,240,.25);border-left:2px solid #6cb8f0;border-right:2px solid #6cb8f0;border-top:3px solid #6cb8f0;pointer-events:none;z-index:2}
 .arr-cycle.preview{background:rgba(110,180,240,.18)}
 .arr-cycle-x{position:absolute;right:2px;top:2px;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:#6cb8f0;color:#0b1a26;font:700 12px/18px var(--sans);text-align:center;cursor:pointer;pointer-events:auto}
+
+/* ---- Amp (Input setup) ---- */
+.rec-amp{grid-column:1 / -1}
+.amp-switch{margin-left:0;min-height:34px;padding:0 16px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--soft);font:600 12.5px/1 var(--sans);cursor:pointer}
+.amp-switch[aria-pressed="true"]{background:#e0a24a;border-color:#e0a24a;color:#1a1207;box-shadow:0 0 14px rgba(224,162,74,.45)}
+.amp-lat{font-size:12px;color:var(--muted, #8a8a8a)}
+.amp-presets{display:flex;flex-wrap:wrap;gap:6px}
+.amp-presets button{min-height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--line-2);background:transparent;color:var(--soft);font:500 12.5px/1 var(--sans);cursor:pointer}
+.amp-presets button[aria-pressed="true"]{background:var(--text);border-color:var(--text);color:var(--bg)}
+.amp-knobs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;padding:14px 12px;border-radius:16px;background:linear-gradient(180deg,#26211a,#1a1712);border:1px solid #3a3226}
+.amp-knob{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.amp-knob span{font:600 10.5px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#cdb68f}
+.amp-knob b{font:600 13px/1 var(--sans);color:var(--text);font-variant-numeric:tabular-nums}
+.amp-knob input{width:100%;accent-color:#e0a24a}
+.rec-amp.off .amp-knobs{opacity:.45}
+.amp-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.amp-hear[aria-pressed="true"]{background:#e0a24a;border-color:#e0a24a;color:#1a1207}
+@media (max-width:720px){.amp-knobs{grid-template-columns:repeat(4,minmax(0,1fr))}}

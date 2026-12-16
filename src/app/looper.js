@@ -754,9 +754,16 @@ export function initLooper() {
     function recordAudio(chosen) {
       if (range) { range = null; if (state === 'play') { halt(); run(false); } } // recording always uses the whole loop
       if (arec) { arec = null; Input.capture(false); update(); return; } // tap again to cancel
-      const singing = singNext && Date.now() - singNext < 120000;
-      if (!chosen && !((skipAsk || singing) && Input.connected())) { openChooser(); return; } // pick the input first (Sing doesn't ask again once a mic is connected)
-      if (!Input.connected()) return;
+      // One tap records: from the input you're connected to, or the one you used last time (connected for you).
+      // The list of inputs only shows up when there's none to use; switch inputs in Input setup.
+      if (!Input.connected()) {
+        if (chosen) return;
+        $('room-notice').textContent = 'Opening your input…';
+        connectInput().then(() => {
+          if (Input.connected()) { $('room-notice').textContent = ''; recordAudio(true); } else { $('room-notice').textContent = ''; openChooser(true); }
+        });
+        return;
+      }
       if (state === 'record' || (state === 'count' && firstTake)) { $('room-notice').textContent = 'Finish the pad take first, then record audio.'; return; }
       const c = ctx(); if (!c) return;
       let start;
@@ -771,7 +778,8 @@ export function initLooper() {
       const sing = singNext && Date.now() - singNext < 120000; singNext = 0; // a Sing take: your voice becomes notes, the audio isn't kept
       arec = { sing, bars: recBars, start, end: start + takeLen() * period, lat: Math.max(0, Input.latency() + nudge), bpm: 60 / period, live: false,
         tail: Math.min(0.5, takeLen() * period / 2) }; // notes still ringing at the end carry over into bar 1
-      $('room-notice').textContent = sing ? 'Sing after the 4-beat count-in: up to ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Tap ♪ again to finish early. Headphones help: then the mic only hears you.' : '';
+      $('room-notice').textContent = sing ? 'Sing after the 4-beat count-in: up to ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Tap ♪ again to finish early. Headphones help: then the mic only hears you.'
+        : 'Recording from ' + (Input.label() || 'your input') + (Input.amp() && Input.ampRec() ? ' through the amp' : '') + '. Change it in Input setup.';
       Input.capture(true);
       update();
     }
@@ -937,12 +945,12 @@ export function initLooper() {
       $('rec-level').style.width = Math.round(recPct) + '%';
       recRaf = recDlg.open ? requestAnimationFrame(recMeter) : 0;
     }
-    async function openChooser() {
+    async function openChooser(tried) {
       if (state === 'record' || (state === 'count' && firstTake)) { $('room-notice').textContent = 'Finish the pad take first, then record audio.'; return; }
       $('rec-skip').checked = skipAsk;
       if (!recDlg.open) recDlg.showModal();
       await renderChooser();
-      if (!Input.connected()) { $('rec-perm').textContent = 'Asking for the microphone… Allow it when your browser asks.'; await connectInput(); await renderChooser(); }
+      if (!Input.connected() && !tried) { $('rec-perm').textContent = 'Asking for the microphone… Allow it when your browser asks.'; await connectInput(); await renderChooser(); }
       if (!recRaf) recMeter();
     }
     $('rec-go').addEventListener('click', () => {

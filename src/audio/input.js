@@ -1,5 +1,6 @@
 import { Engine } from './engine.js';
 import { store } from '../lib/dom.js';
+import { makeAmp, AMP_PRESETS } from './amp.js';
 
 /* ================= Audio input: a guitar, mic or interface plugged into this device ================= */
 export const Input = (() => {
@@ -26,6 +27,12 @@ export const Input = (() => {
   // Raw phone and laptop mics are quiet without call processing. Boost before everything else.
   let boostDb = [0, 6, 12, 18, 24].includes(+store.get('inputBoost', 12)) ? +store.get('inputBoost', 12) : 12, boost;
   const scratch = new Float32Array(512);
+  /* The amp: what you hear (Hear input) goes through it when it's on, and so do takes, unless you record clean.
+   * The level meter and tuner always read the plain input. */
+  const ampStored = store.get('amp', null);
+  let ampOn = store.get('ampOn', false) === true, ampRec = store.get('ampRec', true) !== false;
+  let ampP = { ...AMP_PRESETS.clean, ...(ampStored && typeof ampStored === 'object' ? ampStored : {}) };
+  let amp = null, dryG = null, wetG = null, sum = null, tap = null;
   async function connect(deviceId) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser can’t use an audio input here.');
     Engine.unlock();
@@ -74,7 +81,11 @@ export const Input = (() => {
     boost = ctx.createGain(); boost.gain.value = Math.pow(10, boostDb / 20); pick.connect(boost);
     analyser = ctx.createAnalyser(); analyser.fftSize = 4096; boost.connect(analyser); // long enough for a low E string
     monitor = ctx.createGain(); monitor.gain.value = monitorOn ? 1 : 0;
-    boost.connect(monitor); monitor.connect(Engine.clickOut());
+    amp = await makeAmp(ctx); amp.set(ampP);
+    dryG = ctx.createGain(); wetG = ctx.createGain(); sum = ctx.createGain();
+    dryG.gain.value = ampOn ? 0 : 1; wetG.gain.value = ampOn ? 1 : 0;
+    boost.connect(dryG); dryG.connect(sum); boost.connect(amp.input); amp.output.connect(wetG); wetG.connect(sum);
+    sum.connect(monitor); monitor.connect(Engine.clickOut());
     if (ctx.audioWorklet && window.AudioWorkletNode) {
       if (!loaded) loaded = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
       await loaded;
@@ -84,19 +95,20 @@ export const Input = (() => {
       node = ctx.createScriptProcessor(2048, 1, 1);
       node.onaudioprocess = e => { if (on) chunks.push({ t: ctx.currentTime - 2048 / ctx.sampleRate, d: e.inputBuffer.getChannelData(0).slice(0) }); };
     }
-    boost.connect(node); // recorded as 32-bit float, so boosting here can't clip the take
+    wireTake(); // recorded as 32-bit float, so boosting here can't clip the take
     sink = ctx.createGain(); sink.gain.value = 0; node.connect(sink); sink.connect(ctx.destination); // keeps the capture running
     track.onended = () => disconnect();
   }
   function disconnect() {
     on = false; chunks = [];
     if (stream) stream.getTracks().forEach(t => t.stop());
-    for (const x of [src, splitter, pick, boost, node, sink, monitor, analyser]) { try { x && x.disconnect(); } catch {} }
-    stream = track = src = splitter = pick = boost = node = sink = monitor = analyser = null;
+    for (const x of [src, splitter, pick, boost, node, sink, monitor, analyser, dryG, wetG, sum]) { try { x && x.disconnect(); } catch {} }
+    amp?.dispose();
+    stream = track = src = splitter = pick = boost = node = sink = monitor = analyser = amp = dryG = wetG = sum = tap = null;
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   }
   function capture(flag) {
-    if (flag) chunks = [];
+    if (flag) { chunks = []; wireTake(); } else if (on) setTimeout(wireTake, 0);
     on = flag;
     if (node && node.port) node.port.postMessage(flag);
   }
@@ -133,6 +145,22 @@ export const Input = (() => {
     const ctx = Engine.ctx();
     if (monitor && ctx) monitor.gain.setTargetAtTime(b ? 1 : 0, ctx.currentTime, 0.015);
   }
+  // Takes record what you hear (the amp) when the amp is on and "record the amp" is chosen; otherwise the plain input.
+  function wireTake() {
+    if (!node || !boost) return;
+    const want = ampOn && ampRec ? sum : boost;
+    if (tap === want) return;
+    if (tap) { try { tap.disconnect(node); } catch {} }
+    want.connect(node); tap = want;
+  }
+  function setAmp(b) {
+    ampOn = b; store.set('ampOn', b);
+    const ctx = Engine.ctx();
+    if (dryG && ctx) { dryG.gain.setTargetAtTime(b ? 0 : 1, ctx.currentTime, 0.015); wetG.gain.setTargetAtTime(b ? 1 : 0, ctx.currentTime, 0.015); }
+    if (!on) wireTake(); // never switch in the middle of a take
+  }
+  function setAmpRec(b) { ampRec = b; store.set('ampRec', b); if (!on) wireTake(); }
+  function setAmpParams(next) { ampP = { ...ampP, ...next }; store.set('amp', ampP); amp?.set(ampP); }
   async function devices() {
     try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch { return []; }
   }
@@ -167,6 +195,7 @@ export const Input = (() => {
   return { connect, disconnect, capture, take, latency, level, setMonitor, devices, setAec, aec: () => aec, setBoost, boost: () => boostDb,
     setChannel, channel: () => channel, channels, wave,
     permission, onPermission: f => permListeners.push(f),
+    amp: () => ampOn, setAmp, ampRec: () => ampRec, setAmpRec, ampParams: () => ({ ...ampP }), setAmpParams, ampGate: () => Boolean(amp?.hasGate),
     connected: () => Boolean(stream), monitoring: () => monitorOn, label: () => (track && track.label) || '',
     deviceId: () => track && track.getSettings ? track.getSettings().deviceId : '' };
 })();

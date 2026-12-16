@@ -979,6 +979,7 @@ export function initSong() {
           if (!Input.connected()) { say('Your instrument didn’t connect. Allow the microphone, or check Input setup (Make → More). Or pick 🎹 Keys & pads.', true); return; }
           say('');
         }
+        if (src === 'pads' && !keysOpen) keysOpen = true; // something to play on, right there
         const kind = src === 'audio' ? 'audio' : 'notes';
         let t = song.tracks.find(x => x.armed && x.kind === kind);
         const fresh = !t;

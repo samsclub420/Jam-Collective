@@ -262,13 +262,13 @@
       <div class="song-hero" id="song-hero" hidden>
         <h3>Start a song</h3>
         <ol class="song-steps">
-          <li><b>Add a loop</b><span>Each of its instruments gets its own track. Drag the blocks anywhere; pull a block’s right edge to make it play longer.</span></li>
-          <li><b>Press ● Record</b><span>Play along on your instrument or the keys. It lands on its own track, where the playhead is.</span></li>
+          <li><b>Press ● Record</b><span>Nothing else needed: pick 🎸 My instrument or 🎹 Keys &amp; pads, count in, and play. It lands on its own track.</span></li>
+          <li><b>Or add a loop</b><span>To play along to: each of its instruments gets its own track. Pull a block’s right edge to make it play longer.</span></li>
           <li><b>Shape it</b><span>Trim, split, duplicate and fade blocks. Each track has its own volume, mute and solo.</span></li>
         </ol>
         <div class="song-hero-btns">
-          <button type="button" id="hero-loop" class="action primary">＋ Add a loop</button>
-          <button type="button" id="hero-rec" class="action">● Just record</button>
+          <button type="button" id="hero-rec" class="action primary">● Record now</button>
+          <button type="button" id="hero-loop" class="action">＋ Add a loop</button>
         </div>
       </div>
     </div>
@@ -294,6 +294,21 @@
         <div class="rec-kinds" id="rec-kinds" role="group" aria-label="What you're recording"></div>
         <button type="button" id="rec-take" class="lv-big rec">● Record a take</button>
         <p class="note-small">A take is one loop long and starts on the next bar 1. Name and edit it in Make.</p>
+      </div>
+      <div class="rec-card rec-amp" id="rec-amp">
+        <div class="rec-card-head"><span class="eyebrow">Amp</span>
+          <span class="amp-lat" id="amp-lat"></span>
+          <button type="button" id="amp-on" class="amp-switch" aria-pressed="false">Amp off</button></div>
+        <div class="amp-presets" id="amp-presets" role="group" aria-label="Amp sound"></div>
+        <div class="amp-knobs" id="amp-knobs"></div>
+        <div class="amp-foot">
+          <button type="button" id="amp-hear" class="action amp-hear" aria-pressed="false">Hear yourself</button>
+          <div class="seg-btns" role="group" aria-label="What takes record">
+            <button class="action" type="button" data-amprec="1">Record the amp</button>
+            <button class="action" type="button" data-amprec="0">Record clean</button>
+          </div>
+        </div>
+        <p class="note-small" id="amp-tip">Turn the amp on and tap Hear yourself to play through it before you record. Use headphones, so the speakers don't feed back into the input.</p>
       </div>
       <div class="rec-card rec-hear">
         <div class="rec-card-head"><span class="eyebrow">Hearing yourself</span></div>
@@ -731,7 +746,7 @@
   <p id="rec-perm" class="input-status" role="status"></p>
   <div id="rec-devices" class="rec-devices" role="group" aria-label="Audio inputs on this device"></div>
   <div class="input-meter" aria-hidden="true"><i id="rec-level"></i></div>
-  <label class="rec-skip"><input type="checkbox" id="rec-skip"> Use this input next time without asking</label>
+  <label class="rec-skip" hidden><input type="checkbox" id="rec-skip"> Use this input next time without asking</label>
   <div class="form-actions">
     <button type="button" id="rec-cancel" class="action">Cancel</button>
     <button type="button" id="rec-go" class="action primary">● Record</button>
