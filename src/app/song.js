@@ -34,7 +34,7 @@ export function initSong() {
     const copyEv = e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}) });
 
     /* ---- state ---- */
-    const blank = () => ({ id: null, name: 'Untitled song', bpm: Math.round(app.metro?.tempo?.() || 100), tracks: [], markers: [] });
+    const blank = () => ({ id: null, name: 'Untitled song', bpm: Math.round(app.metro?.tempo?.() || 100), tracks: [], markers: [], pins: [] });
     let song = blank(), dirty = false;
     const pcms = new Map(); // aid -> Float32Array
     let ppb = store.get('arrZoom', 22); // pixels per beat
@@ -54,6 +54,7 @@ export function initSong() {
       s.id = typeof x.id === 'string' ? x.id : null; s.name = String(x.name || 'Untitled song').slice(0, 60);
       s.bpm = Math.max(40, Math.min(240, Math.round(+x.bpm || s.bpm)));
       s.markers = (Array.isArray(x.markers) ? x.markers : []).filter(m => m && Number.isFinite(m.at)).map(m => ({ at: Math.max(0, m.at), name: String(m.name || 'Part').slice(0, 30) }));
+      s.pins = (Array.isArray(x.pins) ? x.pins : []).filter(m => m && Number.isFinite(m.at)).map(m => ({ id: String(m.id || newId()), at: Math.max(0, m.at), text: String(m.text || '').slice(0, 80) }));
       s.tracks = (Array.isArray(x.tracks) ? x.tracks : []).filter(t => t && (t.kind === 'notes' || t.kind === 'audio')).map(t => ({
         id: String(t.id || newId()), name: String(t.name || 'Track').slice(0, 40), kind: t.kind, role: t.role === 'drums' ? 'drums' : 'synth', sound: String(t.sound || ''),
         vol: Number.isFinite(t.vol) ? t.vol : 1, pan: Number.isFinite(t.pan) ? t.pan : 0, muted: t.muted === true, solo: t.solo === true, armed: t.armed === true,
@@ -69,14 +70,14 @@ export function initSong() {
             : { aid: String(r.aid || ''), sr: +r.sr || 48000 }) })) }));
       return s;
     }
-    const snapshot = () => JSON.stringify({ bpm: song.bpm, tracks: song.tracks, markers: song.markers });
+    const snapshot = () => JSON.stringify({ bpm: song.bpm, tracks: song.tracks, markers: song.markers, pins: song.pins });
     let applyingRemote = false;
     function persist() {
       store.set('song2', { ...JSON.parse(snapshot()), id: song.id, name: song.name, dirty }); paintSave();
       if (!applyingRemote) app.partner?.songChanged?.(); // in a room: your partner gets the change
     }
     function commit() { hist.push(base); if (hist.length > 80) hist.shift(); fut = []; base = snapshot(); dirty = true; persist(); render(); if (playing && !rec) restart(); }
-    function restore(json) { const x = cleanSong(JSON.parse(json)); song.bpm = x.bpm; song.tracks = x.tracks; song.markers = x.markers; base = json; sel = null; dirty = true; persist(); render(); }
+    function restore(json) { const x = cleanSong(JSON.parse(json)); song.bpm = x.bpm; song.tracks = x.tracks; song.markers = x.markers; song.pins = x.pins; base = json; sel = null; dirty = true; persist(); render(); }
     function undo() { if (!hist.length || rec) return; fut.push(snapshot()); restore(hist.pop()); paintHist(); }
     function redo() { if (!fut.length || rec) return; hist.push(snapshot()); restore(fut.pop()); paintHist(); }
     function paintHist() { $('song-undo').disabled = !hist.length; $('song-redo').disabled = !fut.length; }
@@ -193,13 +194,21 @@ export function initSong() {
         b.addEventListener('click', ev => { ev.stopPropagation(); editMarker(m); });
         marks.append(b);
       }
+      const pinLines = [];
+      for (const m of song.pins) { // reminder marks: a flag on the Sections row and a thin line down through every track
+        const f = el('button', 'arr-pin', '⚑' + (m.text ? ' ' + m.text : '')); f.type = 'button'; f.style.left = m.at * ppb + 'px'; f.dataset.pid = m.id;
+        f.title = (m.text ? m.text + ' · ' : '') + 'Click: move the play line here · drag: move the mark · double-click: edit or remove';
+        marks.append(f);
+        const ln = el('div', 'arr-pin-line'); ln.style.left = HEAD() + m.at * ppb + 'px'; pinLines.push(ln);
+      }
       cells.push(corner, ruler, mcorner, marks);
       song.tracks.forEach((t, ti) => { cells.push(trackHead(t, ti), trackLane(t, ti)); });
       const addCell = el('div', 'arr-head add'); const addB = el('button', 'song-link', '＋ Add a loop'); addB.type = 'button'; addB.addEventListener('click', () => openPick()); addCell.append(addB);
       cells.push(addCell, el('div', 'arr-lane empty-lane'));
       const ph = el('div', 'arr-ph'); ph.id = 'song-ph';
       const st = el('div', 'arr-start'); st.id = 'song-start';
-      grid.replaceChildren(...cells, ph, st);
+      const cu = el('div', 'arr-cursor'); cu.id = 'song-cursor'; cu.hidden = true;
+      grid.replaceChildren(...cells, ...pinLines, ph, st, cu); placeCursor();
       placeHeads(playing ? nowBeat() : null);
       requestAnimationFrame(paintRegions);
       $('song-hero').hidden = song.tracks.length > 0 || Boolean(rec);
@@ -217,6 +226,16 @@ export function initSong() {
       return (m ? m.name + ' · ' : '') + clock(b * spb()) + (end && !playing ? ' of ' + clock(end * spb()) : '');
     }
     // the playhead and the start marker
+    // Two lines: the play line (where the song is, or where Play starts: click the ruler or empty track space to move
+    // it), and the mouse line, a thin dashed one that follows your mouse all the time.
+    let mouseBeat = null, mouseStuck = false;
+    function placeCursor() {
+      const cu = $('song-cursor'); if (!cu) return;
+      cu.hidden = mouseBeat == null || Boolean(drag) || Boolean(scrub);
+      cu.classList.toggle('stuck', mouseStuck);
+      if (mouseBeat != null) { const pin = mouseStuck && song.pins.find(m => Math.abs(m.at - mouseBeat) < 1e-6); cu.style.left = HEAD() + mouseBeat * ppb + 'px'; cu.dataset.at = pin ? '⚑ ' + (pin.text || barBeatFine(mouseBeat)) : barBeatFine(mouseBeat); }
+    }
+    grid.addEventListener('pointerleave', () => { mouseBeat = null; placeCursor(); });
     function placeHeads(beat) {
       const head = HEAD();
       const st = $('song-start'); if (st) { st.style.left = head + startAt * ppb + 'px'; st.hidden = playing; }
@@ -395,7 +414,7 @@ export function initSong() {
       const x = Math.floor(a / 4) + 1, y = Math.max(x, Math.ceil(b / 4)); return x === y ? 'bar ' + x : 'bars ' + x + '–' + y;
     };
     const barBeatFine = b => { const bar = Math.floor(b / 4 + 1e-9), beat = b - bar * 4, w = Math.floor(beat + 1e-9), f = beat - w;
-      return (bar + 1) + '.' + (w + 1) + (f < 1e-6 ? '' : Math.abs(f - 0.5) < 1e-6 ? '½' : Math.abs(f - 0.25) < 1e-6 ? '¼' : Math.abs(f - 0.75) < 1e-6 ? '¾' : '+' + Math.round(f * 100) + '%'); };
+      return (bar + 1) + '.' + (w + 1) + (f < 1e-6 ? '' : Math.abs(f - 0.5) < 1e-6 ? '½' : Math.abs(f - 0.25) < 1e-6 ? '¼' : Math.abs(f - 0.75) < 1e-6 ? '¾' : '·' + String(Math.round(f * 100)).padStart(2, '0')); }; // off the grid: 3.2·60 = bar 3, beat 2 and 60/100 of a beat
     function openMix(t, r, rs, label) {
       mixing = { t, rs: rs || (r ? [r] : null) };
       $('smx-what').textContent = rs ? 'Mix just this section' : r ? 'Mix just this block' : 'Mix the whole track';
@@ -574,6 +593,7 @@ export function initSong() {
       if (cut > 1e-6) c.fin = 0; if (e0 < regionEnd(r) - 1e-6) c.fout = 0;
       return c;
     }
+    let nextPaste = null;
     let clip = null; // { len, items: [{ tid, kind, role, name, sound, regions (starts from 0) }] }
     function copySpan(tracks, a, b) {
       const items = tracks.map(t => ({ tid: t.id, kind: t.kind, role: t.role, name: t.name, sound: t.sound,
@@ -599,6 +619,7 @@ export function initSong() {
           if (all) t.auto = (t.auto || []).filter(p => p.at < sp.a || p.at >= sp.b).map(p => (p.at >= sp.b ? { ...p, at: p.at - d } : p));
         }
         if (all) song.markers = song.markers.filter(m => m.at <= sp.a + 1e-6 || m.at >= sp.b).map(m => (m.at >= sp.b ? { ...m, at: m.at - d } : m)).filter((m, i, l) => l.findIndex(x => Math.abs(x.at - m.at) < 1e-6) === i);
+        if (all) song.pins = song.pins.filter(m => m.at <= sp.a + 1e-6 || m.at >= sp.b).map(m => (m.at >= sp.b ? { ...m, at: m.at - d } : m));
         if (all) cycle = null;
       }
       say(close ? 'Deleted ' + barsText(sp.a, sp.b) + ' and closed the gap · ⌘Z undoes' : 'Deleted ' + barsText(sp.a, sp.b) + ' · ⌘Z undoes');
@@ -607,9 +628,11 @@ export function initSong() {
     function cutSpan() { const sp = selSpan(); if (sp && copySpan(selTracks(), sp.a, sp.b)) { delSpan(false); say('Cut ' + barsText(sp.a, sp.b) + ' · move the play line and ⌘V (Paste) to put it there'); } }
     // Paste at the play line. One track copied, and a track of the same kind picked: it goes there. Otherwise each
     // part goes back on the track it came from (made again if it's gone). What was there before is replaced.
-    function paste() {
+    function paste(fromMouse) {
       if (!clip || rec) return;
-      const at = startAt, pickT = range?.t || sel?.t || null;
+      // ⌘V again without moving the mouse: the next copy goes right after the last one
+      const m = fromMouse && mouseBeat != null ? (nextPaste && Math.abs(nextPaste.mouse - mouseBeat) < 1e-6 ? nextPaste.at : mouseBeat) : null;
+      const at = m ?? startAt, pickT = range?.t || sel?.t || null;
       const fits = (t, i) => t && t.kind === i.kind && (t.kind === 'audio' || t.role === i.role);
       for (const i of clip.items) {
         let t = clip.items.length === 1 && fits(pickT, i) ? pickT : song.tracks.find(x => x.id === i.tid);
@@ -618,7 +641,8 @@ export function initSong() {
         for (const r of i.regions) t.regions.push({ ...JSON.parse(JSON.stringify(r)), id: newId(), start: at + r.start });
       }
       say('Pasted at ' + barBeat(at) + ' · ⌘V again pastes the next copy right after');
-      sel = null; startAt = at + clip.len; commit(); revealBeat(startAt);
+      nextPaste = m != null ? { mouse: mouseBeat, at: at + clip.len } : null;
+      sel = null; if (m == null) startAt = at + clip.len; commit(); if (m == null) revealBeat(at + clip.len); // pasting at the mouse: the view stays put
     }
     // ✂ Split at the play line: the selected block, or every block the line crosses (on the section's tracks, if one is picked)
     function splitLine(at = startAt) {
@@ -675,14 +699,23 @@ export function initSong() {
     let drag = null;
     const step = () => (freeNow || snap < 0 ? 0 : snap > 0 ? snap : [4, 1, 0.5, 0.25, 0.125].find(g => g * ppb < 8 * 2 && g * ppb >= 8) || (ppb * 0.125 >= 8 ? 0.125 : 4));
     const fine = b => Math.round(b * 256) / 256; // off the grid: still a clean number (1/256 of a beat)
-    const snapTo = b => { const g = step(); return g ? Math.round(b / g) * g : fine(b); };
-    const floorTo = b => { const g = step(); return g ? Math.floor(b / g + 1e-9) * g : fine(b); };
-    const ceilTo = b => { const g = step(); return g ? Math.ceil(b / g - 1e-9) * g : fine(b); };
+    // Magnets: marks and section names pull the lines and your edits onto them when you come within ~10 px
+    // (hold Shift, or ⌘, to move freely past them).
+    let pinDrag = null;
+    function near(b) {
+      if (freeNow) return null;
+      let best = null, gap = 10 / ppb;
+      for (const m of [...song.pins, ...song.markers]) { if (pinDrag && m === pinDrag.pin) continue; const d = Math.abs(m.at - b); if (d <= gap) { gap = d; best = m.at; } }
+      return best;
+    }
+    const snapTo = b => { const m = near(b); if (m != null) return m; const g = step(); return g ? Math.round(b / g) * g : fine(b); };
+    const floorTo = b => { const m = near(b); if (m != null) return m; const g = step(); return g ? Math.floor(b / g + 1e-9) * g : fine(b); };
+    const ceilTo = b => { const m = near(b); if (m != null) return m; const g = step(); return g ? Math.ceil(b / g - 1e-9) * g : fine(b); };
     const minLen = () => step() || 1 / 32;
     grid.addEventListener('pointerdown', ev => {
       if (ev.button !== 0 || rec) return;
       if (ev.target.closest('.arr-head,.arr-corner')) return;
-      freeNow = ev.metaKey || ev.ctrlKey;
+      freeNow = ev.shiftKey || ev.metaKey || ev.ctrlKey;
       const rg = ev.target.closest('.arr-rg'), lane = ev.target.closest('.arr-lane');
       document.activeElement?.blur?.(); // so Space plays straight after
       if (lane && (rangeMode || ev.shiftKey) && !ev.target.closest('.arr-auto-hit,.arr-auto-pt')) {
@@ -707,14 +740,22 @@ export function initSong() {
         try { grid.setPointerCapture(ev.pointerId); } catch {}
         return;
       }
+      const pinEl = ev.target.closest('.arr-pin');
+      if (pinEl) { // a mark: click = go there, drag = move it
+        const pin = song.pins.find(m => m.id === pinEl.dataset.pid); if (!pin) return;
+        ev.preventDefault(); pinDrag = { pin, x0: ev.clientX, at0: pin.at, live: false };
+        try { grid.setPointerCapture(ev.pointerId); } catch {}
+        return;
+      }
       if (ev.target.closest('#arr-marks')) { if (!ev.target.closest('.arr-mark')) addMarker(snapTo(beatAt(ev))); return; }
       if (!rg) return;
       const ti = +lane.dataset.ti, t = song.tracks[ti], r = t?.regions.find(x => x.id === rg.dataset.rid); if (!r) return;
       ev.preventDefault();
       if (ev.metaKey || ev.ctrlKey) { sel = { t, r }; splitLine(snapTo(beatAt(ev))); return; } // ⌘-click: the scissors
       sel = { t, r };
-      const box = rg.getBoundingClientRect(), edge = Math.min(10, box.width / 4);
-      const mode = box.right - ev.clientX <= edge ? 'len' : ev.clientX - box.left <= edge ? 'trim' : 'move';
+      // grab an end to trim it or pull it longer: the handles (wider on the selected block), or within ~12 px of an end
+      const box = rg.getBoundingClientRect(), edge = Math.min(rg.classList.contains('sel') ? 14 : 10, box.width / 3), hEl = ev.target.closest('.arr-rg-edge');
+      const mode = hEl ? (hEl.classList.contains('r') ? 'len' : 'trim') : box.right - ev.clientX <= edge ? 'len' : ev.clientX - box.left <= edge ? 'trim' : 'move';
       drag = { mode, t, r, ti, cx: ev.clientX, cy: ev.clientY, o: { start: r.start, len: r.len, offset: r.offset || 0 }, live: false, copy: ev.altKey };
       try { grid.setPointerCapture(ev.pointerId); } catch {}
       grid.querySelectorAll('.arr-rg.sel').forEach(x => x.classList.remove('sel')); rg.classList.add('sel');
@@ -730,7 +771,12 @@ export function initSong() {
     }
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && cycle && app.View?.is('song') && !document.querySelector('dialog[open]')) { ev.preventDefault(); setCycle(null); } });
     grid.addEventListener('pointermove', ev => {
-      freeNow = ev.metaKey || ev.ctrlKey; // ⌘ held: off the grid
+      freeNow = ev.shiftKey || ev.metaKey || ev.ctrlKey; // Shift (or ⌘) held: free, off the grid and past the marks
+      if (pinDrag) {
+        if (!pinDrag.live && Math.abs(ev.clientX - pinDrag.x0) < 4) return;
+        pinDrag.live = true; pinDrag.pin.at = Math.max(0, snapTo(beatAt(ev)));
+        render(); return;
+      }
       if (cycleDrag) { // marking a section along the ruler: on the snap grid (⌘ for anywhere)
         if (!cycleDrag.live && Math.abs(ev.clientX - cycleDrag.x0) < 6) return;
         cycleDrag.live = true;
@@ -741,12 +787,11 @@ export function initSong() {
         cy.style.left = lo * ppb + 'px'; cy.style.width = (hi - lo) * ppb + 'px';
         return;
       }
-      if (!playing && !scrub && !drag && !rangeDrag && ev.pointerType !== 'touch' && !ev.buttons) { // stopped: the play line follows the mouse (Play starts there)
+      if (ev.pointerType !== 'touch') { // the mouse line: always follows the mouse, playing or not (⌘V pastes there)
         const x = ev.clientX - grid.getBoundingClientRect().left - HEAD();
-        if (x >= 0 && !ev.target.closest('button,input,.arr-head')) {
-          const b = cycle ? Math.min(cycle.b - 0.25, Math.max(cycle.a, snapTo(beatAt(ev)))) : snapTo(beatAt(ev));
-          if (b !== startAt) { startAt = b; placeHeads(null); timeEl.textContent = barBeat(startAt); pos.textContent = posText(startAt); }
-        }
+        mouseBeat = x >= 0 && !ev.target.closest('.arr-head,.arr-corner') ? snapTo(beatAt(ev)) : null;
+        mouseStuck = mouseBeat != null && near(beatAt(ev)) != null;
+        placeCursor();
       }
       if (rangeDrag) {
         const x = beatAt(ev), a0 = rangeDrag.a0;
@@ -765,20 +810,29 @@ export function initSong() {
       }
       const db = dx / ppb, { r, o, t } = drag;
       if (drag.mode === 'move') {
-        r.start = Math.max(0, snapTo(o.start + db));
+        const raw = o.start + db, ns = snapTo(raw), endM = near(raw + o.len);
+        r.start = Math.max(0, endM != null && Math.abs(endM - (raw + o.len)) < Math.abs(ns - raw) ? endM - o.len : ns); // the front or the end sticks to a mark
         const to = Math.max(0, Math.min(song.tracks.length - 1, drag.ti + Math.round(dy / ROW()))), tt = song.tracks[to];
         if (tt !== drag.t && tt.kind === t.kind && (t.kind === 'audio' || tt.role === t.role)) { drag.t.regions = drag.t.regions.filter(x => x !== r); tt.regions.push(r); drag.t = tt; sel = { t: tt, r }; }
       } else if (drag.mode === 'len') {
         r.len = Math.max(minLen(), snapTo(o.start + o.len + db) - o.start);
+        say('Ends at ' + barBeatFine(r.start + r.len) + (r.len > o.len ? ' · longer' : r.len < o.len ? ' · shorter: the end is cut off' : '') + ' · hold Shift to move freely');
       } else { // the front: the end stays put
         const minStart = t.kind === 'audio' ? o.start - o.offset / spb() : 0;
         const ns = Math.max(Math.max(0, minStart), Math.min(o.start + o.len - minLen(), snapTo(o.start + db)));
         const d = ns - o.start;
         r.start = ns; r.len = o.len - d; r.offset = o.offset + (t.kind === 'notes' ? d : d * spb());
+        say('Starts at ' + barBeatFine(r.start) + (d > 0 ? ' · the start is cut off' : d < 0 ? ' · pulled earlier' : '') + ' · hold Shift to move freely');
       }
       render();
     });
     const endDrag = () => {
+      if (pinDrag) {
+        const d = pinDrag; pinDrag = null;
+        if (d.live) { commit(); return; }
+        if (playing && !rec) { stop(); startAt = d.pin.at; play(); } else { startAt = d.pin.at; render(); } // a click: the play line goes to the mark
+        return;
+      }
       if (cycleDrag) {
         const d = cycleDrag; cycleDrag = null;
         if (d.live && d.r) { startAt = d.r.a; setCycle(d.r); return; }
@@ -792,6 +846,8 @@ export function initSong() {
     grid.addEventListener('pointerup', endDrag);
     grid.addEventListener('pointercancel', endDrag);
     grid.addEventListener('dblclick', ev => {
+      const pinEl = ev.target.closest('.arr-pin');
+      if (pinEl) { const pin = song.pins.find(m => m.id === pinEl.dataset.pid); if (pin) editPin(pin); return; }
       const rg = ev.target.closest('.arr-rg'), lane = ev.target.closest('.arr-lane'); if (!rg || !lane) return;
       const t = song.tracks[+lane.dataset.ti], r = t?.regions.find(x => x.id === rg.dataset.rid);
       if (t && r) editNotes(t, r);
@@ -804,6 +860,25 @@ export function initSong() {
       startAt = b; render();
     }
     function revealBeat(b) { const x = HEAD() + b * ppb; if (x < scroller.scrollLeft + HEAD() || x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = Math.max(0, x - HEAD() - 80); }
+
+    /* ---- marks: reminders anywhere in the song (⚑ Mark, or M at the mouse line) ---- */
+    function addPin(at) {
+      at = Math.max(0, at);
+      if (song.pins.some(m => Math.abs(m.at - at) < 1e-6)) { say('There’s already a mark there.'); return; }
+      const text = prompt('A reminder for this mark (optional), like “guitar comes in” or “fix timing”', '');
+      if (text == null) return;
+      song.pins.push({ id: newId(), at, text: text.trim().slice(0, 80) });
+      say('Mark added at ' + barBeatFine(at) + '. Lines and edits stick to it; hold Shift to move freely past it.');
+      commit();
+    }
+    function editPin(m) {
+      const n = prompt('Change the reminder. To remove the mark, type: delete', m.text);
+      if (n == null) return;
+      if (n.trim().toLowerCase() === 'delete') { song.pins = song.pins.filter(x => x !== m); say('Mark removed · ⌘Z brings it back'); } else m.text = n.trim().slice(0, 80);
+      commit();
+    }
+    $('arr-pin-add').addEventListener('mousedown', e => e.preventDefault());
+    $('arr-pin-add').addEventListener('click', () => addPin(startAt));
 
     /* ---- section names ---- */
     const nextMark = () => ORDER[Math.min(song.markers.length, ORDER.length - 1)];
@@ -1089,7 +1164,7 @@ export function initSong() {
           if (!Input.connected()) { say('Your instrument didn’t connect. Allow the microphone, or check Input setup (Make → More). Or pick 🎹 Keys & pads.', true); return; }
           say('');
         }
-        if (src === 'pads' && !keysOpen) keysOpen = true; // something to play on, right there
+        if (src === 'pads' && !keysOpen) { keysOpen = true; autoKeys = true; } // something to play on, right there (closed again after)
         const kind = src === 'audio' ? 'audio' : 'notes';
         let t = song.tracks.find(x => x.armed && x.kind === kind);
         const fresh = !t;
@@ -1105,8 +1180,10 @@ export function initSong() {
       const b = el('div', 'arr-recbox'); b.id = 'arr-recbox'; b.style.left = rec.from * ppb + 'px'; lane.append(b);
     }
     recBtn.addEventListener('click', record);
+    let autoKeys = false;
     function finishRec() {
       const r = rec; rec = null;
+      if (autoKeys) { autoKeys = false; keysOpen = false; }
       const c = Engine.ctx(), s = spb(), endT = c.currentTime - origin, fromT = r.from * s;
       const drop = () => { if (r.fresh && !r.t.regions.length) song.tracks = song.tracks.filter(x => x !== r.t); persist(); };
       if (endT <= fromT + 0.2) { if (r.src === 'audio') Input.capture(false); drop(); say('Nothing recorded: the take was too short.'); return; }
@@ -1148,6 +1225,7 @@ export function initSong() {
       if (!app.View?.is('song') || typing || document.querySelector('dialog[open]')) return;
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       if (mod && k === 'z') { e.preventDefault(); e.stopImmediatePropagation(); (e.shiftKey ? redo : undo)(); return; }
+      if (!mod && !e.altKey && k === 'm' && !e.repeat && !rec) { e.preventDefault(); e.stopImmediatePropagation(); addPin(mouseBeat ?? (playing ? nowBeat() : startAt)); return; } // a mark at the mouse line
       if (mod && !e.altKey && k === 't') { e.preventDefault(); e.stopImmediatePropagation(); splitLine(); return; }
       if (mod && !e.altKey && (k === 'c' || k === 'x')) {
         if (window.getSelection?.()?.toString()) return; // copying text on the page
@@ -1158,7 +1236,7 @@ export function initSong() {
         } else if (selSpan()) { if (k === 'x') cutSpan(); else $('rs-copy').click(); }
         return;
       }
-      if (mod && !e.altKey && k === 'v' && clip) { e.preventDefault(); e.stopImmediatePropagation(); paste(); return; }
+      if (mod && !e.altKey && k === 'v' && clip) { e.preventDefault(); e.stopImmediatePropagation(); paste(true); return; } // at the mouse line, if the mouse is over the song
       if ((e.key === 'Delete' || e.key === 'Backspace') && !sel && selSpan()) { e.preventDefault(); e.stopImmediatePropagation(); delSpan(false); return; }
       if (mod && k === 'd' && sel) { e.preventDefault(); e.stopImmediatePropagation(); $('rg-dup').click(); return; }
       if (mod && k === 's') { e.preventDefault(); e.stopImmediatePropagation(); if (!saveBtn.disabled) saveBtn.click(); return; }
@@ -1180,7 +1258,7 @@ export function initSong() {
         audio.set(id, pcms.get(id)); flat.push({ kind: 'audio', id: r.id + (id === r.src ? '-src' : ''), name: t.name, aid: id, sr: r.sr, len: pcms.get(id).length });
       }
       const x = JSON.parse(snapshot());
-      const rec0 = { v: 2, kind: 'song', id: old ? old.id : newId(), name, createdAt: old ? old.createdAt : now, updatedAt: now, bars: 0, bpm: song.bpm, arr: x.tracks, markers: x.markers, tracks: flat };
+      const rec0 = { v: 2, kind: 'song', id: old ? old.id : newId(), name, createdAt: old ? old.createdAt : now, updatedAt: now, bars: 0, bpm: song.bpm, arr: x.tracks, markers: x.markers, pins: x.pins, tracks: flat };
       await LoopLibrary.put(rec0, audio);
       LoopSync.kick(); // to the cloud, and on to your other devices
       song.id = rec0.id; song.name = name; dirty = false; persist();
@@ -1248,7 +1326,7 @@ export function initSong() {
         applyingRemote = true;
         try {
           const x = cleanSong({ ...s, id: song.id });
-          song.bpm = x.bpm; song.tracks = x.tracks; song.markers = x.markers; if (s.name) song.name = String(s.name).slice(0, 60);
+          song.bpm = x.bpm; song.tracks = x.tracks; song.markers = x.markers; song.pins = x.pins; if (s.name) song.name = String(s.name).slice(0, 60);
           for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of [r.aid, r.src]) if (aid && !pcms.has(aid)) { const p = app.partner?.pcmOf?.(aid); if (p) { pcms.set(aid, p); AudioStore.put(aid, p); } }
           if (sel && !song.tracks.includes(sel.t)) sel = null;
           dirty = true; base = snapshot(); persist(); render();
