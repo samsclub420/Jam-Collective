@@ -579,6 +579,12 @@ export function initLooper() {
     function paintRuler() {
       const c = prep($('lv-ruler')); if (!c) return; const { g, w, h } = c, L = len();
       g.font = '600 10px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+      if (range) { // the section that repeats: highlighted, with handles at its ends
+        const x0 = range.a / L * w, x1 = range.b / L * w;
+        g.fillStyle = 'rgba(110,180,240,.22)'; g.fillRect(x0, 0, x1 - x0, h);
+        g.fillStyle = '#6cb8f0'; g.fillRect(x0, 0, 2, h); g.fillRect(x1 - 2, 0, 2, h); g.fillRect(x0, 0, x1 - x0, 3);
+      }
+      { const x = $('lv-range-x'), rl = $('lv-ruler'); x.hidden = !range; if (range) { x.style.left = (rl.offsetLeft + range.b / L * rl.clientWidth - 22) + 'px'; x.style.top = (rl.offsetTop + 3) + 'px'; } }
       { // how many bars the recording takes: shaded (red while it's landing)
         const T = takeLen(), live = takeFrom !== null && origin !== undefined;
         const a = live ? loopBeat((takeFrom - origin) / period) % L : 0, wide = Math.min(T, L) / L * w, x0 = a / L * w;
@@ -696,11 +702,16 @@ export function initLooper() {
       if (!app.View.is('looper')) return;
       const ph = $('lv-playhead'), pos = $('lv-pos'), c = ctx(), running = state !== 'stopped';
       if (!running || !c) {
-        ph.hidden = true; pos.dataset.rec = '0';
+        const ruler = $('lv-ruler'); // stopped: the play line sits where Play will start (follows the mouse over the timeline)
+        const at = mkCursor ?? (range ? range.a : null);
+        ph.hidden = at === null || !ruler.clientWidth; ph.classList.toggle('idle', true);
+        if (!ph.hidden) ph.style.left = (ruler.offsetLeft + at / len() * ruler.clientWidth) + 'px';
+        pos.dataset.rec = '0';
         pos.innerHTML = layers.length ? '1.1<small>Stopped</small>' : '—<small>Empty</small>';
         return;
       }
       const beat = (c.currentTime - origin) / period, rec = state === 'record' || overdub || (arec && arec.live) || (state === 'count' && firstTake);
+      ph.classList.toggle('idle', false);
       pos.dataset.rec = rec ? '1' : '0';
       if (beat < 0) { ph.hidden = true; pos.innerHTML = 'Count ' + Math.min(4, Math.ceil(-beat)) + '<small>Get ready</small>'; return; }
       const L = len(), p = loopBeat(beat);
@@ -986,7 +997,7 @@ export function initLooper() {
 
     btn.addEventListener('click', () => app.View.show(app.View.is('looper') ? 'pads' : 'looper'));
     mainRec.addEventListener('click', () => { app.enable(); layers.length ? overdubToggle() : record(); });
-    mainPlay.addEventListener('click', () => { app.enable(); state === 'stopped' ? play() : stop(); });
+    mainPlay.addEventListener('click', () => { app.enable(); state === 'stopped' ? play(startBeat()) : stop(); });
     recBtn.addEventListener('click', () => { app.enable(); overdubToggle(); });
     playBtn.addEventListener('click', () => { app.enable(); state === 'stopped' ? play() : stop(); });
     $('loop-undo').addEventListener('click', undo);
@@ -1002,6 +1013,54 @@ export function initLooper() {
       const n = +b.dataset.pbars; if (!okBars(n) || busy()) return;
       const was = bars; recBars = n; fit(); persist(bars !== was); update(); // only a change to the loop's length is an edit
     }));
+    /* ---- Make's timeline: the play line follows the mouse while stopped (Play starts there); click the ruler to set
+     * where Play starts; drag along it to mark a section that repeats (× or Esc plays the whole loop again). ---- */
+    let mkCursor = null, mkDrag = null;
+    const startBeat = () => (app.View.is('looper') && !range && mkCursor !== null ? mkCursor : 0);
+    function applyRange(r) {
+      const L = len();
+      const next = r && r.b - r.a >= 0.05 ? { a: Math.max(0, Math.min(L - 0.05, r.a)), b: Math.min(L, r.b) } : null;
+      if (!next && !range) return;
+      if (next && range && Math.abs(next.a - range.a) < 1e-6 && Math.abs(next.b - range.b) < 1e-6) return;
+      range = next;
+      if (state === 'play' && !overdub && !arec) { halt(); run(false); state = 'play'; }
+      update(); paintRuler(); drawView();
+    }
+    {
+      const tl = $('lv-timeline'), rul = $('lv-ruler');
+      const beatAt = x => { const r = rul.getBoundingClientRect(); return Math.max(0, Math.min(len(), (x - r.left) / r.width * len())); };
+      const fine = b => Math.max(0, Math.min(len() - 0.25, Math.round(b * 4) / 4)); // the play line: on sixteenths
+      tl.addEventListener('pointermove', ev => {
+        if (mkDrag) { // marking a section
+          const b = beatAt(ev.clientX);
+          if (!mkDrag.live && Math.abs(ev.clientX - mkDrag.x0) < 5) return;
+          mkDrag.live = true;
+          const lo = Math.floor(Math.min(mkDrag.a0, b)), hi = Math.max(lo + 1, Math.ceil(Math.max(mkDrag.a0, b))); // whole beats, at least one
+          const prev = range; range = { a: lo, b: Math.min(len(), hi) }; paintRuler(); range = prev; mkDrag.r = { a: lo, b: Math.min(len(), hi) };
+          return;
+        }
+        if (ev.pointerType === 'touch' || state !== 'stopped' || ev.target.closest('button,input,select')) return;
+        mkCursor = fine(beatAt(ev.clientX)); drawView();
+      });
+      rul.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0 || busy()) return;
+        ev.preventDefault(); try { rul.setPointerCapture(ev.pointerId); } catch {}
+        mkDrag = { x0: ev.clientX, a0: beatAt(ev.clientX), live: false, r: null };
+      });
+      const up = ev => {
+        if (!mkDrag) return;
+        const d = mkDrag; mkDrag = null;
+        if (d.live && d.r) { applyRange(d.r); mkCursor = null; return; }
+        // a click: Play starts here (playing: jump there now)
+        mkCursor = fine(d.a0);
+        if (range && (mkCursor < range.a || mkCursor >= range.b)) applyRange(null);
+        if (state === 'play' && !overdub && !arec) { halt(); run(false, mkCursor); state = 'play'; update(); }
+        drawView(); paintRuler();
+      };
+      rul.addEventListener('pointerup', up); rul.addEventListener('pointercancel', () => { mkDrag = null; paintRuler(); });
+      $('lv-range-x').addEventListener('click', () => applyRange(null));
+      document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && range && app.View.is('looper') && !document.querySelector('dialog[open]')) { ev.preventDefault(); applyRange(null); } });
+    }
     // Bars: how long the next recording is. Tracks you already have keep their own length (and repeat to fill the loop).
     dialog.querySelectorAll('[data-bars]').forEach(b => b.addEventListener('click', () => {
       const n = +b.dataset.bars; if (!okBars(n) || busy()) return;
@@ -1079,7 +1138,7 @@ export function initLooper() {
     return {
       noteOn, noteOff, state: () => state, layers: () => layers,
       // Space (and Play) only ever plays or stops; recording is Enter (or ● Record)
-      togglePlay() { if (state !== 'stopped') stop(); else if (layers.length) play(); else $('room-notice').textContent = 'Nothing to play yet: press Enter (or ● Record) to record.'; },
+      togglePlay() { if (state !== 'stopped') stop(); else if (layers.length) play(startBeat()); else $('room-notice').textContent = 'Nothing to play yet: press Enter (or ● Record) to record.'; },
       rec() { layers.length ? overdubToggle() : record(); },
       toggleLayer(n) { const l = layers[n]; if (l) setMuted(l.id, !l.muted); },
       recAudio: () => recordAudio(),
@@ -1152,14 +1211,7 @@ export function initLooper() {
         const b = (c.currentTime - origin) / period; return b < 0 ? null : loopBeat(b);
       },
       // Loop just a section (from the note editor), or the whole loop again with null. Playing jumps to its start.
-      setRange(r) {
-        const L = len();
-        const next = r && r.b - r.a >= 0.05 ? { a: Math.max(0, Math.min(L - 0.05, r.a)), b: Math.min(L, r.b) } : null;
-        if (!next && !range) return;
-        if (next && range && Math.abs(next.a - range.a) < 1e-6 && Math.abs(next.b - range.b) < 1e-6) return;
-        range = next;
-        if (state === 'play' && !overdub && !arec) { halt(); run(false); state = 'play'; update(); }
-      },
+      setRange: r => applyRange(r),
       range: () => range,
       busy, snapshot, restore,
       capturing: () => Boolean(take) && (state === 'record' || state === 'count' || overdub), // hits played now go into a take

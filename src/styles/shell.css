@@ -1660,3 +1660,16 @@ body[data-view="song"] .beat-dots{display:none}
 .sing-live .sing-finish[hidden]{display:none}
 .sing-live .action{white-space:nowrap}
 @media (min-width:900px){ .sing-live{bottom:28px} }
+
+/* Make's timeline: the section that repeats, and the play line while stopped (where Play will start) */
+.lv-wrap{position:relative}
+.lv-ruler canvas{cursor:pointer}
+.lv-playhead.idle{opacity:.6;box-shadow:none}
+.lv-range-x{position:absolute;z-index:4;width:20px;height:20px;padding:0;border-radius:50%;border:0;background:#6cb8f0;color:#0b1a26;font:700 13px/20px var(--sans);text-align:center;cursor:pointer}
+.lv-range-x[hidden]{display:none}
+
+/* Song: a section that loops, marked along the ruler */
+.arr-ruler{cursor:pointer}
+.arr-cycle{position:absolute;top:0;bottom:0;background:rgba(110,180,240,.25);border-left:2px solid #6cb8f0;border-right:2px solid #6cb8f0;border-top:3px solid #6cb8f0;pointer-events:none;z-index:2}
+.arr-cycle.preview{background:rgba(110,180,240,.18)}
+.arr-cycle-x{position:absolute;right:2px;top:2px;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:#6cb8f0;color:#0b1a26;font:700 12px/18px var(--sans);text-align:center;cursor:pointer;pointer-events:auto}

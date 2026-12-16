@@ -173,6 +173,13 @@ export function initSong() {
       // the ruler: bar numbers (fewer when zoomed out); click it to move the playhead
       const corner = el('div', 'arr-corner'); corner.append(el('span', 'eyebrow', 'Tracks'));
       const ruler = el('div', 'arr-ruler'); ruler.id = 'arr-ruler'; ruler.title = 'Click to move the playhead';
+      ruler.title = 'Click to move the playhead · drag along here to loop a section';
+      if (cycle) {
+        const cy = el('div', 'arr-cycle'); cy.style.left = cycle.a * ppb + 'px'; cy.style.width = (cycle.b - cycle.a) * ppb + 'px';
+        const x = el('button', 'arr-cycle-x', '×'); x.type = 'button'; x.title = 'Stop looping this section (Esc)'; x.setAttribute('aria-label', 'Stop looping this section');
+        x.addEventListener('pointerdown', ev => ev.stopPropagation()); x.addEventListener('click', ev => { ev.stopPropagation(); setCycle(null); });
+        cy.append(x); ruler.append(cy);
+      }
       const every = ppb * 4 < 40 ? 4 : ppb * 4 < 70 ? 2 : 1;
       for (let bar = 0; bar * 4 < beatsLen; bar += every) { const m = el('span', null, String(bar + 1)); m.style.left = bar * 4 * ppb + 'px'; ruler.append(m); }
       // section names you can put anywhere
@@ -584,7 +591,13 @@ export function initSong() {
         try { grid.setPointerCapture(ev.pointerId); } catch {}
         render(); return;
       }
-      if (ev.target.closest('#arr-ruler,.arr-start,.arr-ph') || (!rg && lane && !ev.target.closest('.arr-auto-hit,.arr-auto-pt'))) { // press and drag the playhead: on the ruler, on the line itself, or on empty track space
+      if (ev.target.closest('#arr-ruler') && !ev.target.closest('.arr-cycle-x')) { // the ruler: click = move the start; drag along it = loop a section
+        ev.preventDefault(); cycleDrag = { x0: ev.clientX, a0: beatAt(ev), was: playing && !rec, live: false };
+        startAt = snapTo(beatAt(ev)); placeHeads(playing ? nowBeat() : null); timeEl.textContent = barBeat(startAt); pos.textContent = posText(startAt);
+        try { grid.setPointerCapture(ev.pointerId); } catch {}
+        return;
+      }
+      if (ev.target.closest('.arr-start,.arr-ph') || (!rg && lane && !ev.target.closest('.arr-auto-hit,.arr-auto-pt'))) { // press and drag the playhead: the line itself, or empty track space
         if (!ev.target.closest('#arr-ruler,.arr-start,.arr-ph')) sel = null;
         ev.preventDefault(); scrub = { was: playing && !rec };
         if (scrub.was) stop();
@@ -604,8 +617,31 @@ export function initSong() {
       grid.querySelectorAll('.arr-rg.sel').forEach(x => x.classList.remove('sel')); rg.classList.add('sel');
       paintRegionTools();
     });
-    let scrub = null, rangeDrag = null;
+    let scrub = null, rangeDrag = null, cycleDrag = null, cycle = null; // cycle: a section of the song that loops ({ a, b } in beats)
+    function setCycle(c) {
+      cycle = c && c.b - c.a >= 1 ? { a: c.a, b: c.b } : null;
+      if (playing && !rec) restart(); else render();
+      say(cycle ? 'Looping ' + barsText(cycle.a, cycle.b) + ' · × (or Esc) plays the whole song' : '');
+    }
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && cycle && app.View?.is('song') && !document.querySelector('dialog[open]')) { ev.preventDefault(); setCycle(null); } });
     grid.addEventListener('pointermove', ev => {
+      if (cycleDrag) { // marking a loop section along the ruler (whole beats, at least one)
+        if (!cycleDrag.live && Math.abs(ev.clientX - cycleDrag.x0) < 6) return;
+        cycleDrag.live = true;
+        const b = beatAt(ev), lo = Math.max(0, Math.floor(Math.min(cycleDrag.a0, b))), hi = Math.max(lo + 1, Math.ceil(Math.max(cycleDrag.a0, b)));
+        cycleDrag.r = { a: lo, b: hi };
+        let cy = grid.querySelector('.arr-cycle.preview');
+        if (!cy) { cy = el('div', 'arr-cycle preview'); $('arr-ruler').append(cy); }
+        cy.style.left = lo * ppb + 'px'; cy.style.width = (hi - lo) * ppb + 'px';
+        return;
+      }
+      if (!playing && !scrub && !drag && !rangeDrag && ev.pointerType !== 'touch' && !ev.buttons) { // stopped: the play line follows the mouse (Play starts there)
+        const x = ev.clientX - grid.getBoundingClientRect().left - HEAD();
+        if (x >= 0 && !ev.target.closest('button,input,.arr-head')) {
+          const b = cycle ? Math.min(cycle.b - 0.25, Math.max(cycle.a, snapTo(beatAt(ev)))) : snapTo(beatAt(ev));
+          if (b !== startAt) { startAt = b; placeHeads(null); timeEl.textContent = barBeat(startAt); pos.textContent = posText(startAt); }
+        }
+      }
       if (rangeDrag) {
         const x = beatAt(ev), a0 = rangeDrag.a0;
         range = x >= a0 ? { t: rangeDrag.t, a: a0, b: Math.max(a0 + snap, Math.ceil(x / snap) * snap) } : { t: rangeDrag.t, a: Math.floor(x / snap) * snap, b: a0 + snap };
@@ -637,6 +673,12 @@ export function initSong() {
       render();
     });
     const endDrag = () => {
+      if (cycleDrag) {
+        const d = cycleDrag; cycleDrag = null;
+        if (d.live && d.r) { startAt = d.r.a; setCycle(d.r); return; }
+        if (d.was) restart(); else render(); // a click: the start moved there
+        return;
+      }
       if (rangeDrag) { rangeDrag = null; if (range && range.b - range.a < snap) range.b = range.a + snap; render(); return; }
       if (scrub) { const was = scrub.was; scrub = null; render(); if (was) play(); return; } // carry on from where you let go
       if (!drag) return; const d = drag; drag = null; if (d.live) commit(); else render();
@@ -782,7 +824,7 @@ export function initSong() {
       return [...beats].filter(b => b >= 0).sort((a, b) => a - b).map(b => ({ t: at0 + b * s, v: V * fad(autoAt(t, b)) * fadeAt(t, b) }));
     }
     // everything between two song times (seconds), on a clock where the song starts at at0
-    function schedule(from, to, at0, startedAt) {
+    function schedule(from, to, at0, startedAt, limit = Infinity) { // limit: a loop section's end (in seconds); nothing sounds past it
       const s = spb();
       for (const t of song.tracks) {
         if (!audibleTrack(t)) continue;
@@ -798,7 +840,7 @@ export function initSong() {
               const lb = k * P + e.b; if (lb < lf - 1e-9 || lb >= lt) continue;
               const beat = r.start - off + lb, at = at0 + beat * s;
               if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, at, g, chOf(t, r));
-              else Engine.synthAt(e.k, Math.max(0, Math.min(127, e.n + (r.semi || 0))), 105, at, Math.max(0.05, Math.min(e.d ?? 0.5, regionEnd(r) - beat) * s), g, chOf(t, r));
+              else Engine.synthAt(e.k, Math.max(0, Math.min(127, e.n + (r.semi || 0))), 105, at, Math.max(0.05, Math.min((e.d ?? 0.5) * s, (regionEnd(r) - beat) * s, limit - beat * s)), g, chOf(t, r));
             }
           } else {
             const buf = bufOf(r); if (!buf) continue;
@@ -809,7 +851,7 @@ export function initSong() {
               const inWin = seg >= from && seg < to, mid = startedAt != null && seg < from && ks + P > from;
               if (!inWin && !mid) continue;
               const playAt = inWin ? seg : from, v = Engine.bufferAt(buf, at0 + playAt, playAt - ks, false, false, g, chOf(t, r));
-              const endT = Math.min(ks + P, re); if (v && endT < ks + P - 0.001) Engine.endAt(v, at0 + endT);
+              const endT = Math.min(ks + P, re, limit); if (v && endT < ks + P - 0.001) Engine.endAt(v, at0 + endT);
             }
           }
         }
@@ -843,7 +885,7 @@ export function initSong() {
       if (app.looper?.state() !== 'stopped') app.looper.togglePlay(); // one thing plays at a time
       await prepare();
       const c = Engine.ctx(), s = spb();
-      from0 = startAt * s;
+      from0 = (cycle && !rec && (startAt < cycle.a || startAt >= cycle.b) ? cycle.a : startAt) * s; // a loop section starts at its start
       const lead = withCount ? 4 * s : 0;
       origin = c.currentTime + 0.12 + lead - from0; cursor = from0; first = true; playing = true;
       setupStrips(origin);
@@ -854,11 +896,18 @@ export function initSong() {
     }
     function tick() {
       const c = Engine.ctx(); if (!c || c.state !== 'running') return;
-      const to = c.currentTime + 0.12 - origin; if (to <= cursor) return;
-      schedule(cursor, to, origin, first ? from0 : null); first = false;
+      let to = c.currentTime + 0.12 - origin; if (to <= cursor) return;
+      const s0 = spb(), cyc = cycle && !rec ? { a: cycle.a * s0, b: cycle.b * s0 } : null;
+      // a loop section: play up to its end, cut what's still sounding there, and carry straight on from its start
+      for (let guard = 0; cyc && to > cyc.b && cursor < cyc.b && guard < 8; guard++) {
+        schedule(cursor, cyc.b, origin, first ? from0 : null, cyc.b); first = false;
+        origin += cyc.b - cyc.a; cursor = cyc.a; from0 = cyc.a; first = true; setupStrips(origin);
+        to = c.currentTime + 0.12 - origin;
+      }
+      schedule(cursor, to, origin, first ? from0 : null, cyc ? cyc.b : Infinity); first = false;
       if (rec && clickOn) { const s = spb(); for (let k = Math.ceil(cursor / s - 1e-9); k * s < to; k++) if (k * s >= cursor) clickAt(origin + k * s, k % 4 === 0); }
       cursor = to;
-      if (!rec && cursor > songBeats() * spb() + 0.3) stop();
+      if (!rec && !cyc && cursor > songBeats() * spb() + 0.3) stop();
     }
     function draw() {
       if (!playing) { raf = 0; placeHeads(null); if (app.looper?.state() === 'stopped') { $('count-in').hidden = true; $('count-in').textContent = ''; } return; }
