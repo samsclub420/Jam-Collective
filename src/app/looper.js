@@ -736,7 +736,8 @@ export function initLooper() {
     function recordAudio(chosen) {
       if (range) { range = null; if (state === 'play') { halt(); run(false); } } // recording always uses the whole loop
       if (arec) { arec = null; Input.capture(false); update(); return; } // tap again to cancel
-      if (!chosen && !(skipAsk && Input.connected())) { openChooser(); return; } // pick the input first
+      const singing = singNext && Date.now() - singNext < 120000;
+      if (!chosen && !((skipAsk || singing) && Input.connected())) { openChooser(); return; } // pick the input first (Sing doesn't ask again once a mic is connected)
       if (!Input.connected()) return;
       if (state === 'record' || (state === 'count' && firstTake)) { $('room-notice').textContent = 'Finish the pad take first, then record audio.'; return; }
       const c = ctx(); if (!c) return;
