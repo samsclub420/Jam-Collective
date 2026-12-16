@@ -30,12 +30,23 @@ export function initPads() {
       { id: 'breaks', name: 'Breakbeat Kit', labels: ['Kick', 'Ghost snare', 'Snare', 'Rim', 'Closed hat', 'Open hat', 'Ride', 'Shaker',
         'Low tom', 'Mid tom', 'High tom', 'Crash', 'Sub kick', 'Clap', 'Tambourine', 'Riser'] },
       { id: 'tr808', name: '808 Kit', labels: ['808 kick', 'Rim', 'Clap', 'Snare', 'Closed hat', 'Open hat', 'Low tom', 'Cowbell',
-        'Mid tom', 'High tom', 'Conga', 'Claves', 'Long 808', 'Maracas', 'Cymbal', 'Shaker'] }
+        'Mid tom', 'High tom', 'Conga', 'Claves', 'Long 808', 'Maracas', 'Cymbal', 'Shaker'] },
+      { id: 'zen', name: 'Meditation Kit', labels: ['Frame drum', 'Frame edge', 'Ocean drum', 'Rain stick', 'Soft shaker', 'Tingsha', 'Low bowl', 'High bowl',
+        'Gong', 'Temple block', 'Chime run', 'Heartbeat', 'Water drop', 'Temple bell', 'Wind', 'Low om'] }
     ],
     synth: [
       { id: 'strings', name: 'Velvet Strings' }, { id: 'lead', name: 'Fuzz Lead' },
       { id: 'glass', name: 'Glass Chimes' }, { id: 'kalimba', name: 'Picked Bass', family: 'bass' },
-      { id: 'housesub', name: 'House Sub', octave: 1, family: 'bass' }, { id: 'reese', name: 'Reese Bass', octave: 1, family: 'bass' }, { id: '808', name: '808 Bass', octave: 1, family: 'bass' }
+      { id: 'housesub', name: 'House Sub', octave: 1, family: 'bass' }, { id: 'reese', name: 'Reese Bass', octave: 1, family: 'bass' }, { id: '808', name: '808 Bass', octave: 1, family: 'bass' },
+      // meditation
+      { id: 'bowl', name: 'Singing Bowl' }, { id: 'crystal', name: 'Crystal Bowl' }, { id: 'handpan', name: 'Handpan' },
+      { id: 'drone', name: 'Om Drone', octave: 1 }, { id: 'breath', name: 'Breath Pad' }, { id: 'windchimes', name: 'Wind Chimes' },
+      { id: 'shakuhachi', name: 'Shakuhachi', octave: 3 }, { id: 'nativeflute', name: 'Native Flute', octave: 3 }, { id: 'bansuri', name: 'Bansuri', octave: 3 },
+      { id: 'harmonium', name: 'Harmonium', octave: 2 }, { id: 'tanpura', name: 'Tanpura', octave: 1 }, { id: 'thumbpiano', name: 'Kalimba', octave: 3 },
+      { id: 'didgeridoo', name: 'Didgeridoo', octave: 1 },
+      { id: 'binaural-delta', name: 'Binaural · Delta 3 Hz (deep rest)', octave: 1, headphones: true },
+      { id: 'binaural-theta', name: 'Binaural · Theta 6 Hz (meditation)', octave: 1, headphones: true },
+      { id: 'binaural-alpha', name: 'Binaural · Alpha 10 Hz (calm focus)', octave: 1, headphones: true }
     ]
   };
   const colors = ['#D9BC8C', '#9FB4C7', '#B9A6C9', '#E2A27E'];
@@ -335,6 +346,7 @@ export function initPads() {
     if (app.role !== role) { app.role = role; selected[role] = s; showInstrument(); app.partner?.shareSettings(); }
     else { selected[role] = s; showInstrument(); }
     toOctave(s);
+    if (s.headphones) $('room-notice').textContent = 'Binaural beats need headphones: each ear hears a slightly different pitch, and the beat happens between them.';
     if (s.pack) app.packs?.load(s.pack);
     enable();
   }

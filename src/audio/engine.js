@@ -123,7 +123,7 @@ export const Engine = (() => {
     const gain = x => { const n = own(ctx.createGain()); n.gain.value = x; return n; };
     const delay = s => { const n = own(ctx.createDelay(s + 0.01)); n.delayTime.value = s; return n; };
     const band = (type, hz) => { const n = own(ctx.createBiquadFilter()); n.type = type; n.frequency.value = hz; n.Q.value = -4.5; return n; };
-    const glass = preset === 'glass';
+    const temple = preset === 'temple', glass = preset === 'glass' || temple; // temple: the glass room, longer and fuller
     try {
       const input = band('highpass', glass ? 220 : 145), wet = gain(1);
       const echo = delay(glass ? 0.173 : 0.219), dark = band('lowpass', glass ? 3500 : 2200);
@@ -137,14 +137,14 @@ export const Engine = (() => {
         tap.connect(gain(g)).connect(tap); tap.connect(gain(1 - g * g)).connect(sum);
         diffuse = sum;
       }
-      const stereo = own(ctx.createChannelMerger(2)), decay = glass ? 1.74 : 1.48;
+      const stereo = own(ctx.createChannelMerger(2)), decay = temple ? 3.4 : glass ? 1.74 : 1.48;
       [0.0311, 0.0377, 0.0419, 0.0463].forEach((t, i) => {
         const tap = delay(t), damp = band('lowpass', glass ? 6500 : 4500);
         diffuse.connect(tap).connect(damp);
         damp.connect(gain(Math.pow(0.001, t / decay) * (i < 2 ? 1 : -1))).connect(tap);
         damp.connect(stereo, 0, i % 2);
       });
-      stereo.connect(gain(glass ? 0.145 : 0.16)).connect(wet);
+      stereo.connect(gain(temple ? 0.2 : glass ? 0.145 : 0.16)).connect(wet);
       wet.connect(mix);
       return { input };
     } catch { nodes.forEach(n => n.disconnect()); return {}; }
@@ -314,7 +314,41 @@ export const Engine = (() => {
       default: n(5400, 0.6, 0.12, { attack: 0.03, q: 1.2 });
     }
   }
-  const KITS = { studio: acoustic, foundry, house: (v, p) => electronic(v, 'house', p), breaks: (v, p) => electronic(v, 'breaks', p), tr808: (v, p) => electronic(v, '808', p) };
+  /* ---- Meditation Kit: frame drums, bowls, bells and textures, with a long temple room ---- */
+  function zen(v, pad) {
+    ambience(v, 'temple');
+    const tone = (hz, peak, decay, o) => oscillator(v, { hz, peak, decay, attack: 0.002, ...o });
+    const hit = (hz, peak, decay, o) => hiss(v, { type: 'bandpass', hz, peak, decay, ...o });
+    const bowl = (f, peak, decay) => { // a struck bowl: uneven partials, each doubled a hair apart so it beats
+      [[1, 1, 1], [2.71, 0.5, 0.62], [5.15, 0.24, 0.4], [8.27, 0.1, 0.22]].forEach(([m, g, d]) => {
+        tone(f * m, peak * g * 0.55, decay * d, { attack: 0.004 }); tone(f * m + 0.7 + m * 0.3, peak * g * 0.45, decay * d * 0.95, { attack: 0.004 });
+      });
+      hit(f * 3, peak * 0.12, 0.02, { q: 1.2 }); // the mallet
+    };
+    const swept = (type, hz, endHz, q, peak, attack, decay) => { // noise through a moving filter (a wave, the wind)
+      const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true; noiseOffset = (noiseOffset + 0.137) % 0.94;
+      attach(v, s, [filter(v, type, hz, q, endHz, attack + decay), envelope(v.born, attack, peak, 0, decay)], v.born, attack + decay, noiseOffset);
+    };
+    switch (pad) {
+      case 0: tone(68, 1.0, 0.9, { endHz: 56, sweep: 0.2 }); tone(136, 0.28, 0.35); hit(420, 0.35, 0.05, { q: 0.7 }); break; // frame drum, low
+      case 1: tone(210, 0.6, 0.22, { endHz: 180, sweep: 0.05 }); hit(1900, 0.55, 0.06, { q: 0.8 }); hit(4200, 0.25, 0.03); break; // frame drum, edge
+      case 2: swept('lowpass', 380, 1300, 0.6, 1.7, 0.65, 1.5); break; // ocean drum: a wave rolling in
+      case 3: for (let i = 0; i < 22; i++) hit(3200 + (i * 997) % 3800, 0.16 * (1 - i / 26), 0.035, { delay: i * 0.055 + ((i * 37) % 11) * 0.004, q: 2.4 }); break; // rain stick
+      case 4: hit(6200, 0.32, 0.11, { attack: 0.03, q: 1.1 }); break; // soft shaker
+      case 5: tone(2490, 0.32, 3.2); tone(2496, 0.28, 3.0); tone(6740, 0.1, 1.2); hit(5200, 0.18, 0.02, { q: 2 }); break; // tingsha
+      case 6: bowl(196, 0.9, 7); break; // singing bowl, low
+      case 7: bowl(392, 0.75, 6); break; // singing bowl, high
+      case 8: [[82, 0.7, 7], [124, 0.35, 6], [171, 0.3, 5], [233, 0.2, 4], [311, 0.12, 3]].forEach(([hz, g, d]) => tone(hz, g, d, { attack: 0.06 })); hit(160, 0.4, 0.12, { q: 0.6 }); break; // gong
+      case 9: tone(880, 0.55, 0.12, { type: 'triangle' }); tone(1320, 0.18, 0.06); break; // temple block
+      case 10: [2093, 2637, 3136, 2349, 2794, 3520].forEach((hz, i) => { const d = i * 0.11 + (i % 2) * 0.03; tone(hz, 0.17, 1.8, { delay: d }); tone(hz * 2.76, 0.05, 0.6, { delay: d }); }); break; // chime run
+      case 11: for (const [d, g] of [[0, 0.9], [0.19, 0.6]]) tone(58, g, 0.24, { delay: d, endHz: 46, sweep: 0.1 }); break; // heartbeat
+      case 12: tone(620, 0.6, 0.16, { endHz: 1500, sweep: 0.05 }); tone(1240, 0.12, 0.08, { delay: 0.04 }); break; // water drop
+      case 13: [[1, 0.6, 4.5], [2.4, 0.3, 3], [3.9, 0.16, 2], [5.6, 0.08, 1.2]].forEach(([m, g, d]) => tone(523 * m, g, d, { attack: 0.003 })); break; // temple bell
+      case 14: swept('bandpass', 300, 1800, 1.6, 0.5, 0.9, 1.8); break; // wind
+      default: tone(65.4, 0.8, 4.5, { attack: 0.35 }); tone(130.8, 0.3, 3.5, { attack: 0.5 }); tone(196.2, 0.12, 2.5, { attack: 0.6 }); // low om
+    }
+  }
+  const KITS = { zen, studio: acoustic, foundry, house: (v, p) => electronic(v, 'house', p), breaks: (v, p) => electronic(v, 'breaks', p), tr808: (v, p) => electronic(v, '808', p) };
   /* ---- Synth presets ---- */
   let fuzzCurve, stringWaves;
   function overdrive() {
@@ -347,6 +381,38 @@ export const Engine = (() => {
     amp.gain.setValueAtTime(silence, v.born); amp.gain.linearRampToValueAtTime(peak, v.born + 0.003);
     attach(v, src, [amp], v.born, z.buffer.duration / rate);
     v.release = p.release ?? 0.35;
+  }
+  /* ---- building blocks for blown, reed and drone instruments ---- */
+  // A source that only moves another (an LFO): kept with the voice, stopped and freed with it, never heard itself
+  function lfo(v, rate, depth, target, start, fadeIn = 0) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = rate;
+    g.gain.setValueAtTime(fadeIn ? 0 : depth, start); if (fadeIn) g.gain.linearRampToValueAtTime(depth, start + fadeIn);
+    o.connect(g); g.connect(target);
+    v.nodes.push(o, g); v.sources.push(o); v.pending++;
+    o.onended = () => { if (--v.pending === 0) dispose(v); };
+    o.start(start); o.stop(start + maxHold + 0.012);
+  }
+  const waves = new Map();
+  function waveOf(name, levels) { // a tone colour from harmonic levels, made once per audio context
+    const key = name + (offline ? ':off' : '');
+    if (!waves.has(key) || waves.get(key).ctx !== ctx) waves.set(key, { ctx, w: ctx.createPeriodicWave(Float32Array.from([0, ...levels.map(() => 0)]), Float32Array.from([0, ...levels])) });
+    return waves.get(key).w;
+  }
+  // a held breath of noise, shaped by a band around the note (flutes, didgeridoo)
+  function breath(v, hz, q, peak, attack, tail, start) {
+    const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true; noiseOffset = (noiseOffset + 0.137) % 0.94;
+    attach(v, s, [filter(v, 'bandpass', Math.min(hz, ctx.sampleRate * 0.45), q), envelope(start, attack, peak, tail, attack + 0.4)], start, undefined, noiseOffset);
+  }
+  // a blown note: a voiced tone that scoops up into the pitch, with vibrato that grows in, over a breath
+  function blown(v, hz, { levels, name, peak, attack, sustain, scoop = 0, vib = 0.005, rate = 5, vibIn = 0.6, air = 0.12, airQ = 1.6, airAt = 2 }) {
+    const start = v.born, o = ctx.createOscillator();
+    o.setPeriodicWave(waveOf(name, levels));
+    o.frequency.setValueAtTime(scoop ? hz * 2 ** (-scoop / 12) : hz, start);
+    if (scoop) o.frequency.exponentialRampToValueAtTime(hz, start + 0.14);
+    lfo(v, rate, hz * vib, o.frequency, start + 0.25, vibIn);
+    attach(v, o, [envelope(start, attack, peak, peak * sustain, attack + 0.35)], start);
+    breath(v, hz * airAt, airQ, air, attack * 0.6, air * 0.55, start);
   }
   function synthVoice(preset, note, v) {
     if (typeof preset === 'string' && preset.startsWith('pack:')) { sampleVoice(preset.slice(5), note, v); return; }
@@ -386,6 +452,111 @@ export const Engine = (() => {
         tone(3.2, 0.14, 0.002, 0.9, { endHz: hz * 2, sweep: 0.07, type: 'triangle' }); // its upper edge, for small speakers
         v.release = 0.22; break;
       }
+      /* ---- binaural beats: a slightly different pitch in each ear; the brain hears the slow beat between them (headphones) ---- */
+      case 'binaural-delta': case 'binaural-theta': case 'binaural-alpha': {
+        const beat = { 'binaural-delta': 3, 'binaural-theta': 6, 'binaural-alpha': 10 }[preset], start = v.born;
+        const merge = ctx.createChannelMerger(2), amp = envelope(start, 2.2, 0.34, 0.3, 2.6);
+        merge.connect(amp); amp.connect(v.gate); v.nodes.push(merge, amp);
+        [[hz - beat / 2, 0], [hz + beat / 2, 1]].forEach(([f, ch]) => { // left ear a little lower, right ear a little higher
+          const o = ctx.createOscillator(); o.frequency.value = f; o.connect(merge, 0, ch);
+          v.nodes.push(o); v.sources.push(o); v.pending++;
+          o.onended = () => { if (--v.pending === 0) dispose(v); };
+          o.start(start); o.stop(start + maxHold + 0.012);
+        });
+        v.release = 3; break;
+      }
+      /* ---- flutes ---- */
+      case 'shakuhachi': // Japanese bamboo: airy and haunting, a slow scoop and a late, wide vibrato
+        ambience(v, 'temple');
+        blown(v, hz, { name: 'shakuhachi', levels: [1, 0.32, 0.18, 0.07, 0.03], peak: 0.4, attack: 0.11, sustain: 0.72, scoop: 1.2, vib: 0.006, rate: 4.4, vibIn: 0.9, air: 0.16, airQ: 1.1, airAt: 2.2 });
+        v.release = 0.45; break;
+      case 'nativeflute': // Native flute: warm and soft, a gentle scoop and a sweet vibrato
+        ambience(v, 'temple');
+        blown(v, hz, { name: 'nativeflute', levels: [1, 0.48, 0.16, 0.09, 0.04], peak: 0.4, attack: 0.13, sustain: 0.78, scoop: 0.5, vib: 0.004, rate: 5.4, vibIn: 0.5, air: 0.09, airQ: 2.2, airAt: 2 });
+        v.release = 0.4; break;
+      case 'bansuri': // Indian bamboo: sweet and bright, a quick glide up and a singing vibrato
+        ambience(v, 'temple');
+        blown(v, hz, { name: 'bansuri', levels: [1, 0.42, 0.3, 0.15, 0.08, 0.04], peak: 0.38, attack: 0.07, sustain: 0.75, scoop: 1, vib: 0.0065, rate: 5.2, vibIn: 0.45, air: 0.11, airQ: 1.8, airAt: 2.5 });
+        v.release = 0.4; break;
+      /* ---- reeds and drones ---- */
+      case 'harmonium': { // kirtan reed organ: two reeds a hair apart, the bellows swelling in
+        ambience(v, 'strings');
+        const f = filter(v, 'lowpass', Math.min(4200, hz * 6), 0.8);
+        tone(1, 0.4, 0.12, 0.4, { type: 'sawtooth', tail: 0.32, filter: f });
+        tone(1.0035, 0.34, 0.14, 0.4, { type: 'sawtooth', tail: 0.28, filter: filter(v, 'lowpass', Math.min(4200, hz * 6), 0.8) });
+        tone(0.5, 0.24, 0.16, 0.5, { type: 'square', tail: 0.2, filter: filter(v, 'lowpass', Math.min(1600, hz * 3), 0.7) });
+        v.release = 0.3; break;
+      }
+      case 'tanpura': { // the Indian drone: while held it keeps strumming its pattern (fifth, then the note three times), buzzing and shimmering
+        ambience(v, 'temple');
+        const step = 0.95, cycles = 8, notes = [1.5 / 2, 1, 1, 0.5]; // Pa, Sa, Sa, low Sa
+        for (let c = 0; c < cycles; c++) notes.forEach((m, i) => {
+          const d = (c * notes.length + i) * step;
+          const bz = ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.Q.value = 3; // the jawari buzz, sweeping down from each strike
+          bz.frequency.setValueAtTime(Math.min(5000, hz * m * 8), v.born + d); bz.frequency.exponentialRampToValueAtTime(Math.min(1400, hz * m * 2.5), v.born + d + 1.6);
+          tone(m, 1.2, 0.004, 3.2, { type: 'sawtooth', delay: d, filter: bz });
+          tone(m, 0.7, 0.004, 3.6, { delay: d });
+        });
+        v.release = 2.5; break;
+      }
+      case 'thumbpiano': // kalimba: metal tines, bell-like, with the little click of a thumb
+        ambience(v, 'temple');
+        tone(1, 0.6, 0.002, 2.2); tone(5.9, 0.12, 0.001, 0.35); tone(2, 0.08, 0.002, 0.8); tone(13.6, 0.04, 0.001, 0.1);
+        hiss(v, { type: 'bandpass', hz: 2600, q: 1.5, peak: 0.12, decay: 0.012 });
+        v.release = 3; break;
+      case 'didgeridoo': { // a deep buzzing drone; the mouth moves its "wah" slowly, and circular breathing keeps it going
+        ambience(v, 'strings');
+        const start = v.born, o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz;
+        const low = filter(v, 'lowpass', 2400, 0.7);
+        const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = Math.min(1800, hz * 7); f1.Q.value = 2.2;
+        const f2 = ctx.createBiquadFilter(); f2.type = 'peaking'; f2.frequency.value = 1500; f2.Q.value = 2; f2.gain.value = 7;
+        lfo(v, 0.55, hz * 2.6, f1.frequency, start, 0.8); // the slow "wah"
+        const body = envelope(start, 0.18, 0.78, 0.6, 0.5), dry = ctx.createGain(); dry.gain.value = 0.55; v.nodes.push(dry);
+        o.connect(dry); dry.connect(low); // the drone itself, under the moving vowel
+        attach(v, o, [f1, f2, low, body], start);
+        lfo(v, 0.18, 0.06, body.gain, start + 0.6); // breathing: a gentle swell
+        tone(1, 0.3, 0.15, 0.5, { tail: 0.25 }); // the fundamental, for weight
+        breath(v, Math.min(2500, hz * 12), 1.2, 0.035, 0.2, 0.025, start);
+        v.release = 0.6; break;
+      }
+      /* ---- meditation ---- */
+      case 'bowl': { // singing bowl: uneven partials, each doubled a hair apart so it beats ("wah-wah"), long ring
+        ambience(v, 'temple');
+        [[1, 0.5, 6.5], [2.71, 0.24, 4], [5.15, 0.11, 2.4], [8.27, 0.05, 1.2]].forEach(([m, g, d]) => {
+          tone(m, g, 0.006, d); tone(m * 1.0018 + 0.6 / hz, g * 0.8, 0.006, d * 0.95);
+        });
+        hiss(v, { type: 'bandpass', hz: Math.min(9000, hz * 3), q: 1.2, peak: 0.08, decay: 0.02 }); // the mallet
+        v.release = 9; break; // a struck bowl keeps singing after you let go
+      }
+      case 'crystal': // crystal bowl: almost pure, swelling in and ringing for seconds
+        ambience(v, 'temple');
+        tone(1, 0.42, 0.09, 9); tone(1.0012, 0.3, 0.12, 8.5); tone(2, 0.05, 0.15, 4); tone(3, 0.02, 0.2, 2);
+        v.release = 10; break;
+      case 'handpan': // handpan: a warm steel note (with its octave and the fifth above), struck softly by hand
+        ambience(v, 'temple');
+        tone(1, 0.62, 0.003, 2.4); tone(2, 0.26, 0.003, 1.5); tone(3, 0.1, 0.002, 0.8); tone(1.003, 0.16, 0.004, 1.9);
+        hiss(v, { type: 'bandpass', hz: Math.min(2000, hz * 2), q: 0.9, peak: 0.14, decay: 0.03 });
+        v.release = 4; break;
+      case 'drone': { // om drone: a deep, breathing hum with its fifth; it swells in and holds while the key is down
+        ambience(v, 'strings');
+        const f = filter(v, 'lowpass', Math.min(900, hz * 2.5), 0.9, Math.min(2200, hz * 6), 2.5);
+        tone(1, 0.5, 1.2, 1.6, { type: 'sawtooth', tail: 0.37, filter: f });
+        tone(1.5, 0.2, 1.6, 1.8, { type: 'triangle', tail: 0.15 });
+        tone(0.5, 0.36, 1.4, 1.5, { tail: 0.3 });
+        tone(1.004, 0.16, 1.8, 2, { type: 'triangle', tail: 0.11 });
+        v.release = 4; break;
+      }
+      case 'breath': // breath pad: soft and airy, in and out like a breath
+        ambience(v, 'temple');
+        tone(1, 0.34, 0.7, 1.6, { tail: 0.24 }); tone(1.005, 0.24, 0.9, 1.8, { type: 'triangle', tail: 0.17 }); tone(2, 0.08, 1, 2, { tail: 0.06 });
+        hiss(v, { type: 'bandpass', hz: Math.min(8000, hz * 4), q: 2.5, peak: 0.1, attack: 0.6, decay: 1.4 });
+        v.release = 3.5; break;
+      case 'windchimes': // wind chimes: the note sets off a little cluster around it
+        ambience(v, 'temple');
+        [[1, 0, 0.3], [1.498, 0.09, 0.18], [2, 0.2, 0.2], [1.26, 0.34, 0.12], [2.52, 0.47, 0.08]].forEach(([m, d, g]) => {
+          tone(m, g * 1.3, 0.002, 2.6, { delay: d }); tone(m * 2.76, g * 0.32, 0.002, 0.9, { delay: d });
+        });
+        v.release = 6; break;
       case 'kalimba':
         tone(1, 0.75, 0.0023, 0.98); tone(2, 0.34, 0.0015, 0.40); tone(3, 0.27, 0.0012, 0.23); tone(5, 0.15, 0.001, 0.105);
         hiss(v, { type: 'bandpass', hz: 1480, q: 1.4, peak: 0.32, decay: 0.023 });
