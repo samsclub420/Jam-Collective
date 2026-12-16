@@ -252,7 +252,7 @@ export function initNotes() {
   }
   {
     let acc = 1, ax = null, rq = 0, g0 = 1, inGesture = false;
-    const PINCH_WHEEL = 0.04, PINCH_GAIN = 3; // a small spread of the fingers goes a long way
+    const PINCH_WHEEL = 0.022, PINCH_GAIN = 2; // the zoom follows your fingers: spread them twice as far apart → 4× zoom, bring them back → back where you were
     const soon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; const f = acc; acc = 1; setZoom(zoom * f, ax); }); };
     scroller.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); if (inGesture) return; acc *= Math.exp(-ev.deltaY * PINCH_WHEEL); ax = ev.clientX; soon(); }, { passive: false }); // (in Safari the gesture events below do the zooming)
     scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); inGesture = true; g0 = zoom; ax = ev.clientX; });

@@ -951,7 +951,7 @@ export function initSong() {
     /* ---- zoom: − / + buttons, ⌘= ⌘− ⌘0 (fit the song), and a two-finger pinch on the trackpad, centred on the pointer.
      * From a whole long song on screen down to slices of a beat. ---- */
     const ZMIN = 1.5, ZMAX = 360;
-    const PINCH_WHEEL = 0.04, PINCH_GAIN = 3; // how strongly a pinch zooms: a small spread of the fingers goes a long way
+    const PINCH_WHEEL = 0.022, PINCH_GAIN = 2; // the zoom follows your fingers: spread them twice as far apart → 4× zoom, bring them back → back where you were
     function zoomAt(f, clientX) {
       const gr = grid.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
       const x = clientX ?? sr.left + HEAD() + (sr.width - HEAD()) / 2, b = Math.max(0, (x - gr.left - HEAD()) / ppb); // the beat under the pointer stays under it
