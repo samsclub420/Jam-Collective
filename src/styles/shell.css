@@ -1441,8 +1441,8 @@ body[data-instrument="synth"] .play-piano-wrap{display:block}
   body[data-instrument="synth"] .play-piano-wrap{display:none}
 }
 
-/* ================= Phone pads: a hardware-controller look ================= */
-@media (max-width:899px){
+/* ================= Pads: a hardware-controller look (each pad its own neon colour), on every screen ================= */
+@media all{
   .play-view .pads{gap:7px}
   .play-view .pad{
     --neon:#5EC8FF;

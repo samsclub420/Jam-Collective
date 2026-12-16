@@ -455,7 +455,7 @@ export const Engine = (() => {
       /* ---- binaural beats: a slightly different pitch in each ear; the brain hears the slow beat between them (headphones) ---- */
       case 'binaural-delta': case 'binaural-theta': case 'binaural-alpha': {
         const beat = { 'binaural-delta': 3, 'binaural-theta': 6, 'binaural-alpha': 10 }[preset], start = v.born;
-        const merge = ctx.createChannelMerger(2), amp = envelope(start, 2.2, 0.34, 0.3, 2.6);
+        const merge = ctx.createChannelMerger(2), amp = envelope(start, 0.3, 0.62, 0.52, 1.6); // speaks at once, then settles
         merge.connect(amp); amp.connect(v.gate); v.nodes.push(merge, amp);
         [[hz - beat / 2, 0], [hz + beat / 2, 1]].forEach(([f, ch]) => { // left ear a little lower, right ear a little higher
           const o = ctx.createOscillator(); o.frequency.value = f; o.connect(merge, 0, ch);
@@ -540,16 +540,16 @@ export const Engine = (() => {
       case 'drone': { // om drone: a deep, breathing hum with its fifth; it swells in and holds while the key is down
         ambience(v, 'strings');
         const f = filter(v, 'lowpass', Math.min(900, hz * 2.5), 0.9, Math.min(2200, hz * 6), 2.5);
-        tone(1, 0.5, 1.2, 1.6, { type: 'sawtooth', tail: 0.37, filter: f });
-        tone(1.5, 0.2, 1.6, 1.8, { type: 'triangle', tail: 0.15 });
-        tone(0.5, 0.36, 1.4, 1.5, { tail: 0.3 });
-        tone(1.004, 0.16, 1.8, 2, { type: 'triangle', tail: 0.11 });
+        tone(1, 0.5, 0.25, 1.6, { type: 'sawtooth', tail: 0.37, filter: f });
+        tone(1.5, 0.2, 0.45, 1.8, { type: 'triangle', tail: 0.15 });
+        tone(0.5, 0.36, 0.3, 1.5, { tail: 0.3 });
+        tone(1.004, 0.16, 0.6, 2, { type: 'triangle', tail: 0.11 });
         v.release = 4; break;
       }
       case 'breath': // breath pad: soft and airy, in and out like a breath
         ambience(v, 'temple');
-        tone(1, 0.34, 0.7, 1.6, { tail: 0.24 }); tone(1.005, 0.24, 0.9, 1.8, { type: 'triangle', tail: 0.17 }); tone(2, 0.08, 1, 2, { tail: 0.06 });
-        hiss(v, { type: 'bandpass', hz: Math.min(8000, hz * 4), q: 2.5, peak: 0.1, attack: 0.6, decay: 1.4 });
+        tone(1, 0.34, 0.22, 1.6, { tail: 0.24 }); tone(1.005, 0.24, 0.35, 1.8, { type: 'triangle', tail: 0.17 }); tone(2, 0.08, 0.45, 2, { tail: 0.06 });
+        hiss(v, { type: 'bandpass', hz: Math.min(8000, hz * 4), q: 2.5, peak: 0.1, attack: 0.25, decay: 1.4 });
         v.release = 3.5; break;
       case 'windchimes': // wind chimes: the note sets off a little cluster around it
         ambience(v, 'temple');

@@ -44,9 +44,9 @@ export function initPads() {
       { id: 'shakuhachi', name: 'Shakuhachi', octave: 3 }, { id: 'nativeflute', name: 'Native Flute', octave: 3 }, { id: 'bansuri', name: 'Bansuri', octave: 3 },
       { id: 'harmonium', name: 'Harmonium', octave: 2 }, { id: 'tanpura', name: 'Tanpura', octave: 1 }, { id: 'thumbpiano', name: 'Kalimba', octave: 3 },
       { id: 'didgeridoo', name: 'Didgeridoo', octave: 1 },
-      { id: 'binaural-delta', name: 'Binaural · Delta 3 Hz (deep rest)', octave: 1, headphones: true },
-      { id: 'binaural-theta', name: 'Binaural · Theta 6 Hz (meditation)', octave: 1, headphones: true },
-      { id: 'binaural-alpha', name: 'Binaural · Alpha 10 Hz (calm focus)', octave: 1, headphones: true }
+      { id: 'binaural-delta', name: 'Binaural · Delta 3 Hz (deep rest)', octave: 2, headphones: true },
+      { id: 'binaural-theta', name: 'Binaural · Theta 6 Hz (meditation)', octave: 2, headphones: true },
+      { id: 'binaural-alpha', name: 'Binaural · Alpha 10 Hz (calm focus)', octave: 2, headphones: true }
     ]
   };
   const colors = ['#D9BC8C', '#9FB4C7', '#B9A6C9', '#E2A27E'];
