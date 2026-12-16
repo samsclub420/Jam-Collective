@@ -50,15 +50,24 @@ export function initDrawer() {
     const ev = { r: role, k, n };
     app.looper?.noteOn(key, ev); app.song?.noteOn(key, ev);
     app.partner?.note('on', role, k, role === 'drums' ? 36 + n : n);
-    held.set(id, { key, n, role, k, el }); light(n, true); app.padHold?.(role, n, true); // its pad stays lit while held
+    held.set(id, { key, n, role, k, el }); light(n, true); hit(n); app.padHold?.(role, n, true); // its pad stays lit while held
   }
   // a key lights on both pianos (Make's panel and Play's big one); drum pads by their number
   function light(n, on) { document.querySelectorAll('.pk[data-n="' + n + '"],.dpad[data-n="' + n + '"]').forEach(x => x.classList.toggle('down', on)); }
-  // notes from the loop light the keys briefly, like the pads used to
-  app.flashNote = n => { light(n, true); setTimeout(() => { if (![...held.values()].some(h => h.n === n)) light(n, false); }, 160); };
+  // a quick bright blink at the start of every note, even on a key that's already lit
+  function hit(n) { document.querySelectorAll('.pk[data-n="' + n + '"],.dpad[data-n="' + n + '"]').forEach(x => { x.classList.remove('hit'); void x.offsetWidth; x.classList.add('hit'); }); }
+  // notes from the loop (or a partner) light their key for as long as the note sounds
+  const noteTimers = new Map();
+  const heldHere = n => [...held.values()].some(h => h.n === n);
+  app.flashNote = (n, sec = 0.16) => {
+    light(n, true); hit(n);
+    clearTimeout(noteTimers.get(n));
+    noteTimers.set(n, setTimeout(() => { noteTimers.delete(n); if (!heldHere(n)) light(n, false); }, Math.max(110, sec * 1000 - 15)));
+  };
+  app.noteLightOff = n => { clearTimeout(noteTimers.get(n)); noteTimers.delete(n); if (!heldHere(n)) light(n, false); };
   function off(id) {
     const h = held.get(id); if (!h) return;
-    held.delete(id); if (![...held.values()].some(x => x.n === h.n)) light(h.n, false);
+    held.delete(id); if (!heldHere(h.n) && !noteTimers.has(h.n)) light(h.n, false); // a loop note still sounding keeps it lit
     app.padHold?.(h.role, h.n, false);
     app.looper?.noteOff(h.key); app.song?.noteOff(h.key);
     if (h.role !== 'drums') { Engine.synthOff(h.n); app.partner?.note('off', h.role, h.k, h.n); }

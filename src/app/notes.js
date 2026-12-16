@@ -542,6 +542,49 @@ export function initNotes() {
     ev.preventDefault(); ev.stopPropagation();
     if (picked.size) del(); else info.textContent = 'Select notes to delete (tap one, or drag a box), or tap Erase notes and tap them.';
   }, true);
+  /* ---- Copy, cut and paste: ⌘C / ⌘X / ⌘V (Ctrl on Windows). The copy stays while you switch tracks.
+   * Pasting lands at the playhead while the loop plays, otherwise right after the copied notes (and after the last
+   * paste, so pressing ⌘V again lays out copies in a row). Pasted notes come out selected, ready to drag. ---- */
+  let clip = null; // { notes: [{ b (from the first note), n, d?, r, k }], span, from, kind, next }
+  function copySel(cut) {
+    if (!picked.size) { info.textContent = 'Select notes first (tap one, or drag a box), then ⌘C.'; return; }
+    const list = chosen().slice().sort((a, c) => a.b - c.b), from = list[0].b, g = snap || 0.25;
+    const span = Math.max(...list.map(e => e.b + (role === 'drums' ? g : e.d ?? 0.5))) - from;
+    const musical = span <= g + 1e-6 ? g : span <= 1 + 1e-6 ? 1 : span <= 2 + 1e-6 ? 2 : Math.ceil(span / 4 - 1e-6) * 4; // copies line up on the beat
+    clip = { notes: list.map(e => ({ ...e, b: +(e.b - from).toFixed(4) })), span: musical, from, kind: role === 'drums' ? 'drums' : 'synth', next: from + musical };
+    if (cut) { del(); info.textContent = 'Cut ' + list.length + (list.length === 1 ? ' note' : ' notes') + ' · ⌘V to paste'; }
+    else info.textContent = 'Copied ' + list.length + (list.length === 1 ? ' note' : ' notes') + ' · ⌘V to paste';
+  }
+  function paste() {
+    if (!clip) { info.textContent = 'Nothing copied yet: select notes and press ⌘C.'; return; }
+    if (clip.kind !== (role === 'drums' ? 'drums' : 'synth')) { info.textContent = clip.kind === 'drums' ? 'Those are drum hits: paste them into a drum track.' : 'Those are notes: paste them into a keys or bass track.'; return; }
+    const g = snap || 0.25, playing = ext ? ext.playing?.() : app.looper.state() !== 'stopped';
+    const ph = playing ? (ext ? ext.position?.() : app.looper.position()) : null;
+    let at = ph != null ? Math.round((ph % beats) / g) * g : clip.next;
+    if (at >= beats - 1e-6) at = 0; // past the end: start again from the top
+    const copies = [];
+    for (const e of clip.notes) {
+      const b = +(at + e.b).toFixed(4); if (b >= beats - 1e-6) continue;
+      const c = { ...e, b, k: role === 'drums' ? e.k : sound || e.k }; if (c.d !== undefined) c.d = Math.max(0.05, Math.min(c.d, beats - b));
+      copies.push(c);
+    }
+    if (!copies.length) { info.textContent = 'No room to paste there: the ' + (ext ? 'block' : 'loop') + ' ends.'; return; }
+    const lost = clip.notes.length - copies.length;
+    events = events.filter(e => !copies.some(c => c.n === e.n && Math.abs(c.b - e.b) < 1e-6)); // no doubled notes
+    events.push(...copies); events.sort((a, c) => a.b - c.b || a.n - c.n);
+    picked = new Set(copies); sel = events.indexOf(copies[0]); // selected, ready to move
+    clip.next = at + clip.span;
+    commit(); render(); reveal(copies[0]);
+    info.textContent = 'Pasted ' + copies.length + (copies.length === 1 ? ' note' : ' notes') + ' at bar ' + (Math.floor(at / 4) + 1) + ', beat ' + fmt(at % 4 + 1) + (lost ? ' · ' + lost + ' didn’t fit before the end' : '') + ' · drag them, or ⌘Z';
+  }
+  document.addEventListener('keydown', ev => {
+    if (!dialog.open || !(ev.metaKey || ev.ctrlKey) || ev.altKey) return;
+    const k = ev.key.toLowerCase(); if (k !== 'c' && k !== 'x' && k !== 'v') return;
+    const t = ev.target, typing = t.closest?.('textarea,select,[contenteditable]') || (t.matches?.('input') && !/^(range|checkbox|radio|button)$/.test(t.type));
+    if (typing) return; // copying text in a field
+    ev.preventDefault(); ev.stopPropagation();
+    if (k === 'v') paste(); else copySel(k === 'x');
+  }, true);
   $('notes-undo').addEventListener('click', undo);
   $('notes-redo').addEventListener('click', redo);
   dialog.querySelectorAll('[data-snap]').forEach(b => b.addEventListener('click', () => {

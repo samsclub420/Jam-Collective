@@ -1640,3 +1640,8 @@ body[data-view="song"] .beat-dots{display:none}
 .play-barline i.on{background:#f3efe6;box-shadow:0 0 8px rgba(243,239,230,.6)}
 .play-barline i.rec.on{background:#E86A50;box-shadow:0 0 10px #E86A50}
 @media (max-width:899px){ .play-barline{margin-left:4px;gap:2px} .play-barline i{width:10px;height:7px} }
+
+/* every new note blinks: a quick bright flash, even on a key or pad that's already lit */
+.pad.hit,.pk.hit,.dpad.hit{animation:note-hit .22s ease-out}
+@keyframes note-hit{0%{filter:brightness(2) saturate(1.25)}100%{filter:none}}
+@media (prefers-reduced-motion:reduce){ .pad.hit,.pk.hit,.dpad.hit{animation:none} }

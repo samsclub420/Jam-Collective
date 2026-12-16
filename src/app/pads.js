@@ -110,15 +110,19 @@ export function initPads() {
     if (!kbdHeld.get(i)) pads[i].classList.remove('held'); // a key may still hold it
     if (!pads[i].classList.contains('pulse')) lamps[i].classList.remove('lit');
   }
-  function flash(i, cls) {
+  // Light a pad. sec: how long the note sounds (the light holds that long); every new hit blinks, even on a lit pad
+  function flash(i, cls, sec = 0) {
     const p = pads[i];
     if (cls) p.classList.add(cls);
     p.classList.add('pulse'); lamps[i].classList.add('lit');
+    p.classList.remove('hit'); void p.offsetWidth; p.classList.add('hit');
     clearTimeout(timers[i]);
-    timers[i] = setTimeout(() => {
-      p.classList.remove('pulse', 'remote', 'loop');
-      if (!counts[i]) lamps[i].classList.remove('lit');
-    }, cls === 'remote' || cls === 'loop' ? 120 : 42);
+    timers[i] = setTimeout(() => flashEnd(i), sec ? Math.max(110, sec * 1000 - 15) : cls === 'remote' || cls === 'loop' ? 120 : 42);
+  }
+  function flashEnd(i) {
+    clearTimeout(timers[i]);
+    pads[i].classList.remove('pulse', 'remote', 'loop');
+    if (!counts[i] && !kbdHeld.get(i)) lamps[i].classList.remove('lit');
   }
   // A key held on the computer keyboard (or the piano) holds its pad down too, lit until you let go
   const kbdHeld = new Map(); // pad -> how many keys hold it
@@ -353,5 +357,5 @@ export function initPads() {
   const currentSound = () => selected[app.role];
   const synthSound = () => selected.synth; // what Keys / Bass plays now (for notes made from your voice)
 
-  Object.assign(app, { padHold, familyOf, setPackSounds, selectSound, currentSound, synthSound, catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
+  Object.assign(app, { padHold, flashEnd, familyOf, setPackSounds, selectSound, currentSound, synthSound, catalogs, enable, flash, notes, owners, params, release, releaseAll, renderPads, save, scales, showInstrument, updateOctaves });
 }

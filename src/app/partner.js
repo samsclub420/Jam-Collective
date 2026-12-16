@@ -278,10 +278,13 @@ export function initPartner() {
           // a sound this device doesn't have yet plays as a stand-in while it downloads (see Packs.load)
           if (d.action === 'on') {
             Engine.synthOn(d.bank, d.note, 105, true);
-            const i = app.notes.indexOf(d.note); if (app.role === 'synth' && i >= 0) app.flash(i, 'remote');
+            const i = app.notes.indexOf(d.note); if (app.role === 'synth' && i >= 0) app.flash(i, 'remote', 30); // lit until they let go
+            app.flashNote?.(d.note, 30);
             if (rec) app.looper.noteOn('p' + d.note, { r: 'synth', k: d.bank, n: d.note }, ago);
           } else if (d.action === 'off') {
             Engine.synthOff(d.note, true);
+            const i = app.notes.indexOf(d.note); if (i >= 0) app.flashEnd?.(i);
+            app.noteLightOff?.(d.note);
             if (rec) app.looper.noteOff('p' + d.note);
           }
         }

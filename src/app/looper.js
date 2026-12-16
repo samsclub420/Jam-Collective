@@ -151,15 +151,15 @@ export function initLooper() {
       else Engine.synthAt(e.k, e.n, 105, t, Math.max(0.05, (e.d ?? 0.5) * period), g, ch);
       const dur = (e.d ?? 0.5) * period;
       setTimeout(() => {
-        if (state === 'stopped' || app.partner?.shared?.()) { if (state !== 'stopped' && e.r === app.role) { const i = e.r === 'drums' ? e.n : app.notes.indexOf(e.n); if (e.r === 'synth') app.flashNote?.(e.n); if (i >= 0) app.flash(i, 'loop'); } return; }
+        if (state === 'stopped' || app.partner?.shared?.()) { if (state !== 'stopped' && e.r === app.role) { const i = e.r === 'drums' ? e.n : app.notes.indexOf(e.n); app.flashNote?.(e.n, e.r === 'synth' ? dur : 0.12); if (i >= 0) app.flash(i, 'loop', e.r === 'synth' ? dur : 0); } return; }
         // Your partner hears the loop as it plays here.
         const note = e.r === 'drums' ? 36 + e.n : e.n;
         app.partner?.note('on', e.r, e.k, note, true);
         if (e.r === 'synth') setTimeout(() => app.partner?.note('off', e.r, e.k, note, true), dur * 1000);
         if (e.r !== app.role) return;
-        if (e.r === 'synth') app.flashNote?.(e.n);
+        app.flashNote?.(e.n, e.r === 'synth' ? dur : 0.12); // lit for as long as the note sounds
         const i = e.r === 'drums' ? e.n : app.notes.indexOf(e.n);
-        if (i >= 0) app.flash(i, 'loop');
+        if (i >= 0) app.flash(i, 'loop', e.r === 'synth' ? dur : 0);
       }, (t - c.currentTime) * 1000);
     }
     // Schedule one track's notes from now up to where the scheduler has already reached (after an edit or a solo switch)
