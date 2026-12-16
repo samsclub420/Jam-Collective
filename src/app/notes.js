@@ -242,10 +242,25 @@ export function initNotes() {
       ? 'In time on ' + gridName(res.grid) + ': ' + res.moved + (res.moved === 1 ? ' note' : ' notes') + ' tightened' + (res.merged ? ', ' + res.merged + ' doubled ' + (res.merged === 1 ? 'note' : 'notes') + ' joined' : '') + (role === 'drums' ? '.' : ', lengths cleaned up.') + lean + ' ⌘Z undoes it.'
       : 'Already in time on ' + gridName(res.grid) + '.';
   });
-  function setZoom(z) {
-    const mid = (scroller.scrollLeft + scroller.clientWidth / 2) / pxBeat;
-    zoom = Math.max(0.5, Math.min(4, z)); measure(); render();
-    scroller.scrollLeft = Math.max(0, mid * pxBeat - scroller.clientWidth / 2);
+  // Zoom: − / + buttons, ⌘= ⌘−, or pinch on the trackpad; the beat under the pointer stays put
+  function setZoom(z, clientX) {
+    const nz = Math.max(0.25, Math.min(16, z)); if (Math.abs(nz - zoom) < 1e-4) return;
+    const gr = grid.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
+    const x = clientX ?? (Math.max(gr.left, sr.left) + Math.min(gr.right, sr.right)) / 2, b = (x - gr.left) / pxBeat;
+    zoom = nz; measure(); render();
+    scroller.scrollLeft = Math.max(0, scroller.scrollLeft + (grid.getBoundingClientRect().left + b * pxBeat) - x);
+  }
+  {
+    let acc = 1, ax = null, rq = 0, g0 = 1;
+    const soon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; const f = acc; acc = 1; setZoom(zoom * f, ax); }); };
+    scroller.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); acc *= Math.exp(-ev.deltaY * 0.012); ax = ev.clientX; soon(); }, { passive: false });
+    scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); g0 = zoom; ax = ev.clientX; });
+    scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); acc = (g0 * ev.scale) / zoom; ax = ev.clientX ?? ax; soon(); });
+    scroller.addEventListener('gestureend', ev => ev.preventDefault());
+    dialog.addEventListener('keydown', ev => {
+      if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || !['=', '+', '-', '_'].includes(ev.key)) return;
+      ev.preventDefault(); ev.stopPropagation(); setZoom(zoom * (ev.key === '-' || ev.key === '_' ? 1 / 1.5 : 1.5));
+    });
   }
   $('ni-zin').addEventListener('click', () => setZoom(zoom * 1.5));
   $('ni-zout').addEventListener('click', () => setZoom(zoom / 1.5));

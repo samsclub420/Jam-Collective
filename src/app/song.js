@@ -184,7 +184,7 @@ export function initSong() {
         x.addEventListener('pointerdown', ev => ev.stopPropagation()); x.addEventListener('click', ev => { ev.stopPropagation(); setCycle(null); });
         cy.append(x); ruler.append(cy);
       }
-      const every = ppb * 4 < 40 ? 4 : ppb * 4 < 70 ? 2 : 1;
+      const every = [1, 2, 4, 8, 16, 32].find(n => n * ppb * 4 >= 36) || 64; // bar numbers about 36 px apart or more, at any zoom
       for (let bar = 0; bar * 4 < beatsLen; bar += every) { const m = el('span', null, String(bar + 1)); m.style.left = bar * 4 * ppb + 'px'; ruler.append(m); }
       // section names you can put anywhere
       const mcorner = el('div', 'arr-corner small'); mcorner.append(el('span', 'eyebrow', 'Sections'));
@@ -697,7 +697,7 @@ export function initSong() {
 
     /* ---- dragging blocks: move (also to another track of the same kind), stretch, trim; ⌥ copies ---- */
     let drag = null;
-    const step = () => (freeNow || snap < 0 ? 0 : snap > 0 ? snap : [4, 1, 0.5, 0.25, 0.125].find(g => g * ppb < 8 * 2 && g * ppb >= 8) || (ppb * 0.125 >= 8 ? 0.125 : 4));
+    const step = () => (freeNow || snap < 0 ? 0 : snap > 0 ? snap : [16, 4, 1, 0.5, 0.25, 0.125, 0.0625, 0.03125].find(g => g * ppb < 8 * 2 && g * ppb >= 8) || (ppb * 0.03125 >= 8 ? 0.03125 : 16));
     const fine = b => Math.round(b * 256) / 256; // off the grid: still a clean number (1/256 of a beat)
     // Magnets: marks and section names pull the lines and your edits onto them when you come within ~10 px
     // (hold Shift, or ⌘, to move freely past them).
@@ -948,7 +948,30 @@ export function initSong() {
     $('arr-bpm').addEventListener('click', () => { const v = prompt('Song tempo (BPM)', String(song.bpm)); if (v && +v > 0) setBpm(+v); });
     $('arr-snap').value = String(snap);
     $('arr-snap').addEventListener('change', () => { snap = +$('arr-snap').value; store.set('arrSnap2', snap); });
-    const zoom = f => { const mid = (scroller.scrollLeft + scroller.clientWidth / 2 - HEAD()) / ppb; ppb = Math.max(6, Math.min(80, ppb * f)); store.set('arrZoom', ppb); render(); scroller.scrollLeft = Math.max(0, HEAD() + mid * ppb - scroller.clientWidth / 2); };
+    /* ---- zoom: − / + buttons, ⌘= ⌘− ⌘0 (fit the song), and a two-finger pinch on the trackpad, centred on the pointer.
+     * From a whole long song on screen down to slices of a beat. ---- */
+    const ZMIN = 1.5, ZMAX = 360;
+    function zoomAt(f, clientX) {
+      const gr = grid.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
+      const x = clientX ?? sr.left + HEAD() + (sr.width - HEAD()) / 2, b = Math.max(0, (x - gr.left - HEAD()) / ppb); // the beat under the pointer stays under it
+      const next = Math.max(ZMIN, Math.min(ZMAX, ppb * f)); if (Math.abs(next - ppb) < 1e-3) return;
+      ppb = next; store.set('arrZoom', ppb); render();
+      scroller.scrollLeft = Math.max(0, scroller.scrollLeft + (grid.getBoundingClientRect().left + HEAD() + b * ppb) - x);
+    }
+    const zoom = f => zoomAt(f);
+    function zoomFit() {
+      const want = Math.max(16, songBeats() || 16);
+      ppb = Math.max(ZMIN, Math.min(ZMAX, (scroller.clientWidth - HEAD() - 30) / want)); store.set('arrZoom', ppb); render(); scroller.scrollLeft = 0;
+    }
+    { // pinch: Chrome and Firefox send it as a wheel with Ctrl; Safari (and DuckDuckGo) as gesture events
+      let acc = 1, ax = null, rq = 0;
+      const soon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; const f = acc; acc = 1; zoomAt(f, ax); }); };
+      scroller.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); acc *= Math.exp(-ev.deltaY * 0.012); ax = ev.clientX; soon(); }, { passive: false });
+      let g0 = 0;
+      scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); g0 = ppb; ax = ev.clientX; });
+      scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); acc = (g0 * ev.scale) / ppb; ax = ev.clientX ?? ax; soon(); });
+      scroller.addEventListener('gestureend', ev => ev.preventDefault());
+    }
     $('arr-zin').addEventListener('click', () => zoom(1.4));
     $('arr-zout').addEventListener('click', () => zoom(1 / 1.4));
     $('arr-add-loop').addEventListener('click', () => openPick());
@@ -1226,6 +1249,11 @@ export function initSong() {
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       if (mod && k === 'z') { e.preventDefault(); e.stopImmediatePropagation(); (e.shiftKey ? redo : undo)(); return; }
       if (!mod && !e.altKey && k === 'm' && !e.repeat && !rec) { e.preventDefault(); e.stopImmediatePropagation(); addPin(mouseBeat ?? (playing ? nowBeat() : startAt)); return; } // a mark at the mouse line
+      if (mod && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '_' || e.key === '0')) { // zoom the song, not the page
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.key === '0') zoomFit(); else zoomAt(e.key === '-' || e.key === '_' ? 1 / 1.4 : 1.4, mouseBeat != null ? grid.getBoundingClientRect().left + HEAD() + mouseBeat * ppb : null);
+        return;
+      }
       if (mod && !e.altKey && k === 't') { e.preventDefault(); e.stopImmediatePropagation(); splitLine(); return; }
       if (mod && !e.altKey && (k === 'c' || k === 'x')) {
         if (window.getSelection?.()?.toString()) return; // copying text on the page
