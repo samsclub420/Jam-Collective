@@ -621,7 +621,8 @@ export function initSong() {
     function setCycle(c) {
       cycle = c && c.b - c.a >= 1 ? { a: c.a, b: c.b } : null;
       if (playing && !rec) restart(); else render();
-      say(cycle ? 'Looping ' + barsText(cycle.a, cycle.b) + ' · × (or Esc) plays the whole song' : '');
+      const one = cycle && Math.ceil(cycle.b / 4) - Math.floor(cycle.a / 4) <= 1;
+      say(cycle ? 'Looping ' + (one ? 'bar ' + (Math.floor(cycle.a / 4) + 1) : barsText(cycle.a, cycle.b)) + ' · × (or Esc) plays the whole song' : '');
     }
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && cycle && app.View?.is('song') && !document.querySelector('dialog[open]')) { ev.preventDefault(); setCycle(null); } });
     grid.addEventListener('pointermove', ev => {
