@@ -168,8 +168,10 @@ export function initSong() {
     /* ---- drawing the arrangement ---- */
     const HEAD = () => (matchMedia('(max-width:899px)').matches ? 150 : 262); // phones: room for the track's buttons
     const ROW = () => (matchMedia('(max-width:899px)').matches ? 84 : 96); // track height, as in the CSS
+    let gridBeats = 0;
     function render() {
-      const beatsLen = Math.max(32 * 4, Math.ceil((Math.max(songBeats(), startAt) + 32) / 4) * 4);
+      const beatsLen = Math.max(32 * 4, Math.ceil((Math.max(songBeats(), startAt, playing ? nowBeat() : 0) + 32) / 4) * 4); // room past the end, and past a take still recording
+      gridBeats = beatsLen;
       const W = beatsLen * ppb;
       grid.style.setProperty('--head', HEAD() + 'px'); grid.style.setProperty('--w', W + 'px');
       grid.style.setProperty('--beat', ppb + 'px'); grid.style.setProperty('--bar', ppb * 4 + 'px');
@@ -1154,6 +1156,7 @@ export function initSong() {
         timeEl.textContent = barBeat(b); pos.textContent = (rec ? '● Recording · ' : '') + posText(b);
         placeHeads(b);
         const x = HEAD() + b * ppb; if ((follow || rec) && x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80; // Follow on (and always while recording): the view pages along
+        if (rec && b > gridBeats - 16) { render(); showRecBox(); } // a take running past the end: the timeline grows ahead of it, so the view can keep following
         if (rec) { const box = $('arr-recbox'); if (box) box.style.width = Math.max(2, (b - rec.from) * ppb) + 'px'; }
       }
       raf = requestAnimationFrame(draw);
@@ -1161,9 +1164,11 @@ export function initSong() {
     async function play() { if (busy || playing) return; busy = true; try { await start(false); } finally { busy = false; } }
     function stop() {
       if (!playing) return;
+      const wasRec = Boolean(rec);
       if (rec) finishRec();
       playing = false; clearInterval(timer); timer = 0; Engine.panic('loop');
       paint(); render();
+      if (wasRec) revealBeat(startAt); // after a take: back to its start (where the play line is), not left looking at the empty end
     }
     // after an edit while playing: carry on from about where you were, without moving your start marker
     async function restart() { const b = nowBeat(), keep = startAt; stop(); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
