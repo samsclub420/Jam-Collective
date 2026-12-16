@@ -1,4 +1,4 @@
-import { $ } from '../lib/dom.js';
+import { $, store } from '../lib/dom.js';
 import { Engine } from '../audio/engine.js';
 import { app } from './app.js';
 
@@ -15,16 +15,18 @@ export function initRefresh() {
   }
   $('refresh-btn').addEventListener('click', refresh);
   $('lag-refresh').addEventListener('click', refresh);
-  $('lag-x').addEventListener('click', () => { $('lag-warn').hidden = true; warned = Math.max(warned, lagMs() + 40); });
+  // Closing it means "got it": it stays closed, on this device, from now on (the delay still shows in the line at the
+  // bottom). It only comes back if the delay gets a lot worse than what you closed.
+  $('lag-x').addEventListener('click', () => { $('lag-warn').hidden = true; warned = Math.max(warned, lagMs()); store.set('lagSeen', warned); });
 
   // how late sound reaches your ears on this output, in ms
   const lagMs = () => { const c = Engine.ctx(); return c ? Math.round(((c.outputLatency || 0) + (c.baseLatency || 0)) * 1000) : 0; };
-  let warned = 0;
+  let warned = +store.get('lagSeen', 0) || 0;
   function check() {
     const c = Engine.ctx(); if (!c || c.state !== 'running') return;
     const ms = lagMs();
     if (ms < 120) { $('lag-warn').hidden = true; return; } // nothing you'd feel
-    if (ms <= warned) return; // already said (and closed), unless it got worse
+    if (warned && ms <= warned + 150) return; // you closed it already: only a much bigger delay is worth saying again
     $('lag-text').textContent = 'Your sound reaches the speakers about ' + ms + ' ms late. That’s the audio output: Bluetooth headphones or speakers hold it back. Wired headphones or the built-in speakers react straight away; after switching, tap Refresh.';
     $('lag-warn').hidden = false;
   }
@@ -48,6 +50,6 @@ export function initRefresh() {
       $('lag-warn').hidden = false;
     }
   }, 500);
-  navigator.mediaDevices?.addEventListener?.('devicechange', () => { warned = 0; setTimeout(check, 1200); }); // headphones in or out
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { setTimeout(check, 1200); }); // headphones in or out
   document.addEventListener('click', e => { if (e.target.closest?.('#loop-main-play,#song-play,#loop-main-rec')) setTimeout(check, 300); }, true);
 }

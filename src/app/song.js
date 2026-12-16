@@ -387,7 +387,7 @@ export function initSong() {
       const m = r ? { ...base, ...(r.mix || {}) } : base;
       return { ...m, vol: Math.sqrt(r ? r.gain ?? 1 : t.vol ?? 1) };
     }
-    const barsText = (a, b) => 'bars ' + (Math.floor(a / 4) + 1) + '–' + Math.max(Math.floor(a / 4) + 1, Math.ceil(b / 4));
+    const barsText = (a, b) => { const x = Math.floor(a / 4) + 1, y = Math.max(x, Math.ceil(b / 4)); return x === y ? 'bar ' + x : 'bars ' + x + '–' + y; };
     function openMix(t, r, rs, label) {
       mixing = { t, rs: rs || (r ? [r] : null) };
       $('smx-what').textContent = rs ? 'Mix just this section' : r ? 'Mix just this block' : 'Mix the whole track';
@@ -528,24 +528,112 @@ export function initSong() {
     /* ---- a section of one track: drag across it (⬚ Select section, or Shift-drag), then mix or mute just that stretch ---- */
     let range = null, rangeMode = false; // range: { t, a, b } in beats
     $('arr-range-btn').addEventListener('click', () => { rangeMode = !rangeMode; $('arr-range-btn').setAttribute('aria-pressed', String(rangeMode)); if (!rangeMode) range = null; say(rangeMode ? 'Drag across a track to pick the stretch you want to change.' : ''); render(); });
-    // cut the track's blocks at the section's edges, and give back the pieces inside it
+    /* The section you edit: a stretch of one track (⬚ Select section / Shift-drag), or, dragged along the ruler, the
+     * same stretch of every track. Like GarageBand: cut, copy, delete, close the gap, paste at the play line. */
+    const selTracks = () => (range ? [range.t] : cycle ? song.tracks : []);
+    const selSpan = () => (range ? { a: range.a, b: range.b } : cycle ? { a: cycle.a, b: cycle.b } : null);
+    // cut the blocks at the section's edges, and give back the pieces inside it
     function rangeBlocks() {
-      const { t, a, b } = range;
-      for (const r of [...t.regions]) { splitAt(t, r, a); }
-      for (const r of [...t.regions]) { splitAt(t, r, b); }
-      return t.regions.filter(r => r.start >= a - 1e-6 && regionEnd(r) <= b + 1e-6);
+      const sp = selSpan(); if (!sp) return [];
+      const out = [];
+      for (const t of selTracks()) {
+        for (const r of [...t.regions]) splitAt(t, r, sp.a);
+        for (const r of [...t.regions]) splitAt(t, r, sp.b);
+        out.push(...t.regions.filter(r => r.start >= sp.a - 1e-6 && regionEnd(r) <= sp.b + 1e-6));
+      }
+      return out;
     }
     function paintRange() {
-      const box = $('arr-range-tools'), on = Boolean(range) && song.tracks.includes(range?.t);
-      if (!on) range = null;
-      box.dataset.on = String(on && !playing);
+      if (range && !song.tracks.includes(range.t)) range = null;
+      const box = $('arr-range-tools'), on = Boolean(range) || (Boolean(cycle) && !sel);
+      box.dataset.on = String(on && !(playing && rec));
       $('arr-region-tools').dataset.hide = String(on);
+      paintEdit();
       if (!on) return;
-      const { t, a, b } = range, inside = t.regions.filter(r => r.start < b && regionEnd(r) > a);
-      $('arr-range-name').textContent = t.name + ' · ' + barsText(a, b);
-      $('rs-mix').disabled = $('rs-mute').disabled = !inside.length;
+      const { a, b } = selSpan(), ts = selTracks(), inside = ts.flatMap(t => t.regions.filter(r => r.start < b && regionEnd(r) > a));
+      $('arr-range-name').textContent = (range ? range.t.name : 'All tracks') + ' · ' + barsText(a, b);
+      $('rs-mix').hidden = !range;
+      for (const id of ['rs-mix', 'rs-mute', 'rs-cut', 'rs-copy', 'rs-del']) $(id).disabled = !inside.length;
+      $('rs-close').disabled = !ts.some(t => t.regions.some(r => r.start < b || regionEnd(r) > a)) ;
       $('rs-mute').textContent = inside.length && inside.every(r => r.muted && r.start >= a - 1e-6 && regionEnd(r) <= b + 1e-6) ? 'Unmute section' : 'Mute section';
+      $('rs-clear').textContent = range ? 'Clear' : 'Stop looping';
     }
+    // the part of block r that lies inside [a, b), as a new block (its sound lines up exactly with the original)
+    function pieceOf(t, r, a, b) {
+      const s0 = Math.max(r.start, a), e0 = Math.min(regionEnd(r), b); if (e0 - s0 < 1e-6) return null;
+      const c = JSON.parse(JSON.stringify(r)), cut = s0 - r.start;
+      c.id = newId(); c.start = s0; c.len = e0 - s0; c.offset = (r.offset || 0) + (t.kind === 'notes' ? cut : cut * spb());
+      if (cut > 1e-6) c.fin = 0; if (e0 < regionEnd(r) - 1e-6) c.fout = 0;
+      return c;
+    }
+    let clip = null; // { len, items: [{ tid, kind, role, name, sound, regions (starts from 0) }] }
+    function copySpan(tracks, a, b) {
+      const items = tracks.map(t => ({ tid: t.id, kind: t.kind, role: t.role, name: t.name, sound: t.sound,
+        regions: t.regions.map(r => pieceOf(t, r, a, b)).filter(Boolean).map(c => ({ ...c, start: c.start - a })) })).filter(i => i.regions.length);
+      if (!items.length) { say('There’s nothing there to copy.'); return false; }
+      clip = { len: b - a, items }; paintEdit();
+      return true;
+    }
+    function clearSpan(tracks, a, b) {
+      for (const t of tracks) {
+        for (const r of [...t.regions]) splitAt(t, r, a);
+        for (const r of [...t.regions]) splitAt(t, r, b);
+        t.regions = t.regions.filter(r => !(r.start >= a - 1e-6 && regionEnd(r) <= b + 1e-6));
+      }
+    }
+    function delSpan(close) {
+      const sp = selSpan(); if (!sp) return;
+      const ts = selTracks(), d = sp.b - sp.a, all = !range;
+      clearSpan(ts, sp.a, sp.b);
+      if (close) { // pull everything after the section back, so there's no gap
+        for (const t of ts) {
+          for (const r of t.regions) if (r.start >= sp.b - 1e-6) r.start -= d;
+          if (all) t.auto = (t.auto || []).filter(p => p.at < sp.a || p.at >= sp.b).map(p => (p.at >= sp.b ? { ...p, at: p.at - d } : p));
+        }
+        if (all) song.markers = song.markers.filter(m => m.at <= sp.a + 1e-6 || m.at >= sp.b).map(m => (m.at >= sp.b ? { ...m, at: m.at - d } : m)).filter((m, i, l) => l.findIndex(x => Math.abs(x.at - m.at) < 1e-6) === i);
+        if (all) cycle = null;
+      }
+      say(close ? 'Deleted ' + barsText(sp.a, sp.b) + ' and closed the gap · ⌘Z undoes' : 'Deleted ' + barsText(sp.a, sp.b) + ' · ⌘Z undoes');
+      commit();
+    }
+    function cutSpan() { const sp = selSpan(); if (sp && copySpan(selTracks(), sp.a, sp.b)) { delSpan(false); say('Cut ' + barsText(sp.a, sp.b) + ' · move the play line and ⌘V (Paste) to put it there'); } }
+    // Paste at the play line. One track copied, and a track of the same kind picked: it goes there. Otherwise each
+    // part goes back on the track it came from (made again if it's gone). What was there before is replaced.
+    function paste() {
+      if (!clip || rec) return;
+      const at = startAt, pickT = range?.t || sel?.t || null;
+      const fits = (t, i) => t && t.kind === i.kind && (t.kind === 'audio' || t.role === i.role);
+      for (const i of clip.items) {
+        let t = clip.items.length === 1 && fits(pickT, i) ? pickT : song.tracks.find(x => x.id === i.tid);
+        if (!t) { t = { id: newId(), name: i.name, kind: i.kind, role: i.role, sound: i.sound, vol: 1, pan: 0, muted: false, solo: false, armed: false, mix: {}, regions: [] }; song.tracks.push(t); i.tid = t.id; }
+        clearSpan([t], at, at + clip.len);
+        for (const r of i.regions) t.regions.push({ ...JSON.parse(JSON.stringify(r)), id: newId(), start: at + r.start });
+      }
+      say('Pasted at ' + barBeat(at) + ' · ⌘V again pastes the next copy right after');
+      sel = null; startAt = at + clip.len; commit(); revealBeat(startAt);
+    }
+    // ✂ Split at the play line: the selected block, or every block the line crosses (on the section's tracks, if one is picked)
+    function splitLine(at = startAt) {
+      if (rec) return;
+      const inside = (t, r) => at > r.start + 1e-6 && at < regionEnd(r) - 1e-6;
+      let n = 0;
+      if (sel && inside(sel.t, sel.r)) { const right = splitAt(sel.t, sel.r, at); if (right) { n = 1; sel = { t: sel.t, r: right }; } }
+      else for (const t of range ? [range.t] : song.tracks) for (const r of [...t.regions]) if (inside(t, r) && splitAt(t, r, at)) n++;
+      if (!n) { say('The play line isn’t inside a block. Put it where you want the cut (hover or click the ruler), then ✂ Split.'); return; }
+      say('Split ' + n + (n === 1 ? ' block' : ' blocks') + ' at ' + barBeat(at) + ' · ⌘Z undoes'); commit();
+    }
+    function paintEdit() {
+      $('arr-paste').hidden = !clip;
+      if (clip) $('arr-paste').textContent = 'Paste ' + (clip.len % 4 ? clip.len + (clip.len === 1 ? ' beat' : ' beats') : clip.len / 4 + (clip.len === 4 ? ' bar' : ' bars'));
+      $('arr-split').disabled = Boolean(rec);
+    }
+    $('arr-split').addEventListener('mousedown', e => e.preventDefault());
+    $('arr-split').addEventListener('click', () => splitLine());
+    $('arr-paste').addEventListener('click', () => paste());
+    $('rs-copy').addEventListener('click', () => { const sp = selSpan(); if (sp && copySpan(selTracks(), sp.a, sp.b)) say('Copied ' + barsText(sp.a, sp.b) + ' · move the play line and ⌘V (Paste) to put a copy there'); });
+    $('rs-cut').addEventListener('click', () => cutSpan());
+    $('rs-del').addEventListener('click', () => delSpan(false));
+    $('rs-close').addEventListener('click', () => delSpan(true));
     $('rs-mix').addEventListener('click', () => {
       if (!range) return; const label = barsText(range.a, range.b), t = range.t;
       const rs = rangeBlocks(); if (!rs.length) return;
@@ -553,10 +641,10 @@ export function initSong() {
       openMix(t, null, rs, label);
     });
     $('rs-mute').addEventListener('click', () => {
-      if (!range) return; const rs = rangeBlocks(); if (!rs.length) return;
+      if (!selSpan()) return; const rs = rangeBlocks(); if (!rs.length) return;
       const on = !rs.every(r => r.muted); rs.forEach(r => { r.muted = on; }); commit();
     });
-    $('rs-clear').addEventListener('click', () => { range = null; render(); });
+    $('rs-clear').addEventListener('click', () => { if (range) { range = null; render(); } else setCycle(null); });
     for (const [id, key] of [['rg-fin', 'fin'], ['rg-fout', 'fout']]) $(id).addEventListener('change', () => { if (!sel) return; sel.r[key] = +$(id).value; commit(); });
     $('rg-edit').addEventListener('click', () => sel && editNotes(sel.t, sel.r));
     $('rg-mix').addEventListener('click', () => sel && openMix(sel.t, sel.r));
@@ -609,6 +697,7 @@ export function initSong() {
       if (!rg) return;
       const ti = +lane.dataset.ti, t = song.tracks[ti], r = t?.regions.find(x => x.id === rg.dataset.rid); if (!r) return;
       ev.preventDefault();
+      if (ev.metaKey || ev.ctrlKey) { sel = { t, r }; splitLine(snapTo(beatAt(ev))); return; } // ⌘-click: the scissors
       sel = { t, r };
       const box = rg.getBoundingClientRect(), edge = Math.min(10, box.width / 4);
       const mode = box.right - ev.clientX <= edge ? 'len' : ev.clientX - box.left <= edge ? 'trim' : 'move';
@@ -620,6 +709,7 @@ export function initSong() {
     let scrub = null, rangeDrag = null, cycleDrag = null, cycle = null; // cycle: a section of the song that loops ({ a, b } in beats)
     function setCycle(c) {
       cycle = c && c.b - c.a >= 1 ? { a: c.a, b: c.b } : null;
+      if (cycle) { range = null; sel = null; } // the new section (every track) is what you edit now
       if (playing && !rec) restart(); else render();
       const one = cycle && Math.ceil(cycle.b / 4) - Math.floor(cycle.a / 4) <= 1;
       say(cycle ? 'Looping ' + (one ? 'bar ' + (Math.floor(cycle.a / 4) + 1) : barsText(cycle.a, cycle.b)) + ' · × (or Esc) plays the whole song' : '');
@@ -922,7 +1012,7 @@ export function initSong() {
         if (ci.textContent && app.looper?.state() === 'stopped') { ci.hidden = true; ci.textContent = ''; }
         timeEl.textContent = barBeat(b); pos.textContent = (rec ? '● Recording · ' : '') + posText(b);
         placeHeads(b);
-        const x = HEAD() + b * ppb; if (x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80;
+        const x = HEAD() + b * ppb; if (follow && x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80; // Follow on: the view pages along
         if (rec) { const box = $('arr-recbox'); if (box) box.style.width = Math.max(2, (b - rec.from) * ppb) + 'px'; }
       }
       raf = requestAnimationFrame(draw);
@@ -937,6 +1027,11 @@ export function initSong() {
     // after an edit while playing: carry on from about where you were, without moving your start marker
     async function restart() { const b = nowBeat(), keep = startAt; stop(); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
     playBtn.addEventListener('click', () => (playing ? stop() : play()));
+    // Follow: off, the view stays where you put it while the song plays; on, it pages along with the play line
+    let follow = store.get('songFollow', false) === true;
+    const paintFollow = () => { $('arr-follow').setAttribute('aria-pressed', String(follow)); $('arr-follow').textContent = follow ? 'Following' : 'Follow'; };
+    $('arr-follow').addEventListener('click', () => { follow = !follow; store.set('songFollow', follow); paintFollow(); });
+    paintFollow();
     $('song-home').addEventListener('click', () => { const was = playing && !rec; if (was) stop(); startAt = 0; render(); scroller.scrollLeft = 0; if (was) play(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
     function paint() {
@@ -1038,6 +1133,18 @@ export function initSong() {
       if (!app.View?.is('song') || typing || document.querySelector('dialog[open]')) return;
       const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
       if (mod && k === 'z') { e.preventDefault(); e.stopImmediatePropagation(); (e.shiftKey ? redo : undo)(); return; }
+      if (mod && !e.altKey && k === 't') { e.preventDefault(); e.stopImmediatePropagation(); splitLine(); return; }
+      if (mod && !e.altKey && (k === 'c' || k === 'x')) {
+        if (window.getSelection?.()?.toString()) return; // copying text on the page
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (sel && !range) { // the selected block
+          if (!copySpan([sel.t], sel.r.start, regionEnd(sel.r))) return;
+          if (k === 'x') { delSel(); say('Cut the block · ⌘V pastes it at the play line'); } else say('Copied the block · ⌘V pastes it at the play line');
+        } else if (selSpan()) { if (k === 'x') cutSpan(); else $('rs-copy').click(); }
+        return;
+      }
+      if (mod && !e.altKey && k === 'v' && clip) { e.preventDefault(); e.stopImmediatePropagation(); paste(); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !sel && selSpan()) { e.preventDefault(); e.stopImmediatePropagation(); delSpan(false); return; }
       if (mod && k === 'd' && sel) { e.preventDefault(); e.stopImmediatePropagation(); $('rg-dup').click(); return; }
       if (mod && k === 's') { e.preventDefault(); e.stopImmediatePropagation(); if (!saveBtn.disabled) saveBtn.click(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); e.stopImmediatePropagation(); delSel(); return; }

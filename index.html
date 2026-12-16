@@ -229,8 +229,14 @@
         <button type="button" id="arr-add-loop" class="action primary">＋ Add a loop</button>
         <button type="button" id="arr-add-track" class="action">＋ Empty track</button>
         <button type="button" id="arr-range-btn" class="action" aria-pressed="false" title="Drag across a track to pick a stretch of it (or hold Shift and drag)">⬚ Select section</button>
+        <button type="button" id="arr-split" class="action" title="Cut blocks in two at the play line (⌘T). ⌘-click a block to cut it right where you click.">✂ Split</button>
+        <button type="button" id="arr-paste" class="action" title="Paste at the play line (⌘V)" hidden>Paste</button>
         <div class="arr-region-tools arr-range-tools" id="arr-range-tools" data-on="false">
           <b id="arr-range-name"></b>
+          <button type="button" id="rs-cut" class="action" title="⌘X">Cut</button>
+          <button type="button" id="rs-copy" class="action" title="⌘C">Copy</button>
+          <button type="button" id="rs-del" class="action" title="Delete key: leaves a gap">Delete</button>
+          <button type="button" id="rs-close" class="action" title="Delete it and pull everything after it back to close the gap">Delete &amp; close gap</button>
           <button type="button" id="rs-mix" class="action">Mix…</button>
           <button type="button" id="rs-mute" class="action">Mute section</button>
           <button type="button" id="rs-clear" class="action">Clear</button>
@@ -250,6 +256,7 @@
         </div>
         <div class="arr-view">
           <label><span class="eyebrow">Snap</span><select id="arr-snap"><option value="4">Bar</option><option value="1">Beat</option><option value="0.25">1/16</option></select></label>
+          <button type="button" id="arr-follow" class="action arr-follow" aria-pressed="false" title="Scroll along with the play line while the song plays">Follow</button>
           <button type="button" id="arr-zout" class="song-round small" aria-label="Zoom out">−</button>
           <button type="button" id="arr-zin" class="song-round small" aria-label="Zoom in">+</button>
         </div>
