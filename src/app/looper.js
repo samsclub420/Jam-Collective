@@ -195,7 +195,7 @@ export function initLooper() {
         const at = takeTo; overdub = false; takeFrom = takeTo = null; finalize(at); update();
         $('room-notice').textContent = 'Take done: ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Press Record for another.';
       }
-      if (arec && c.currentTime >= arec.end + arec.lat + arec.tail + 0.06) finishAudio();
+      if (arec && c.currentTime >= arec.end + arec.lat + arec.tail + 0.06) { try { finishAudio(); } catch (e) { console.warn('Take:', e); arec = null; $('room-notice').textContent = 'That take didn’t work. Try again.'; update(); } } // never stops the loop's timing
       const end = (c.currentTime + 0.1 - origin) / period;
       if (end <= cursor) return;
       if (end - cursor > 2 && cursor >= 0) cursor = Math.floor(end - 0.1 / period); // fell behind (the tab slept): skip what was missed, don't play it all at once
@@ -775,11 +775,31 @@ export function initLooper() {
       if (arec) { arec = null; Input.capture(false); update(); return; } // during the count-in: cancel
       singNext = Date.now(); recordAudio();
     }
+    // Singing becomes notes in a worker beside the page, so the loop keeps perfect time while it's worked out
+    let singWorker = null, singReq = 0;
     function singToNotes(pcm, a) {
-      const grid = quant ? 1 / quant : 0;
+      const grid = quant ? 1 / quant : 0, sr = Engine.ctx().sampleRate, spb = 60 / a.bpm;
       // your key (if what you sang fits it) keeps the notes in it; otherwise the key you sang in is found
-      let notes = toNotes(pcm, Engine.ctx().sampleRate, 60 / a.bpm, grid, { key: app.key, scale: app.scales?.get(app.scale)?.[1] });
-      const info = notes.info || {};
+      const opts = { key: app.key, scale: app.scales?.get(app.scale)?.[1] };
+      $('room-notice').textContent = 'Turning what you sang into notes…';
+      const failed = err => { console.warn('Sing:', err); $('room-notice').textContent = 'Couldn’t turn that into notes. Try again, one clear note at a time.'; update(); };
+      try {
+        if (!singWorker && typeof Worker === 'function') singWorker = new Worker(new URL('../audio/sing-worker.js', import.meta.url), { type: 'module' });
+      } catch { singWorker = null; }
+      if (singWorker) {
+        const id = ++singReq;
+        const onMsg = e => {
+          if (e.data?.id !== id) return;
+          singWorker.removeEventListener('message', onMsg);
+          if (e.data.error) failed(e.data.error); else placeSung(e.data.notes, e.data.info || {}, a);
+        };
+        singWorker.addEventListener('message', onMsg);
+        singWorker.postMessage({ id, pcm, sr, spb, grid, opts }, [pcm.buffer]);
+        return;
+      }
+      setTimeout(() => { try { const n = toNotes(pcm, sr, spb, grid, opts); placeSung(n, n.info || {}, a); } catch (e) { failed(e); } }, 0); // no workers here: after this beat at least
+    }
+    function placeSung(notes, info, a) {
       const L = (a.bars || recBars) * 4;
       notes = notes.filter(x => x.b >= 0 && x.b < L).map(x => ({ ...x, d: Math.min(x.d, L - x.b) }));
       if (!notes.length) { $('room-notice').textContent = 'No notes heard. Sing (or hum) clearly into the mic, one note at a time.'; update(); return; }

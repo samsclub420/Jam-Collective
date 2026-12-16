@@ -159,7 +159,7 @@ export function toNotes(pcm, sr, spb, grid = 0.25, opts = {}) {
     let d = v - centre; if (Math.abs(Math.abs(d) - 12) < 0.7) d = 0; // an octave slip, not a new note
     const reattack = rms[f] > cur.peak * 0.2 && f > 2 && rms[f - 2] < cur.peak * 0.3 && rms[f] > rms[f - 2] * 2.2; // the same note, sung again
     if (Math.abs(d) > 0.75 || reattack) {
-      if (reattack || ++jump >= 3) { const at = reattack ? f : f - jump + 1; close(at); cur = { f: at, ps: reattack ? [v] : sm.slice(at, f + 1).filter(Boolean), peak: rms[f] }; jump = 0; }
+      if (reattack || ++jump >= 3) { const at = reattack ? f : f - jump + 1; close(at); cur = { f: at, ps: reattack ? [v] : Array.from(sm.slice(at, f + 1)).filter(Boolean), peak: rms[f] }; jump = 0; }
       continue;
     }
     jump = 0; cur.ps.push(v); cur.peak = Math.max(cur.peak, rms[f]);
