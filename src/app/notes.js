@@ -251,12 +251,13 @@ export function initNotes() {
     scroller.scrollLeft = Math.max(0, scroller.scrollLeft + (grid.getBoundingClientRect().left + b * pxBeat) - x);
   }
   {
-    let acc = 1, ax = null, rq = 0, g0 = 1;
+    let acc = 1, ax = null, rq = 0, g0 = 1, inGesture = false;
+    const PINCH_WHEEL = 0.04, PINCH_GAIN = 3; // a small spread of the fingers goes a long way
     const soon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; const f = acc; acc = 1; setZoom(zoom * f, ax); }); };
-    scroller.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); acc *= Math.exp(-ev.deltaY * 0.012); ax = ev.clientX; soon(); }, { passive: false });
-    scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); g0 = zoom; ax = ev.clientX; });
-    scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); acc = (g0 * ev.scale) / zoom; ax = ev.clientX ?? ax; soon(); });
-    scroller.addEventListener('gestureend', ev => ev.preventDefault());
+    scroller.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); if (inGesture) return; acc *= Math.exp(-ev.deltaY * PINCH_WHEEL); ax = ev.clientX; soon(); }, { passive: false }); // (in Safari the gesture events below do the zooming)
+    scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); inGesture = true; g0 = zoom; ax = ev.clientX; });
+    scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); acc = (g0 * Math.pow(ev.scale, PINCH_GAIN)) / zoom; ax = ev.clientX ?? ax; soon(); });
+    scroller.addEventListener('gestureend', ev => { ev.preventDefault(); inGesture = false; });
     dialog.addEventListener('keydown', ev => {
       if (!(ev.metaKey || ev.ctrlKey) || ev.altKey || !['=', '+', '-', '_'].includes(ev.key)) return;
       ev.preventDefault(); ev.stopPropagation(); setZoom(zoom * (ev.key === '-' || ev.key === '_' ? 1 / 1.5 : 1.5));

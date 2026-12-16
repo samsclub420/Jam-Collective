@@ -951,6 +951,7 @@ export function initSong() {
     /* ---- zoom: − / + buttons, ⌘= ⌘− ⌘0 (fit the song), and a two-finger pinch on the trackpad, centred on the pointer.
      * From a whole long song on screen down to slices of a beat. ---- */
     const ZMIN = 1.5, ZMAX = 360;
+    const PINCH_WHEEL = 0.04, PINCH_GAIN = 3; // how strongly a pinch zooms: a small spread of the fingers goes a long way
     function zoomAt(f, clientX) {
       const gr = grid.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
       const x = clientX ?? sr.left + HEAD() + (sr.width - HEAD()) / 2, b = Math.max(0, (x - gr.left - HEAD()) / ppb); // the beat under the pointer stays under it
@@ -966,11 +967,11 @@ export function initSong() {
     { // pinch: Chrome and Firefox send it as a wheel with Ctrl; Safari (and DuckDuckGo) as gesture events
       let acc = 1, ax = null, rq = 0;
       const soon = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; const f = acc; acc = 1; zoomAt(f, ax); }); };
-      scroller.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); acc *= Math.exp(-ev.deltaY * 0.012); ax = ev.clientX; soon(); }, { passive: false });
-      let g0 = 0;
-      scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); g0 = ppb; ax = ev.clientX; });
-      scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); acc = (g0 * ev.scale) / ppb; ax = ev.clientX ?? ax; soon(); });
-      scroller.addEventListener('gestureend', ev => ev.preventDefault());
+      scroller.addEventListener('wheel', ev => { if (!ev.ctrlKey) return; ev.preventDefault(); if (inGesture) return; acc *= Math.exp(-ev.deltaY * PINCH_WHEEL); ax = ev.clientX; soon(); }, { passive: false }); // (in Safari the gesture events below do the zooming)
+      let g0 = 0, inGesture = false;
+      scroller.addEventListener('gesturestart', ev => { ev.preventDefault(); inGesture = true; g0 = ppb; ax = ev.clientX; });
+      scroller.addEventListener('gesturechange', ev => { ev.preventDefault(); acc = (g0 * Math.pow(ev.scale, PINCH_GAIN)) / ppb; ax = ev.clientX ?? ax; soon(); });
+      scroller.addEventListener('gestureend', ev => { ev.preventDefault(); inGesture = false; });
     }
     $('arr-zin').addEventListener('click', () => zoom(1.4));
     $('arr-zout').addEventListener('click', () => zoom(1 / 1.4));
