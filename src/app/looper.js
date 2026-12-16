@@ -430,9 +430,9 @@ export function initLooper() {
       ab.hidden = !conn;
       ir.textContent = arec && !arec.sing ? (arec.live ? '● Recording audio' : 'Waiting for bar 1…') : '● Audio';
       const sg = $('sing-rec');
-      sg.textContent = arec && arec.sing ? (arec.live ? '♪ Listening…' : 'Waiting for bar 1…') : '♪ Sing';
+      sg.textContent = arec && arec.sing ? (arec.live ? '♪ Listening · tap to finish' : '♪ Get ready…') : '♪ Sing';
       sg.setAttribute('aria-pressed', String(Boolean(arec && arec.sing)));
-      sg.title = arec && arec.sing ? 'Tap to cancel' : 'Sing or hum a line: it becomes notes (the recording isn’t kept)';
+      sg.title = arec && arec.sing ? (arec.live ? 'Tap to finish: what you sang becomes notes' : 'Tap to cancel') : 'Sing or hum a line: it becomes notes (the recording isn’t kept)';
       ir.title = arec ? 'Tap to cancel the take' : conn ? 'Record one loop of audio from your input' : 'Connect an input, then record one loop of audio';
       $('lv-input-state').textContent = conn ? (Input.label() || 'Connected') : 'Not connected';
       ab.textContent = arec ? (arec.live ? '● Audio' : 'Wait…') : 'Rec audio';
@@ -752,14 +752,19 @@ export function initLooper() {
       const sing = singNext && Date.now() - singNext < 120000; singNext = 0; // a Sing take: your voice becomes notes, the audio isn't kept
       arec = { sing, bars: recBars, start, end: start + takeLen() * period, lat: Math.max(0, Input.latency() + nudge), bpm: 60 / period, live: false,
         tail: Math.min(0.5, takeLen() * period / 2) }; // notes still ringing at the end carry over into bar 1
-      $('room-notice').textContent = '';
+      $('room-notice').textContent = sing ? 'Sing after the 4-beat count-in: up to ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Tap ♪ again to finish early. Headphones help: then the mic only hears you.' : '';
       Input.capture(true);
       update();
     }
     // Sing: record one loop from the mic, like an audio take, then keep only the notes you sang (pitch, start, length)
     let singNext = 0;
     function recordSing() {
-      if (arec) { arec = null; Input.capture(false); update(); return; } // tap again to cancel
+      if (arec && arec.sing && arec.live) { // tap again while singing: finish now, and what you sang becomes notes
+        const now = ctx().currentTime;
+        arec.end = Math.max(arec.start + 0.6, Math.min(arec.end, now)); arec.tail = 0.05;
+        $('room-notice').textContent = 'Turning what you sang into notes…'; update(); return;
+      }
+      if (arec) { arec = null; Input.capture(false); update(); return; } // during the count-in: cancel
       singNext = Date.now(); recordAudio();
     }
     function singToNotes(pcm, a) {

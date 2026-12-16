@@ -282,7 +282,8 @@ export function initNotes() {
   function placeHead(follow) {
     const ph = $('notes-ph'); if (!ph) return;
     const p0 = ext ? (ext.position?.() ?? null) : app.looper.position(), p = p0 == null ? null : p0 % beats; // a shorter track repeats: show where in it
-    const idle = p == null, at = idle ? (cursorBeat != null && !ext ? cursorBeat : range ? range.a : 0) : p;
+    const stopped = ext ? !ext.playing?.() : app.looper.state() === 'stopped';
+    const idle = p == null || stopped, at = idle ? (cursorBeat != null && !ext ? cursorBeat : range ? range.a : 0) : p;
     ph.classList.toggle('idle', idle); ph.style.left = at * pxBeat + 'px';
     if (follow && !idle && !drag) {
       const x = at * pxBeat, L = scroller.scrollLeft, w = scroller.clientWidth - 64;
