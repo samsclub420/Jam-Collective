@@ -38,7 +38,10 @@ export function initSong() {
     let song = blank(), dirty = false;
     const pcms = new Map(); // aid -> Float32Array
     let ppb = store.get('arrZoom', 22); // pixels per beat
-    let snap = +store.get('arrSnap', 4) || 4;
+    // Snap: 0 = Smart (finer as you zoom in: about one grid line every 8 px), -1 = Off (anywhere), else a step in beats.
+    // Hold ⌘ (Ctrl) while you drag, or ⌘-click to cut, to go off the grid for that move.
+    let snap = store.get('arrSnap2', null) ?? 0; if (![0, -1, 4, 1, 0.5, 0.25].includes(+snap)) snap = 0; snap = +snap;
+    let freeNow = false;
     let startAt = 0; // beats: where Play and Record start
     let sel = null; // { t, r } the selected block
     let src = store.get('songSrc', Input.connected() ? 'audio' : 'pads') === 'pads' ? 'pads' : 'audio';
@@ -387,7 +390,12 @@ export function initSong() {
       const m = r ? { ...base, ...(r.mix || {}) } : base;
       return { ...m, vol: Math.sqrt(r ? r.gain ?? 1 : t.vol ?? 1) };
     }
-    const barsText = (a, b) => { const x = Math.floor(a / 4) + 1, y = Math.max(x, Math.ceil(b / 4)); return x === y ? 'bar ' + x : 'bars ' + x + '–' + y; };
+    const barsText = (a, b) => {
+      if (Math.abs(a % 4) > 1e-6 || Math.abs(b % 4) > 1e-6) return barBeatFine(a) + '–' + barBeatFine(b); // off the bar lines: bar.beat, like 2.3–3.1½
+      const x = Math.floor(a / 4) + 1, y = Math.max(x, Math.ceil(b / 4)); return x === y ? 'bar ' + x : 'bars ' + x + '–' + y;
+    };
+    const barBeatFine = b => { const bar = Math.floor(b / 4 + 1e-9), beat = b - bar * 4, w = Math.floor(beat + 1e-9), f = beat - w;
+      return (bar + 1) + '.' + (w + 1) + (f < 1e-6 ? '' : Math.abs(f - 0.5) < 1e-6 ? '½' : Math.abs(f - 0.25) < 1e-6 ? '¼' : Math.abs(f - 0.75) < 1e-6 ? '¾' : '+' + Math.round(f * 100) + '%'); };
     function openMix(t, r, rs, label) {
       mixing = { t, rs: rs || (r ? [r] : null) };
       $('smx-what').textContent = rs ? 'Mix just this section' : r ? 'Mix just this block' : 'Mix the whole track';
@@ -665,16 +673,22 @@ export function initSong() {
 
     /* ---- dragging blocks: move (also to another track of the same kind), stretch, trim; ⌥ copies ---- */
     let drag = null;
-    const snapTo = b => Math.round(b / snap) * snap;
+    const step = () => (freeNow || snap < 0 ? 0 : snap > 0 ? snap : [4, 1, 0.5, 0.25, 0.125].find(g => g * ppb < 8 * 2 && g * ppb >= 8) || (ppb * 0.125 >= 8 ? 0.125 : 4));
+    const fine = b => Math.round(b * 256) / 256; // off the grid: still a clean number (1/256 of a beat)
+    const snapTo = b => { const g = step(); return g ? Math.round(b / g) * g : fine(b); };
+    const floorTo = b => { const g = step(); return g ? Math.floor(b / g + 1e-9) * g : fine(b); };
+    const ceilTo = b => { const g = step(); return g ? Math.ceil(b / g - 1e-9) * g : fine(b); };
+    const minLen = () => step() || 1 / 32;
     grid.addEventListener('pointerdown', ev => {
       if (ev.button !== 0 || rec) return;
       if (ev.target.closest('.arr-head,.arr-corner')) return;
+      freeNow = ev.metaKey || ev.ctrlKey;
       const rg = ev.target.closest('.arr-rg'), lane = ev.target.closest('.arr-lane');
       document.activeElement?.blur?.(); // so Space plays straight after
       if (lane && (rangeMode || ev.shiftKey) && !ev.target.closest('.arr-auto-hit,.arr-auto-pt')) {
         ev.preventDefault();
         const t = song.tracks[+lane.dataset.ti]; if (!t) return;
-        const a = Math.max(0, Math.floor(beatAt(ev) / snap) * snap);
+        const a = Math.max(0, floorTo(beatAt(ev)));
         range = { t, a, b: a }; sel = null; rangeDrag = { t, a0: a };
         try { grid.setPointerCapture(ev.pointerId); } catch {}
         render(); return;
@@ -708,18 +722,19 @@ export function initSong() {
     });
     let scrub = null, rangeDrag = null, cycleDrag = null, cycle = null; // cycle: a section of the song that loops ({ a, b } in beats)
     function setCycle(c) {
-      cycle = c && c.b - c.a >= 1 ? { a: c.a, b: c.b } : null;
+      cycle = c && c.b - c.a >= 1 / 64 ? { a: c.a, b: c.b } : null;
       if (cycle) { range = null; sel = null; } // the new section (every track) is what you edit now
       if (playing && !rec) restart(); else render();
       const one = cycle && Math.ceil(cycle.b / 4) - Math.floor(cycle.a / 4) <= 1;
-      say(cycle ? 'Looping ' + (one ? 'bar ' + (Math.floor(cycle.a / 4) + 1) : barsText(cycle.a, cycle.b)) + ' · × (or Esc) plays the whole song' : '');
+      say(cycle ? 'Looping ' + (one && cycle.a % 4 === 0 && cycle.b % 4 === 0 ? 'bar ' + (Math.floor(cycle.a / 4) + 1) : barsText(cycle.a, cycle.b)) + ' · × (or Esc) plays the whole song' : '');
     }
     document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && cycle && app.View?.is('song') && !document.querySelector('dialog[open]')) { ev.preventDefault(); setCycle(null); } });
     grid.addEventListener('pointermove', ev => {
-      if (cycleDrag) { // marking a loop section along the ruler (whole beats, at least one)
+      freeNow = ev.metaKey || ev.ctrlKey; // ⌘ held: off the grid
+      if (cycleDrag) { // marking a section along the ruler: on the snap grid (⌘ for anywhere)
         if (!cycleDrag.live && Math.abs(ev.clientX - cycleDrag.x0) < 6) return;
         cycleDrag.live = true;
-        const b = beatAt(ev), lo = Math.max(0, Math.floor(Math.min(cycleDrag.a0, b))), hi = Math.max(lo + 1, Math.ceil(Math.max(cycleDrag.a0, b)));
+        const b = beatAt(ev), lo = Math.max(0, floorTo(Math.min(cycleDrag.a0, b))), hi = Math.max(lo + minLen(), ceilTo(Math.max(cycleDrag.a0, b)));
         cycleDrag.r = { a: lo, b: hi };
         let cy = grid.querySelector('.arr-cycle.preview');
         if (!cy) { cy = el('div', 'arr-cycle preview'); $('arr-ruler').append(cy); }
@@ -735,7 +750,7 @@ export function initSong() {
       }
       if (rangeDrag) {
         const x = beatAt(ev), a0 = rangeDrag.a0;
-        range = x >= a0 ? { t: rangeDrag.t, a: a0, b: Math.max(a0 + snap, Math.ceil(x / snap) * snap) } : { t: rangeDrag.t, a: Math.floor(x / snap) * snap, b: a0 + snap };
+        range = x >= a0 ? { t: rangeDrag.t, a: a0, b: Math.max(a0 + minLen(), ceilTo(x)) } : { t: rangeDrag.t, a: Math.max(0, floorTo(x)), b: a0 + minLen() };
         const hl = grid.querySelector('.arr-range'); if (hl) { hl.style.left = range.a * ppb + 'px'; hl.style.width = (range.b - range.a) * ppb + 'px'; }
         $('arr-range-name').textContent = range.t.name + ' · ' + barsText(range.a, range.b);
         return;
@@ -754,10 +769,10 @@ export function initSong() {
         const to = Math.max(0, Math.min(song.tracks.length - 1, drag.ti + Math.round(dy / ROW()))), tt = song.tracks[to];
         if (tt !== drag.t && tt.kind === t.kind && (t.kind === 'audio' || tt.role === t.role)) { drag.t.regions = drag.t.regions.filter(x => x !== r); tt.regions.push(r); drag.t = tt; sel = { t: tt, r }; }
       } else if (drag.mode === 'len') {
-        r.len = Math.max(snap, snapTo(o.start + o.len + db) - o.start);
+        r.len = Math.max(minLen(), snapTo(o.start + o.len + db) - o.start);
       } else { // the front: the end stays put
         const minStart = t.kind === 'audio' ? o.start - o.offset / spb() : 0;
-        const ns = Math.max(Math.max(0, minStart), Math.min(o.start + o.len - snap, snapTo(o.start + db)));
+        const ns = Math.max(Math.max(0, minStart), Math.min(o.start + o.len - minLen(), snapTo(o.start + db)));
         const d = ns - o.start;
         r.start = ns; r.len = o.len - d; r.offset = o.offset + (t.kind === 'notes' ? d : d * spb());
       }
@@ -770,7 +785,7 @@ export function initSong() {
         if (d.was) restart(); else render(); // a click: the start moved there
         return;
       }
-      if (rangeDrag) { rangeDrag = null; if (range && range.b - range.a < snap) range.b = range.a + snap; render(); return; }
+      if (rangeDrag) { rangeDrag = null; if (range && range.b - range.a < minLen()) range.b = range.a + minLen(); render(); return; }
       if (scrub) { const was = scrub.was; scrub = null; render(); if (was) play(); return; } // carry on from where you let go
       if (!drag) return; const d = drag; drag = null; if (d.live) commit(); else render();
     };
@@ -857,7 +872,7 @@ export function initSong() {
     $('arr-faster').addEventListener('click', () => setBpm(song.bpm + 1));
     $('arr-bpm').addEventListener('click', () => { const v = prompt('Song tempo (BPM)', String(song.bpm)); if (v && +v > 0) setBpm(+v); });
     $('arr-snap').value = String(snap);
-    $('arr-snap').addEventListener('change', () => { snap = +$('arr-snap').value; store.set('arrSnap', snap); });
+    $('arr-snap').addEventListener('change', () => { snap = +$('arr-snap').value; store.set('arrSnap2', snap); });
     const zoom = f => { const mid = (scroller.scrollLeft + scroller.clientWidth / 2 - HEAD()) / ppb; ppb = Math.max(6, Math.min(80, ppb * f)); store.set('arrZoom', ppb); render(); scroller.scrollLeft = Math.max(0, HEAD() + mid * ppb - scroller.clientWidth / 2); };
     $('arr-zin').addEventListener('click', () => zoom(1.4));
     $('arr-zout').addEventListener('click', () => zoom(1 / 1.4));
@@ -1012,7 +1027,7 @@ export function initSong() {
         if (ci.textContent && app.looper?.state() === 'stopped') { ci.hidden = true; ci.textContent = ''; }
         timeEl.textContent = barBeat(b); pos.textContent = (rec ? '● Recording · ' : '') + posText(b);
         placeHeads(b);
-        const x = HEAD() + b * ppb; if (follow && x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80; // Follow on: the view pages along
+        const x = HEAD() + b * ppb; if ((follow || rec) && x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80; // Follow on (and always while recording): the view pages along
         if (rec) { const box = $('arr-recbox'); if (box) box.style.width = Math.max(2, (b - rec.from) * ppb) + 'px'; }
       }
       raf = requestAnimationFrame(draw);
