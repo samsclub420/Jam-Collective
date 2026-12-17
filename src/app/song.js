@@ -1561,7 +1561,17 @@ export function initSong() {
     }
 
     /* ---- tempo, snap, zoom, tracks ---- */
-    const setBpm = v => { song.bpm = Math.max(40, Math.min(240, Math.round(v))); commit(); fitAll(); }; // and the recordings follow
+    /* The song's tempo: the one at the top. Every track moves with it, together: notes follow its beat, recordings are
+     * stretched to it, and a track with its own tempo (Mix → Speed) keeps the same difference. Recordings re-fit a moment
+     * after the last click. */
+    let bpmT = 0;
+    const setBpm = v => {
+      const b = Math.max(40, Math.min(240, Math.round(v))); if (b === song.bpm) return;
+      const was = song.bpm; song.bpm = b; commit();
+      const own = song.tracks.flatMap(t => t.regions).filter(r => (r.events ? r.q > 0 && Math.abs(r.q - 1) > 1e-3 : Math.abs((r.play > 0 ? r.play : r.bpm > 0 ? r.bpm : song.bpm) - tbpm(r)) > 0.05)).length; // tracks not in time with it
+      say('Song tempo ' + b + ' BPM (' + (b > was ? 'faster' : 'slower') + '): every track moves with it' + (own ? ', and the ' + (own === 1 ? 'one' : own) + ' with ' + (own === 1 ? 'its' : 'their') + ' own tempo keep' + (own === 1 ? 's' : '') + ' the same difference.' : '.'));
+      clearTimeout(bpmT); bpmT = setTimeout(() => fitAll(), 400);
+    };
     $('arr-slower').addEventListener('click', () => setBpm(song.bpm - 1));
     $('arr-faster').addEventListener('click', () => setBpm(song.bpm + 1));
     $('arr-bpm').addEventListener('click', () => askText({ el: $('arr-bpm'), title: 'Tempo (BPM)', value: String(song.bpm), type: 'number', onSave: v => { if (+v > 0) setBpm(+v); } }));
