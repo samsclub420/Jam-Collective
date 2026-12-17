@@ -1572,6 +1572,47 @@ export function initSong() {
       say('Song tempo ' + b + ' BPM (' + (b > was ? 'faster' : 'slower') + '): every track moves with it' + (own ? ', and the ' + (own === 1 ? 'one' : own) + ' with ' + (own === 1 ? 'its' : 'their') + ' own tempo keep' + (own === 1 ? 's' : '') + ' the same difference.' : '.'));
       clearTimeout(bpmT); bpmT = setTimeout(() => fitAll(), 400);
     };
+    // Check: listen to every track (keys, pads, bass, recordings) for the tempo it really plays at, say which aren't in
+    // time with the song, and offer to fit them all to it at once
+    async function checkTracks() {
+      if (rec) return; const btn = $('arr-tempo-check'); btn.disabled = true; say('Listening to every track…');
+      await new Promise(x => setTimeout(x, 30));
+      const rows = [], off = [];
+      try {
+        for (const t of song.tracks) {
+          let shown = null, unsure = 0;
+          for (const r of t.regions) {
+            if (r.muted) continue;
+            let res = null;
+            if (r.events) { if (r.events.length) res = findTempoFromNotes(notesHits(r), soundsAt(r)); }
+            else { const pcm = pcms.get(r.src || r.aid); if (pcm) res = findTempo(pcm, r.sr, playOf(r)); }
+            await new Promise(x => setTimeout(x, 0));
+            if (!res || res.sure < 0.3) { unsure++; continue; }
+            let now; // the tempo it sounds at now
+            if (r.events) now = res.bpm; else { r.play = res.bpm; now = res.bpm / fitOf(r); }
+            if (Math.abs(now - song.bpm) / song.bpm > 0.015) { off.push({ t, r, now }); if (!shown || Math.abs(now - song.bpm) > Math.abs(shown - song.bpm)) shown = now; }
+            else if (r.events) delete r.q; // it is in time after all
+          }
+          if (!t.regions.length) continue;
+          rows.push(t.name + ': ' + (shown ? 'about ' + Math.round(shown) : unsure === t.regions.length ? 'no steady beat' : 'in time'));
+        }
+      } finally { btn.disabled = false; }
+      persist();
+      if (!off.length) { say('Every track is in time with the song’s ' + song.bpm + ' BPM. ' + rows.join(' · ')); return; }
+      const n = new Set(off.map(o => o.t)).size;
+      say(rows.join(' · '));
+      const ok = await askYes(rows.join(' · ') + '\n\n' + n + (n === 1 ? ' track isn’t' : ' tracks aren’t') + ' in time with the song’s ' + song.bpm + ' BPM. Fit ' + (n === 1 ? 'it' : 'them') + ' to the song?', { yes: 'Fit ' + (n === 1 ? 'it' : 'them all'), no: 'Leave as is' });
+      if (!ok) return;
+      const list = [];
+      for (const { r, now } of off) {
+        if (r.events) { scaleNotes(r, now / song.bpm); delete r.q; } // spread or squeezed onto the song's beat
+        else { const P = playOf(r); retempo(r, P); delete r.fit; } // stretched from its real tempo to the song's
+        list.push(r);
+      }
+      makeRoom(list); commit(); fitAll();
+      say('Fitted ' + n + (n === 1 ? ' track' : ' tracks') + ' to ' + song.bpm + ' BPM. If one starts a little early or late, drag its block into place.');
+    }
+    $('arr-tempo-check').addEventListener('click', checkTracks);
     $('arr-slower').addEventListener('click', () => setBpm(song.bpm - 1));
     $('arr-faster').addEventListener('click', () => setBpm(song.bpm + 1));
     $('arr-bpm').addEventListener('click', () => askText({ el: $('arr-bpm'), title: 'Tempo (BPM)', value: String(song.bpm), type: 'number', onSave: v => { if (+v > 0) setBpm(+v); } }));

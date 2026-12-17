@@ -1793,7 +1793,7 @@ body[data-view="song"] .beat-dots{display:none}
 /* a yes/no question on the page (the browser's own pop-up would end full screen) */
 .ask-yes{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(0,0,0,.45);padding:16px}
 .ask-yes-box{max-width:420px;width:100%;padding:18px 20px;border:1px solid var(--line-2);border-radius:18px;background:#1b1b1d;box-shadow:0 20px 60px rgba(0,0,0,.6)}
-.ask-yes-box p{margin:0 0 14px;font:500 15px/1.45 var(--sans);color:var(--text)}
+.ask-yes-box p{margin:0 0 14px;font:500 15px/1.45 var(--sans);color:var(--text);white-space:pre-line}
 .ask-yes-row{display:flex;justify-content:flex-end;gap:8px}
 .ask-yes-row .action{min-height:38px;padding:0 16px}
 .ask-yes-row .action.danger{background:#E86A50;border-color:#E86A50;color:#fff}
@@ -1807,3 +1807,5 @@ body[data-view="song"] .beat-dots{display:none}
 /* a selected mark or section name */
 .arr-pin.sel{box-shadow:0 0 0 2px #6FD1C4;background:rgba(111,209,196,.3)}
 .arr-mark.sel{box-shadow:0 0 0 2px var(--accent);background:rgba(217,188,140,.3)}
+
+.arr-tempo .action.small{padding:5px 10px;font-size:12px;min-height:0}
