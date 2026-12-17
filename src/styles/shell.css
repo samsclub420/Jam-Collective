@@ -1797,3 +1797,5 @@ body[data-view="song"] .beat-dots{display:none}
 .ask-yes-row{display:flex;justify-content:flex-end;gap:8px}
 .ask-yes-row .action{min-height:38px;padding:0 16px}
 .ask-yes-row .action.danger{background:#E86A50;border-color:#E86A50;color:#fff}
+.smx-speed-btns{flex-wrap:wrap;gap:6px}
+.smx-speed [hidden]{display:none}

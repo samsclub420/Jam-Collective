@@ -556,6 +556,16 @@
       <p class="note-small" id="smx-tune-note"></p>
       <button type="button" class="action" id="smx-vocal">✦ Vocal preset<small> a clean starting sound</small></button>
     </div>
+    <div class="smx-col smx-speed"><span class="mx-title">Speed</span>
+      <p class="note-small" id="smx-speed-now"></p>
+      <div class="smx-steps smx-speed-btns">
+        <button type="button" class="action" data-speed="0.5" title="Half as fast">½×</button>
+        <button type="button" class="action" data-speed="0.95" data-speed-a title="5% slower">−5%</button>
+        <button type="button" class="action" data-speed="1.05" data-speed-a title="5% faster">+5%</button>
+        <button type="button" class="action" data-speed="2" title="Twice as fast">2×</button>
+      </div>
+      <button type="button" class="action" data-speed="0" data-speed-a title="Back in time with the song">In time</button>
+    </div>
     <div class="smx-col smx-amp" id="smx-amp"><span class="mx-title">Amp</span>
       <button type="button" class="action smx-comp" id="smx-amp-on" aria-pressed="false">Amp <small>play this recording through an amp</small></button>
       <div class="amp-presets" id="smx-amp-presets" role="group" aria-label="Amp sound"></div>

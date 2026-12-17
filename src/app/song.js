@@ -84,7 +84,7 @@ export function initSong() {
           ...(r.amp && r.amp.on ? { amp: cleanAmp(r.amp) } : {}),
           ...(Array.isArray(r.edits) && r.edits.length ? { edits: r.edits.filter(e => e && Number.isFinite(e.a) && Number.isFinite(e.b) && Number.isFinite(e.d) && e.d).map(e => ({ a: +e.a, b: +e.b, d: Math.max(-24, Math.min(24, Math.round(e.d))) })) } : {}),
           ...(t.kind === 'notes' ? { loopLen: r.loopLen > 0 ? r.loopLen : r.len, events: (r.events || []).filter(e => e && Number.isFinite(e.b) && Number.isInteger(e.n)).map(copyEv) }
-            : { aid: String(r.aid || ''), sr: +r.sr || 48000, bpm: +r.bpm > 0 ? +r.bpm : s.bpm, ...(+r.fit > 0 ? { fit: +r.fit } : {}) }) })) }));
+            : { aid: String(r.aid || ''), sr: +r.sr || 48000, bpm: +r.bpm > 0 ? +r.bpm : s.bpm, ...(+r.fit > 0 ? { fit: +r.fit } : {}), ...(+r.speed > 0 && Math.abs(r.speed - 1) > 1e-3 ? { speed: +r.speed } : {}) }) })) }));
       return s;
     }
     const snapshot = () => JSON.stringify({ bpm: song.bpm, tracks: song.tracks, markers: song.markers, pins: song.pins });
@@ -107,7 +107,7 @@ export function initSong() {
 
     /* ---- the shape of the song ---- */
     const spb = () => 60 / song.bpm;
-    const tbpm = r => (r.bpm > 0 ? r.bpm : song.bpm);        // the tempo a take was recorded at
+    const tbpm = r => (r.bpm > 0 ? r.bpm : song.bpm) / (r.speed > 0 ? r.speed : 1); // the tempo a take was recorded at (and its own speed: 2 = twice as fast)
     const tk = r => 60 / tbpm(r);                            // seconds per beat in the take itself
     const fitOf = r => tbpm(r) / song.bpm;                   // how long it plays now, against its own length (stretched)
     function takeBeats(r) { const p = pcms.get(r.src || r.aid); return p ? p.length / r.sr / tk(r) : 0; } // one pass of a take, in beats (the same at any tempo)
@@ -571,8 +571,38 @@ export function initSong() {
       const m = mixNow();
       mixDlg.querySelectorAll('.smx-row[data-k]').forEach(row => { const k = row.dataset.k, inp = row.querySelector('input'); if (document.activeElement !== inp) inp.value = String(m[k]); row.querySelector('b').textContent = fmtMix[k](+inp.value); });
       $('smx-comp').setAttribute('aria-pressed', String(Boolean(m.comp)));
-      paintPitch(); paintAmpMix();
+      paintPitch(); paintAmpMix(); paintSpeed();
     }
+    /* ---- Mix → Speed: one track (or block, or section) faster or slower than the rest. Recordings keep their pitch
+     * (time-stretched from the original); notes are simply played in half or double time. The block grows or shrinks
+     * to hold the same playing, and whatever it then covers on its track makes room. ---- */
+    function setSpeed(mult) {
+      if (!mixing) return; const audio = mixing.t.kind === 'audio';
+      if (audio) {
+        applyPitch(r => {
+          const s0 = r.speed > 0 ? r.speed : 1, s1 = Math.max(0.25, Math.min(4, +(mult === 0 ? 1 : s0 * mult).toFixed(4)));
+          r.len = r.len * s0 / s1; if (Math.abs(s1 - 1) < 1e-3) delete r.speed; else r.speed = s1;
+        }, 'Changing the speed…', list => makeRoom(list)).then(paintSpeed);
+      } else {
+        const list = targets(); if (!list.length || mult === 0) return;
+        for (const r of list) {
+          for (const e of r.events) { e.b = +(e.b / mult).toFixed(4); if (e.d !== undefined) e.d = +(e.d / mult).toFixed(4); }
+          r.loopLen = r.loopLen / mult; r.len = r.len / mult; r.offset = (r.offset || 0) / mult;
+        }
+        makeRoom(list); commit(); paintSpeed();
+      }
+    }
+    mixDlg.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => setSpeed(+b.dataset.speed)));
+    function paintSpeed() {
+      if (!mixing) return; const audio = mixing.t.kind === 'audio', r = targets()[0];
+      mixDlg.querySelectorAll('[data-speed-a]').forEach(b => { b.hidden = !audio; });
+      if (!r) { $('smx-speed-now').textContent = ''; return; }
+      const sp = r.speed > 0 ? r.speed : 1;
+      $('smx-speed-now').textContent = audio
+        ? (Math.abs(sp - 1) < 1e-3 ? 'In time with the song' : Math.round(sp * 100) + '% speed') + ' · recorded at ' + Math.round(r.bpm || song.bpm) + ' BPM'
+        : 'Half or double time: the notes play twice as slow, or twice as fast';
+    }
+
     /* ---- Mix → Amp: re-amp a recorded take (rendered from the original, which is kept) ---- */
     $('smx-amp-presets').replaceChildren(...Object.entries(AMP_PRESETS).map(([id, pr]) => { const b = el('button', null, pr.name); b.type = 'button'; b.dataset.preset = id; b.addEventListener('click', () => setAmp({ ...pr, on: true })); return b; }));
     $('smx-amp-knobs').replaceChildren(...AMP_KNOBS.map(([k, name]) => {
@@ -623,7 +653,7 @@ export function initSong() {
       const tune = r.tune?.on ? { key: r.tune.key, scale: r.tune.scale, amount: r.tune.amount, speed: r.tune.speed } : null;
       const edits = (r.edits || []).filter(e => e.d), amp = r.amp?.on ? cleanAmp(r.amp) : null;
       const f = +fitOf(r).toFixed(4), fit = Math.abs(f - 1) > 0.002;
-      if (fit) r.fit = song.bpm; else delete r.fit; // the tempo the playing version is fitted to
+      if (fit) r.fit = song.bpm; else delete r.fit; // the song tempo the playing version was made for
       if (!r.semi && !tune && !edits.length && !amp && !fit) { r.aid = r.src; return; }
       const key = r.src + '|' + (r.semi || 0) + '|' + JSON.stringify(tune) + '|' + JSON.stringify(edits) + '|' + JSON.stringify(amp) + '|' + (fit ? f : 1);
       if (tuneCache.has(key) && pcms.has(tuneCache.get(key))) { r.aid = tuneCache.get(key); return; }
@@ -635,7 +665,7 @@ export function initSong() {
     }
     /* Recordings follow the song's tempo: any take not yet fitted to it is stretched (from its original) to match.
      * Runs after a tempo change, and when a song opens at a tempo its takes weren't fitted to. */
-    const fittedTo = r => (r.fit > 0 ? r.fit : tbpm(r));
+    const fittedTo = r => (r.fit > 0 ? r.fit : tbpm(r)); // the song tempo its playing version was made for (unstretched: the tempo it's in time at)
     let fitting = 0;
     async function fitAll(quiet) {
       const job = ++fitting;
@@ -659,7 +689,7 @@ export function initSong() {
       return levelTake(out, sr, -4 + (a.volume - 6.5) * 2); // the Volume knob, around the level every take sits at
     }
     let pitchJob = 0;
-    async function applyPitch(change, msg = 'Working on the pitch…') {
+    async function applyPitch(change, msg = 'Working on the pitch…', after) {
       const list = targets(); if (!list.length) return;
       list.forEach(change);
       paintPitch();
@@ -671,6 +701,7 @@ export function initSong() {
         $('smx-busy').textContent = 'Done';
         setTimeout(() => { if ($('smx-busy').textContent === 'Done') $('smx-busy').textContent = ''; }, 1400);
       }
+      after?.(list);
       commit();
     }
     mixDlg.querySelectorAll('[data-semi]').forEach(b => b.addEventListener('click', () => {
