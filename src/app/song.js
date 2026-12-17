@@ -38,7 +38,7 @@ export function initSong() {
     const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
     const say = (m, err) => { status.textContent = m || ''; status.dataset.err = err ? '1' : '0'; };
     const tempoOf = l => l.bpm || l.audioBpm || 90; // a loop's tempo (its recordings are fitted to it)
-    const copyEv = e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}) });
+    const copyEv = e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}), ...(e.v > 0 && e.v <= 127 ? { v: Math.round(e.v) } : {}) }); // v: how hard (1–127; none = 105)
 
     /* ---- state ---- */
     const blank = () => ({ id: null, name: 'Untitled song', bpm: Math.round(app.metro?.tempo?.() || 100), tracks: [], markers: [], pins: [] });
@@ -1925,8 +1925,8 @@ export function initSong() {
               if (e.b >= P) continue;
               const lb = k * P + e.b; if (lb < lf - 1e-9 || lb >= lt) continue;
               const beat = r.start - off + lb, at = at0 + beat * s;
-              if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, at, g, chOf(t, r));
-              else Engine.synthAt(e.k, Math.max(0, Math.min(127, e.n + (r.semi || 0))), 105, at, Math.max(0.05, Math.min((e.d ?? 0.5) * s, (regionEnd(r) - beat) * s, limit - beat * s)), g, chOf(t, r));
+              if (e.r === 'drums') Engine.drumAt(e.k, e.n, e.v || 105, at, g, chOf(t, r));
+              else Engine.synthAt(e.k, Math.max(0, Math.min(127, e.n + (r.semi || 0))), e.v || 105, at, Math.max(0.05, Math.min((e.d ?? 0.5) * s, (regionEnd(r) - beat) * s, limit - beat * s)), g, chOf(t, r));
             }
           } else {
             const buf = bufOf(r); if (!buf) continue;

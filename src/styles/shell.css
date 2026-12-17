@@ -1908,3 +1908,26 @@ body[data-view="song"] .beat-dots{display:none}
   .nd-foot .nd-info{display:none}
   .nd-foot .ni-field input,.nd-foot .ni-field output{width:48px}
 }
+
+/* Partner Jam settings: a label with a short line under it, the choice on the right */
+.pj-opts{display:grid;gap:0;margin-top:6px;border-top:1px solid var(--line)}
+.pj-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
+.pj-row:last-child{border-bottom:0}
+.pj-txt{display:grid;gap:4px;min-width:0}
+.pj-txt b{font:600 15px/1.25 var(--sans);color:var(--text)}
+.pj-txt small{font:400 13px/1.4 var(--sans);color:var(--quiet)}
+.pj-row .seg-btns{flex:none}
+.pj-row .seg-btns .action{min-height:34px;padding:0 16px;white-space:nowrap;border-radius:999px}
+.pj-wide{flex-direction:column;align-items:stretch;gap:10px}
+.pj-choice{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pj-choice .action{width:100%}
+/* velocity lane: one bar per note, under the grid (it scrolls sideways with it) */
+.notes-vel-wrap{flex:none;display:flex;height:64px;border:1px solid var(--line);border-radius:12px;background:#0F0F10;overflow:hidden}
+.nv-label{flex:none;width:58px;display:flex;align-items:center;justify-content:center;writing-mode:vertical-rl;transform:rotate(180deg);font:600 9.5px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--quiet);background:#121213;border-right:1px solid var(--line)}
+.notes-dialog.nd[data-role="drums"] .nv-label{width:112px;writing-mode:horizontal-tb;transform:none}
+.nv-scroll{position:relative;flex:1;min-width:0;overflow:hidden;cursor:ns-resize;touch-action:none}
+.nv-lane{position:relative;height:100%;will-change:transform;background:repeating-linear-gradient(0deg,transparent 0 13px,rgba(243,239,230,.035) 13px 14px)}
+.nv-bar{position:absolute;bottom:4px;width:5px;margin-left:1px;border-radius:3px 3px 1px 1px;background:linear-gradient(180deg,#E9CFA2,#9c8460);pointer-events:none}
+.nv-bar::before{content:"";position:absolute;top:-3px;left:-2px;width:9px;height:9px;border-radius:50%;background:#E9CFA2}
+.nv-bar.sel,.nv-bar.sel::before{background:#F3EFE6;box-shadow:0 0 6px rgba(217,188,140,.6)}
+@media (max-width:899px){ .notes-vel-wrap{height:48px} .notes-dialog.nd[data-role="drums"] .nv-label{width:84px} .nv-label{width:58px} }

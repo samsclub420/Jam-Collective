@@ -476,26 +476,25 @@
     <button type="button" id="partner-copy" class="action" hidden>Copy link</button>
     <button type="button" id="partner-leave" class="action" hidden>Leave room</button>
   </div>
-  <div id="partner-device" class="device-opts" hidden>
-    <div class="loop-row"><span>Sound on this device</span>
+  <div id="partner-device" class="device-opts pj-opts" hidden>
+    <div class="pj-row"><div class="pj-txt"><b>Sound on this device</b><small>Off on a phone that plays through the computer.</small></div>
       <div class="seg-btns" role="group" aria-label="Sound on this device">
         <button class="action" type="button" data-sound="1">On</button>
         <button class="action" type="button" data-sound="0">Off</button>
       </div>
     </div>
-    <div class="loop-row"><span>Play &amp; record<small>Together: play, stop and record start for everyone at once. On my own time: you play and record whenever you like, and your takes still show up for everyone.</small></span>
-      <div class="seg-btns" role="group" aria-label="Play and record">
+    <div class="pj-row pj-wide"><div class="pj-txt"><b>Play &amp; record</b><small>Together: play and record start for everyone at once. On my own: go at your own pace; your takes still show up for everyone.</small></div>
+      <div class="seg-btns pj-choice" role="group" aria-label="Play and record">
         <button class="action" type="button" data-tog="1">Together</button>
-        <button class="action" type="button" data-tog="0">On my own time</button>
+        <button class="action" type="button" data-tog="0">On my own</button>
       </div>
     </div>
-    <div class="loop-row"><span>Record the others into my loop<small>What they play during your take becomes its own track. Their own takes always arrive as their own tracks.</small></span>
+    <div class="pj-row"><div class="pj-txt"><b>Record the others into my loop</b><small>What they play during your take becomes its own track.</small></div>
       <div class="seg-btns" role="group" aria-label="Record the others into my loop">
         <button class="action" type="button" data-recp="1">On</button>
         <button class="action" type="button" data-recp="0">Off</button>
       </div>
     </div>
-    <p class="note-small">Linking your phone and computer? On the phone, turn sound off. Its pads then play through the computer and record into the computer's loop.</p>
   </div>
 </dialog>
 
@@ -652,7 +651,8 @@
       <span class="notes-tbars nd-chip-group" id="notes-tbars" role="group" aria-label="Length in bars"><span class="nd-lbl">Bars</span><button type="button" class="action" data-tbars="1">1</button><button type="button" class="action" data-tbars="2">2</button><button type="button" class="action" data-tbars="4">4</button><button type="button" class="action" data-tbars="8">8</button></span>
     </div>
     <div class="nd-transport">
-      <button type="button" id="notes-play" class="action notes-play" aria-pressed="false">▶ Play</button>
+      <button type="button" id="notes-restart" class="action notes-hist" aria-label="Back to the start" title="Back to the start (Enter or Home): plays again from the beginning, or from the start of the marked section">⏮</button>
+      <button type="button" id="notes-play" class="action notes-play" aria-pressed="false" title="Play or stop (Space): from the beginning, or the marked section">▶ Play</button>
       <button type="button" id="notes-solo" class="action" aria-pressed="true" title="Play only this track, or the whole loop">This track only</button>
       <span class="nd-sep"></span>
       <button type="button" id="notes-undo" class="action notes-hist" aria-label="Undo the last change (⌘Z)" title="Undo (⌘Z)" disabled>↶</button>
@@ -686,11 +686,16 @@
     <div class="notes-keys-wrap"><div class="notes-keys" id="notes-keys"></div></div>
     <div class="notes-scroll" id="notes-scroll"><div class="notes-grid" id="notes-grid"></div></div>
   </div>
+  <div class="notes-vel-wrap" id="notes-vel-wrap" title="How hard each note is played: drag a bar up or down (drag across to set several; with notes selected, only those change)">
+    <div class="nv-label">Velocity</div>
+    <div class="nv-scroll" id="notes-vel-scroll"><div class="nv-lane" id="notes-vel"></div></div>
+  </div>
   <footer class="nd-foot notes-inspect" id="notes-inspect">
     <span class="ni-hint" id="ni-hint">Select a note to fine-tune it</span>
     <div class="ni-field"><span class="nd-lbl">Start</span><button type="button" class="action ni-step" data-ni="b" data-dir="-1" aria-label="Earlier">−</button><input id="ni-b" inputmode="decimal" aria-label="Start, in beats"><button type="button" class="action ni-step" data-ni="b" data-dir="1" aria-label="Later">+</button></div>
     <div class="ni-field" id="ni-d-wrap"><span class="nd-lbl">Length</span><button type="button" class="action ni-step" data-ni="d" data-dir="-1" aria-label="Shorter">−</button><input id="ni-d" inputmode="decimal" aria-label="Length, in beats"><button type="button" class="action ni-step" data-ni="d" data-dir="1" aria-label="Longer">+</button></div>
     <div class="ni-field"><span class="nd-lbl" id="ni-n-label">Pitch</span><button type="button" class="action ni-step" data-ni="n" data-dir="-1" aria-label="Lower">−</button><output id="ni-n"></output><button type="button" class="action ni-step" data-ni="n" data-dir="1" aria-label="Higher">+</button></div>
+    <div class="ni-field" id="ni-v-wrap"><span class="nd-lbl">Velocity</span><button type="button" class="action ni-step" data-ni="v" data-dir="-1" aria-label="Softer">−</button><input id="ni-v" inputmode="numeric" aria-label="Velocity, 1 to 127"><button type="button" class="action ni-step" data-ni="v" data-dir="1" aria-label="Harder">+</button></div>
     <label class="ni-field ni-stepsize"><span class="nd-lbl">Nudge</span><select id="ni-step" aria-label="How far − and + and the arrow keys move">
       <option value="1">1 beat</option><option value="0.5">1/8</option><option value="0.25">1/16</option><option value="0.125">1/32</option><option value="0.0625">1/64</option><option value="0.01">Tiny</option>
     </select></label>

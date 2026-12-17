@@ -48,8 +48,8 @@ export function initExport() {
           if (tr.kind === 'audio') { const b = part.buffers.get(tr.aid); if (b) for (let o = 0; o < L - 1e-6; o += T) Engine.bufferAt(b, rs + o, 0, false, false, g, tr.ch); continue; }
           for (let o = 0; o < L - 1e-6; o += T) for (const e of tr.events) {
             const at = rs + o + e.b * part.period;
-            if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, at, g, tr.ch);
-            else Engine.synthAt(e.k, e.n, 105, at, Math.max(0.05, (e.d ?? 0.5) * part.period), g, tr.ch);
+            if (e.r === 'drums') Engine.drumAt(e.k, e.n, e.v || 105, at, g, tr.ch);
+            else Engine.synthAt(e.k, e.n, e.v || 105, at, Math.max(0.05, (e.d ?? 0.5) * part.period), g, tr.ch);
           }
         }
       }

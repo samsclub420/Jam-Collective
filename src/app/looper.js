@@ -157,8 +157,8 @@ export function initLooper() {
     }
     function fire(e, at, g = 1, ch) {
       const c = ctx(), t = Math.max(at, c.currentTime);
-      if (e.r === 'drums') Engine.drumAt(e.k, e.n, 105, t, g, ch);
-      else Engine.synthAt(e.k, e.n, 105, t, Math.max(0.05, (e.d ?? 0.5) * period), g, ch);
+      if (e.r === 'drums') Engine.drumAt(e.k, e.n, e.v || 105, t, g, ch);
+      else Engine.synthAt(e.k, e.n, e.v || 105, t, Math.max(0.05, (e.d ?? 0.5) * period), g, ch);
       const dur = (e.d ?? 0.5) * period;
       setTimeout(() => {
         if (state === 'stopped' || app.partner?.shared?.()) { if (state !== 'stopped' && e.r === app.role) { const i = e.r === 'drums' ? e.n : app.notes.indexOf(e.n); app.flashNote?.(e.n, e.r === 'synth' ? dur : 0.12); if (i >= 0) app.flash(i, 'loop', e.r === 'synth' ? dur : 0); } return; }
@@ -1167,7 +1167,7 @@ export function initLooper() {
           audio.set(l.aid, pcm);
           tracks.push({ kind: 'audio', aid: l.aid, bpm: l.bpm || audioBpm || loopTempo(), name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix }, sr: l.sr || ctx()?.sampleRate || 48000, len: pcm.length, bars: lenOf(l) / 4 });
         } else tracks.push({ kind: 'beat', name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix }, bars: lenOf(l) / 4,
-          events: l.events.map(e => { const o = { b: e.b, r: e.r, k: e.k, n: e.n }; if (e.d !== undefined) o.d = e.d; return o; }) });
+          events: l.events.map(e => { const o = { b: e.b, r: e.r, k: e.k, n: e.n }; if (e.d !== undefined) o.d = e.d; if (e.v > 0) o.v = e.v; return o; }) });
       }
       return { loop: { bars, recBars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, tracks }, audio };
     }
@@ -1193,7 +1193,7 @@ export function initLooper() {
           l.bpm = +t.bpm > 0 ? +t.bpm : Number(loop.audioBpm) > 0 ? Number(loop.audioBpm) : bpm;
           AudioStore.put(aid, pcm);
         } else if (Array.isArray(t.events)) {
-          const events = t.events.filter(okEvent).map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}) }));
+          const events = t.events.filter(okEvent).map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}), ...(e.v > 0 ? { v: e.v } : {}) }));
           if (!events.length) continue;
           l = makeLayer(events, Boolean(t.muted), vol, t.mix);
         }
@@ -1299,7 +1299,7 @@ export function initLooper() {
         known = new Set(layers.map(l => l.sid)); // your partner has seen these
         return { bars, recBars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, layers: layers.map(l => (l.kind === 'audio'
           ? { sid: l.sid, kind: 'audio', aid: l.aid, bpm: l.bpm || audioBpm || loopTempo(), name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), sr: l.sr, mix: l.mix, bars: lenOf(l) / 4 }
-          : { sid: l.sid, bars: lenOf(l) / 4, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), mix: l.mix, events: l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) })) })) };
+          : { sid: l.sid, bars: lenOf(l) / 4, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), mix: l.mix, events: l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}), ...(e.v > 0 ? { v: e.v } : {}) })) })) };
       },
       // the partner's version of the loop, applied in place: playback carries on
       applyShared(s) {
@@ -1323,7 +1323,7 @@ export function initLooper() {
                 if (pcm) AudioStore.put(t.aid, pcm);
               }
             } else {
-              const events = (Array.isArray(t.events) ? t.events : []).filter(okEvent).map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}) }));
+              const events = (Array.isArray(t.events) ? t.events : []).filter(okEvent).map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}), ...(e.v > 0 ? { v: e.v } : {}) }));
               if (!events.length) continue;
               if (!l || l.kind === 'audio') { l = makeLayer(events, false, vol, t.mix); l.sid = t.sid; } else l.events = events;
             }
