@@ -43,11 +43,11 @@ export function initPicker() {
   async function render() {
     dialog.querySelectorAll('.picker-tabs [data-role]').forEach(b => {
       b.setAttribute('aria-selected', String(b.dataset.role === tab));
-      b.hidden = Boolean(target) && (target.role === 'drums') !== (b.dataset.role === 'drums'); // drum notes stay drums, keys stay keys
+      b.hidden = Boolean(target?.role) && (target.role === 'drums') !== (b.dataset.role === 'drums'); // drum notes stay drums, keys stay keys (a new track: any)
     });
     $('picker-sounds').hidden = Boolean(target);
     const cur = target ? { id: target.id } : app.currentSound(), out = [];
-    const mine = r => (target ? target.role === r : app.role === r);
+    const mine = r => (target ? (target.role || app.role) === r : app.role === r);
     const group = (title, cards) => { if (!cards.length) return; out.push(el('h3', 'pick-group', title)); const g = el('div', 'pick-grid'); g.append(...cards); out.push(g); };
     if (tab === 'drums') {
       group('Drum kits', app.catalogs.drums.map(s => card({ name: s.name, sub: '16 pads · Built in', current: mine('drums') && cur.id === s.id, onPick: () => choose('drums', s.id) })));
@@ -76,7 +76,7 @@ export function initPicker() {
   app.pickSound = (role, id, done) => {
     target = { role, id, done };
     const s = app.catalogs.synth.find(x => x.id === id);
-    tab = role === 'drums' ? 'drums' : s && s.family === 'bass' ? 'bass' : 'synth';
+    tab = role === 'drums' ? 'drums' : s && s.family === 'bass' ? 'bass' : role ? 'synth' : tabOf();
     status.textContent = ''; render(); dialog.showModal();
   };
   dialog.addEventListener('close', () => { target = null; });

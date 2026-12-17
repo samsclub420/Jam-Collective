@@ -5,6 +5,8 @@ import { Input } from '../audio/input.js';
 import { AudioStore } from '../audio/audio-store.js';
 import { LoopLibrary, newId } from '../audio/loop-library.js';
 import { process as pitchProcess } from '../audio/pitch.js';
+import { makeAmp, AMP_PRESETS, AMP_KNOBS } from '../audio/amp.js';
+import { detect as hzOf } from './record.js';
 import { app } from './app.js';
 
 /* ================= Song: an arrangement of tracks and blocks, at one tempo =================
@@ -48,6 +50,12 @@ export function initSong() {
     let clickOn = store.get('songClick', true) !== false, keysOpen = false;
     let hist = [], fut = [], base = '';
 
+    // a recorded take played through the amp (rendered from the original, which is kept)
+    function cleanAmp(a) {
+      const o = { on: true, cab: ['guitar', 'bass', 'open'].includes(a.cab) ? a.cab : 'guitar' };
+      for (const [k] of AMP_KNOBS) o[k] = Math.max(0, Math.min(10, Number.isFinite(+a[k]) ? +a[k] : AMP_PRESETS.clean[k]));
+      return o;
+    }
     function cleanSong(x) {
       const s = blank();
       if (!x || typeof x !== 'object') return s;
@@ -59,6 +67,7 @@ export function initSong() {
         id: String(t.id || newId()), name: String(t.name || 'Track').slice(0, 40), kind: t.kind, role: t.role === 'drums' ? 'drums' : 'synth', sound: String(t.sound || ''),
         vol: Number.isFinite(t.vol) ? t.vol : 1, pan: Number.isFinite(t.pan) ? t.pan : 0, muted: t.muted === true, solo: t.solo === true, armed: t.armed === true,
         mix: t.mix && typeof t.mix === 'object' ? { ...t.mix } : {},
+        ...(t.kind === 'audio' && t.input && typeof t.input === 'object' ? { input: { id: String(t.input.id || ''), label: String(t.input.label || '').slice(0, 80), chan: ['1', '2', 'mix'].includes(t.input.chan) ? t.input.chan : '1' } } : {}),
         auto: (Array.isArray(t.auto) ? t.auto : []).filter(p => p && Number.isFinite(p.at) && Number.isFinite(p.v)).map(p => ({ at: Math.max(0, p.at), v: Math.max(0, Math.min(1.25, p.v)) })).sort((a, b) => a.at - b.at),
         regions: (Array.isArray(t.regions) ? t.regions : []).filter(r => r && Number.isFinite(r.start) && r.len > 0).map(r => ({
           id: String(r.id || newId()), start: Math.max(0, r.start), len: r.len, fin: +r.fin || 0, fout: +r.fout || 0, muted: r.muted === true, gain: Number.isFinite(r.gain) ? r.gain : 1, offset: +r.offset || 0,
@@ -66,6 +75,8 @@ export function initSong() {
           ...(Number.isInteger(r.semi) && r.semi ? { semi: Math.max(-24, Math.min(24, r.semi)) } : {}),
           ...(r.tune && r.tune.on ? { tune: { on: true, amount: +r.tune.amount || 0.8, speed: +r.tune.speed || 0, key: r.tune.key | 0, scale: Array.isArray(r.tune.scale) ? r.tune.scale : [0, 2, 4, 5, 7, 9, 11] } } : {}),
           ...(typeof r.src === 'string' && r.src ? { src: r.src } : {}),
+          ...(r.amp && r.amp.on ? { amp: cleanAmp(r.amp) } : {}),
+          ...(Array.isArray(r.edits) && r.edits.length ? { edits: r.edits.filter(e => e && Number.isFinite(e.a) && Number.isFinite(e.b) && Number.isFinite(e.d) && e.d).map(e => ({ a: +e.a, b: +e.b, d: Math.max(-24, Math.min(24, Math.round(e.d))) })) } : {}),
           ...(t.kind === 'notes' ? { loopLen: r.loopLen > 0 ? r.loopLen : r.len, events: (r.events || []).filter(e => e && Number.isFinite(e.b) && Number.isInteger(e.n)).map(copyEv) }
             : { aid: String(r.aid || ''), sr: +r.sr || 48000 }) })) }));
       return s;
@@ -205,7 +216,7 @@ export function initSong() {
       }
       cells.push(corner, ruler, mcorner, marks);
       song.tracks.forEach((t, ti) => { cells.push(trackHead(t, ti), trackLane(t, ti)); });
-      const addCell = el('div', 'arr-head add'); const addB = el('button', 'song-link', '＋ Add a loop'); addB.type = 'button'; addB.addEventListener('click', () => openPick()); addCell.append(addB);
+      const addCell = el('div', 'arr-head add'); const addB = el('button', 'song-link', '＋ New track'); addB.type = 'button'; addB.title = 'Keys and pads, your instrument, or a loop'; addB.addEventListener('click', () => openNewTrack()); addCell.append(addB);
       cells.push(addCell, el('div', 'arr-lane empty-lane'));
       const ph = el('div', 'arr-ph'); ph.id = 'song-ph';
       const st = el('div', 'arr-start'); st.id = 'song-start';
@@ -254,12 +265,12 @@ export function initSong() {
       const nm = el('button', 'arr-tname', t.name); nm.type = 'button'; nm.title = 'Rename this track';
       nm.addEventListener('click', () => { const n = prompt('Track name', t.name); if (n && n.trim()) { t.name = n.trim().slice(0, 40); commit(); } });
       top.append(el('span', 'arr-dot'), nm);
-      const sub = el('button', 'arr-sound', t.kind === 'audio' ? 'Audio' : soundName(t) + ' ▾'); sub.type = 'button';
-      if (t.kind === 'notes') { sub.title = 'Play this track with another instrument'; sub.addEventListener('click', () => app.pickSound(t.role, t.sound, (r, id) => { t.sound = id; for (const g of t.regions) g.events.forEach(e => { e.k = id; }); commit(); })); }
-      else sub.disabled = true;
+      const sub = el('button', 'arr-sound', t.kind === 'audio' ? '🎸 ' + inputText(t) + ' ▾' : soundName(t) + ' ▾'); sub.type = 'button';
+      if (t.kind === 'notes') { sub.title = 'Play this track with another instrument'; sub.addEventListener('click', () => app.pickSound(t.role, t.sound, (r, id) => { t.sound = id; for (const g of t.regions) g.events.forEach(e => { e.k = id; }); if (t.armed) app.selectSound(t.role === 'drums' ? 'drums' : 'synth', id); commit(); })); }
+      else { sub.title = 'The input this track records from: click to check or change it'; sub.addEventListener('click', () => openInputCheck(t)); }
       const btns = el('div', 'arr-hbtns');
       const tb = (txt, label, on, fn, cls = '') => { const b = el('button', 'arr-hb ' + cls, txt); b.type = 'button'; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', label); b.title = label; b.addEventListener('click', fn); btns.append(b); };
-      tb('●', 'Record onto this track', t.armed, () => { const on = !t.armed; song.tracks.forEach(x => { x.armed = false; }); t.armed = on; if (on) { src = t.kind === 'audio' ? 'audio' : 'pads'; store.set('songSrc', src); } persist(); render(); paint(); }, 'arm');
+      tb('●', 'Record onto this track', t.armed, () => { const on = !t.armed; song.tracks.forEach(x => { x.armed = false; }); t.armed = on; if (on) armed(t); persist(); render(); paint(); }, 'arm');
       tb('〰', 'Volume line: shape this track’s volume over time', autoShown.has(t.id), () => { if (autoShown.has(t.id)) autoShown.delete(t.id); else autoShown.add(t.id); render(); }, 'auto' + (t.auto?.length ? ' has' : ''));
       tb('Mix', 'Mix this whole track: tone, compressor, reverb, delay', false, () => openMix(t, null), 'mixb' + (Object.keys(t.mix || {}).some(k => k !== 'pan' && t.mix[k]) ? ' has' : ''));
       tb('M', 'Mute this track', t.muted, () => { t.muted = !t.muted; commit(); });
@@ -293,7 +304,39 @@ export function initSong() {
       }
       return lane;
     }
-    const blockLabel = (t, r) => t.name + (Math.abs((r.gain ?? 1) - 1) > 0.004 ? ' · ' + Math.round(Math.sqrt(r.gain) * 100) + '%' : '') + (hasMix(r) ? ' · mixed' : '') + (r.semi ? ' · ' + (r.semi > 0 ? '+' : '') + r.semi : '') + (r.tune?.on ? ' · tuned' : '');
+    /* The notes in a recorded take: found once per take in a worker beside the page (the same note finder as ♪ Sing),
+     * then shown on the block (its key, and note names along it) and editable in ♪ Notes. Times are in the take's own
+     * seconds, so moving or trimming the block doesn't change them. */
+    const NN = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+    const noteName = n => NN[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
+    const keyName = (k, mode) => NN[((k % 12) + 12) % 12] + ' ' + (mode || 'major');
+    const noteInfo = new Map(); // source take → { notes: [{ t, len, n }], key, mode }, or null while it's being worked out
+    let noteWorker = null, noteReq = 0; const noteWait = new Map();
+    function analyze(aid, sr, then) {
+      if (noteInfo.has(aid)) { if (then && noteInfo.get(aid)) then(noteInfo.get(aid)); else if (then) noteWait.set('then:' + aid, then); return; }
+      const p = pcms.get(aid); if (!p || typeof Worker !== 'function') return;
+      noteInfo.set(aid, null); if (then) noteWait.set('then:' + aid, then);
+      if (!noteWorker) {
+        noteWorker = new Worker(new URL('../audio/sing-worker.js', import.meta.url), { type: 'module' });
+        noteWorker.onmessage = e => { const cb = noteWait.get(e.data.id); noteWait.delete(e.data.id); cb?.(e.data); };
+      }
+      const id = ++noteReq;
+      noteWait.set(id, d => {
+        const info = d.info || {}, notes = d.error ? [] : d.notes.map(x => ({ t: x.b, len: x.d, n: x.n }));
+        const v = { notes, key: notes.length >= 4 && Number.isInteger(info.key) ? info.key : null, mode: info.mode || 'major' };
+        noteInfo.set(aid, v);
+        const cb = noteWait.get('then:' + aid); noteWait.delete('then:' + aid); cb?.(v);
+        if (app.View?.is('song') && !drag) render();
+      });
+      noteWorker.postMessage({ id, pcm: p, sr, spb: 1, grid: 0, opts: {} }); // spb 1, no grid: times come back in seconds, as played
+    }
+    const srcOf = r => r.src || r.aid;
+    const moveOf = (r, nt) => (r.edits || []).find(e => Math.abs(e.a - nt.t) < 0.02)?.d || 0;
+    function keyText(r) {
+      const ni = r.aid ? noteInfo.get(srcOf(r)) : null; if (!ni || ni.key == null) return '';
+      return ' · ' + keyName(ni.key + (r.semi || 0), ni.mode);
+    }
+    const blockLabel = (t, r) => t.name + (Math.abs((r.gain ?? 1) - 1) > 0.004 ? ' · ' + Math.round(Math.sqrt(r.gain) * 100) + '%' : '') + (hasMix(r) ? ' · mixed' : '') + (r.semi ? ' · ' + (r.semi > 0 ? '+' : '') + r.semi : '') + (r.tune?.on ? ' · tuned' : '') + (r.amp?.on ? ' · amp' : '') + (r.edits?.some(e => e.d) ? ' · notes moved' : '') + keyText(r);
     // what's in each block: notes as little bars, audio as a waveform, with the repeats marked
     const peakCache = new Map();
     // A take's outline: the loudest point of every 64 samples (about 750 a second), so it stays sharp however long the
@@ -348,6 +391,19 @@ export function initSong() {
           const pk = peaks(r.aid); if (!pk) continue;
           const sp = spb(), rate = r.sr / BK, Psec = P * sp;
           drawWave(g, x1, h, 17, pk, rate, x => ((((x / ppb + off) * sp) % Psec) + Psec) % Psec, 1, x0); // the take repeats if the block is longer
+          analyze(srcOf(r), r.sr);
+          const ni = noteInfo.get(srcOf(r));
+          if (ni && ni.notes.length && ppb / sp > 12) { // the notes you played, named along the bottom of the block
+            g.font = '600 9px ui-sans-serif, system-ui, sans-serif'; g.textBaseline = 'alphabetic';
+            let last = -1e9;
+            for (let k = Math.floor(off / P); (k * P - off) < r.len; k++) for (const nt of ni.notes) {
+              const x = (k * P + nt.t / sp - off) * ppb; if (x < x0 - 30 || x > x1 || x < 0 || x > w - 12 || x - last < 24) continue;
+              const d = moveOf(r, nt); last = x;
+              g.fillStyle = d ? '#6FD1C4' : 'rgba(255,255,255,.82)'; g.fillRect(x, h - 14, 1, 10);
+              g.fillText(noteName(nt.n + (r.semi || 0) + d), x + 3, h - 5);
+            }
+            g.fillStyle = col;
+          }
         }
       }
     }
@@ -452,7 +508,28 @@ export function initSong() {
       const m = mixNow();
       mixDlg.querySelectorAll('.smx-row[data-k]').forEach(row => { const k = row.dataset.k, inp = row.querySelector('input'); if (document.activeElement !== inp) inp.value = String(m[k]); row.querySelector('b').textContent = fmtMix[k](+inp.value); });
       $('smx-comp').setAttribute('aria-pressed', String(Boolean(m.comp)));
-      paintPitch();
+      paintPitch(); paintAmpMix();
+    }
+    /* ---- Mix → Amp: re-amp a recorded take (rendered from the original, which is kept) ---- */
+    $('smx-amp-presets').replaceChildren(...Object.entries(AMP_PRESETS).map(([id, pr]) => { const b = el('button', null, pr.name); b.type = 'button'; b.dataset.preset = id; b.addEventListener('click', () => setAmp({ ...pr, on: true })); return b; }));
+    $('smx-amp-knobs').replaceChildren(...AMP_KNOBS.map(([k, name]) => {
+      const row = el('label', 'smx-row amp-k'); row.dataset.ak = k;
+      const inp = el('input'); inp.type = 'range'; inp.min = '0'; inp.max = '10'; inp.step = '0.5';
+      inp.addEventListener('input', () => { row.querySelector('b').textContent = (+inp.value).toFixed(1).replace(/\.0$/, ''); });
+      inp.addEventListener('change', () => setAmp({ [k]: +inp.value, on: true }));
+      row.append(el('span', null, name), inp, el('b')); return row;
+    }));
+    $('smx-amp-on').addEventListener('click', () => { const r = targets()[0]; setAmp(r?.amp?.on ? { on: false } : { ...(r?.amp || AMP_PRESETS.clean), on: true }); });
+    function setAmp(next) {
+      applyPitch(r => { if (next.on === false) delete r.amp; else r.amp = cleanAmp({ ...(r.amp || AMP_PRESETS.clean), ...next }); }, next.on === false ? 'Back to the original…' : 'Running it through the amp…').then(() => { paintAmpMix(); });
+    }
+    function paintAmpMix() {
+      const audio = mixing?.t.kind === 'audio'; $('smx-amp').hidden = !audio; if (!audio) return;
+      const a = targets()[0]?.amp, on = Boolean(a?.on), cur = on ? Object.keys(AMP_PRESETS).find(id => AMP_KNOBS.every(([k]) => AMP_PRESETS[id][k] === a[k]) && AMP_PRESETS[id].cab === a.cab) : null;
+      $('smx-amp-on').setAttribute('aria-pressed', String(on));
+      $('smx-amp-presets').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.preset === cur)));
+      $('smx-amp-knobs').hidden = !on;
+      $('smx-amp-knobs').querySelectorAll('[data-ak]').forEach(row => { const v = on ? a[row.dataset.ak] : AMP_PRESETS.clean[row.dataset.ak], inp = row.querySelector('input'); if (document.activeElement !== inp) inp.value = String(v); row.querySelector('b').textContent = (+v).toFixed(1).replace(/\.0$/, ''); });
     }
     /* ---- Pitch & voice: move blocks up or down (notes move; audio is pitch-shifted), and auto-tune recorded takes ---- */
     const targets = () => (mixing.rs || mixing.t.regions);
@@ -481,20 +558,36 @@ export function initSong() {
       if (!r.src) r.src = r.aid;
       const src = pcms.get(r.src); if (!src) return;
       const tune = r.tune?.on ? { key: r.tune.key, scale: r.tune.scale, amount: r.tune.amount, speed: r.tune.speed } : null;
-      if (!r.semi && !tune) { r.aid = r.src; return; }
-      const key = r.src + '|' + (r.semi || 0) + '|' + JSON.stringify(tune);
+      const edits = (r.edits || []).filter(e => e.d), amp = r.amp?.on ? cleanAmp(r.amp) : null;
+      if (!r.semi && !tune && !edits.length && !amp) { r.aid = r.src; return; }
+      const key = r.src + '|' + (r.semi || 0) + '|' + JSON.stringify(tune) + '|' + JSON.stringify(edits) + '|' + JSON.stringify(amp);
       if (tuneCache.has(key) && pcms.has(tuneCache.get(key))) { r.aid = tuneCache.get(key); return; }
-      const out = pitchProcess(src, r.sr, { semi: r.semi || 0, tune });
+      let out = r.semi || tune || edits.length ? pitchProcess(src, r.sr, { semi: r.semi || 0, tune, edits }) : src;
+      if (amp) out = await ampRender(out, r.sr, amp);
       const aid = newAid(); pcms.set(aid, out); AudioStore.put(aid, out); tuneCache.set(key, aid); peakCache.delete(aid);
       r.aid = aid;
     }
+    // Re-amping: the take goes through the same amp as the live one, at about the level a guitar comes in at
+    async function ampRender(pcm, sr, a) {
+      const ctx = new OfflineAudioContext(1, pcm.length, sr);
+      const buf = ctx.createBuffer(1, pcm.length, sr); buf.getChannelData(0).set(pcm);
+      const s0 = ctx.createBufferSource(); s0.buffer = buf;
+      const pre = ctx.createGain(); pre.gain.value = 0.35; // a take is levelled up to full; a guitar going in live is quieter
+      const amp = await makeAmp(ctx); amp.set(a, true);
+      s0.connect(pre); pre.connect(amp.input); amp.output.connect(ctx.destination); s0.start();
+      const out = new Float32Array((await ctx.startRendering()).getChannelData(0));
+      let pk = 0; for (let i = 0; i < out.length; i++) { const v = out[i] < 0 ? -out[i] : out[i]; if (v > pk) pk = v; }
+      const want = 0.89 * Math.pow(10, (a.volume - 6.5) * 2 / 20), g = pk > 1e-5 ? Math.min(60, want / pk) : 1; // the Volume knob, around a full level
+      for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, out[i] * g));
+      return out;
+    }
     let pitchJob = 0;
-    async function applyPitch(change) {
+    async function applyPitch(change, msg = 'Working on the pitch…') {
       const list = targets(); if (!list.length) return;
       list.forEach(change);
       paintPitch();
       if (mixing.t.kind === 'audio') {
-        const job = ++pitchJob; $('smx-busy').textContent = 'Working on the pitch…';
+        const job = ++pitchJob; $('smx-busy').textContent = msg;
         await new Promise(r => setTimeout(r, 30));
         for (const r of list) { if (job !== pitchJob) return; await reprocess(r); await new Promise(x => setTimeout(x, 0)); }
         if (job !== pitchJob) return;
@@ -552,7 +645,7 @@ export function initSong() {
       box.dataset.on = String(Boolean(on) && !playing); if (!on) return;
       const { t, r } = sel;
       $('arr-sel-name').textContent = t.name + ' · bar ' + (Math.floor(r.start / 4) + 1);
-      $('rg-edit').hidden = t.kind !== 'notes';
+      $('rg-edit').hidden = t.kind !== 'notes'; $('rg-take-notes').hidden = t.kind !== 'audio';
       const inside = startAt > r.start + 1e-6 && startAt < regionEnd(r) - 1e-6;
       $('rg-split').disabled = !inside; $('rg-split').title = inside ? '' : 'Put the playhead inside this block first (click the ruler)';
       $('rg-mute').textContent = r.muted ? 'Unmute' : 'Mute';
@@ -705,6 +798,94 @@ export function initSong() {
     $('rs-clear').addEventListener('click', () => { if (range) { range = null; render(); } else setCycle(null); });
     for (const [id, key] of [['rg-fin', 'fin'], ['rg-fout', 'fout']]) $(id).addEventListener('change', () => { if (!sel) return; sel.r[key] = +$(id).value; commit(); });
     $('rg-edit').addEventListener('click', () => sel && editNotes(sel.t, sel.r));
+    $('rg-take-notes').addEventListener('click', () => sel && sel.t.kind === 'audio' && openTakeNotes(sel.t, sel.r));
+
+    /* ---- ♪ Notes: the notes you played in a recorded take, named, with the key. Drag one up or down and it changes in
+     * the recording itself (the original is kept). → Notes track turns them into notes any instrument can play. ---- */
+    const tnDlg = $('take-notes-dialog'), TN_ROW = 18;
+    let tn = null; // { t, r, info, edits: [{ a, b, d }], pick, pxs }
+    function openTakeNotes(t, r) {
+      tn = { t, r, info: null, edits: (r.edits || []).map(e => ({ ...e })), pick: null, pxs: 90 };
+      $('tn-title').textContent = t.name + ' · ' + barsText(r.start, regionEnd(r));
+      $('tn-key').textContent = 'Finding the notes…'; $('tn-grid').replaceChildren(); $('tn-keys').replaceChildren(); $('tn-busy').textContent = '';
+      tnDlg.showModal();
+      analyze(srcOf(r), r.sr, info => { if (!tn || tn.r !== r) return; tn.info = info; paintTake(); });
+    }
+    const tnMove = nt => tn.edits.find(e => Math.abs(e.a - nt.t) < 0.02)?.d || 0;
+    function tnSetMove(nt, d) {
+      tn.edits = tn.edits.filter(e => Math.abs(e.a - nt.t) >= 0.02);
+      if (d) tn.edits.push({ a: nt.t, b: nt.t + nt.len, d });
+    }
+    function paintTake() {
+      const { info, r } = tn, notes = info.notes, semi = r.semi || 0;
+      if (!notes.length) { $('tn-key').textContent = 'No clear notes found in this take. It works best on single notes (a melody, a solo, a bass line), not chords or drums.'; $('tn-to-notes').disabled = true; return; }
+      $('tn-to-notes').disabled = false;
+      const counts = new Map(); for (const nt of notes) { const nm = NN[(((nt.n + semi + tnMove(nt)) % 12) + 12) % 12]; counts.set(nm, (counts.get(nm) || 0) + 1); }
+      const most = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]).join(' ');
+      $('tn-key').textContent = (info.key != null ? 'Sounds like ' + keyName(info.key + semi, info.mode) + ' · ' : '') + notes.length + ' notes · mostly ' + most;
+      const ps = notes.map(nt => nt.n + semi + tnMove(nt)), lo = Math.min(...ps) - 2, hi = Math.max(...ps) + 2, secs = (pcms.get(srcOf(r))?.length || 0) / r.sr;
+      const W = Math.max(600, secs * tn.pxs), H = (hi - lo + 1) * TN_ROW, grid = $('tn-grid'), keys = $('tn-keys');
+      grid.style.width = W + 'px'; grid.style.height = H + 'px'; keys.style.height = H + 'px';
+      keys.replaceChildren(...Array.from({ length: hi - lo + 1 }, (_, i) => { const n = hi - i, k = el('div', 'tn-k' + ([1, 3, 6, 8, 10].includes(((n % 12) + 12) % 12) ? ' black' : '') + (n % 12 === 0 ? ' c' : ''), noteName(n)); k.style.height = TN_ROW + 'px'; return k; }));
+      // the part of the take that's in the block (trimmed off parts are dimmed)
+      const a0 = (r.offset || 0), a1 = a0 + r.len * spb();
+      const shade = el('div', 'tn-out'); shade.style.left = '0px'; shade.style.width = Math.max(0, a0 * tn.pxs) + 'px';
+      const shade2 = el('div', 'tn-out'); shade2.style.left = a1 * tn.pxs + 'px'; shade2.style.width = Math.max(0, W - a1 * tn.pxs) + 'px';
+      const rows = el('div', 'tn-rows'); for (let i = 0; i <= hi - lo; i++) { const n = hi - i; if ([1, 3, 6, 8, 10].includes(((n % 12) + 12) % 12)) { const b = el('i'); b.style.top = i * TN_ROW + 'px'; b.style.height = TN_ROW + 'px'; rows.append(b); } }
+      grid.replaceChildren(rows, shade, shade2, ...notes.map((nt, i) => {
+        const d = tnMove(nt), n = nt.n + semi + d, b = el('div', 'tn-note' + (d ? ' moved' : '') + (tn.pick === i ? ' pick' : ''), noteName(n));
+        b.style.left = nt.t * tn.pxs + 'px'; b.style.width = Math.max(14, nt.len * tn.pxs - 2) + 'px'; b.style.top = (hi - n) * TN_ROW + 1 + 'px'; b.style.height = TN_ROW - 2 + 'px';
+        b.dataset.i = String(i); b.title = noteName(nt.n + semi) + (d ? ' → ' + noteName(n) : '') + ' · drag up or down to change it';
+        if (d) { const g = el('div', 'tn-ghost'); g.style.left = b.style.left; g.style.width = b.style.width; g.style.top = (hi - (nt.n + semi)) * TN_ROW + 1 + 'px'; g.style.height = b.style.height; return [g, b]; }
+        return b;
+      }).flat());
+      tn.lo = lo; tn.hi = hi;
+    }
+    let tnDrag = null;
+    $('tn-grid').addEventListener('pointerdown', ev => {
+      const b = ev.target.closest('.tn-note'); if (!b || !tn) return;
+      ev.preventDefault(); const i = +b.dataset.i, nt = tn.info.notes[i];
+      tn.pick = i; tnDrag = { i, y0: ev.clientY, d0: tnMove(nt) };
+      try { $('tn-grid').setPointerCapture(ev.pointerId); } catch {}
+      paintTake();
+    });
+    $('tn-grid').addEventListener('pointermove', ev => {
+      if (!tnDrag) return; const nt = tn.info.notes[tnDrag.i];
+      const d = Math.max(-12, Math.min(12, tnDrag.d0 + Math.round((tnDrag.y0 - ev.clientY) / TN_ROW)));
+      if (d !== tnMove(nt)) { tnSetMove(nt, d); paintTake(); }
+    });
+    const tnUp = () => { tnDrag = null; };
+    $('tn-grid').addEventListener('pointerup', tnUp); $('tn-grid').addEventListener('pointercancel', tnUp);
+    tnDlg.addEventListener('keydown', ev => {
+      if (!tn?.info || tn.pick == null || !['ArrowUp', 'ArrowDown'].includes(ev.key)) return;
+      ev.preventDefault(); const nt = tn.info.notes[tn.pick]; tnSetMove(nt, Math.max(-12, Math.min(12, tnMove(nt) + (ev.key === 'ArrowUp' ? 1 : -1)) * 1)); paintTake();
+    });
+    $('tn-reset').addEventListener('click', () => { if (!tn) return; tn.edits = []; tn.pick = null; if (tn.info) paintTake(); });
+    $('tn-done').addEventListener('click', async () => {
+      if (!tn) return; const { r } = tn, before = JSON.stringify(r.edits || []), now = JSON.stringify(tn.edits);
+      if (before === now) { tnDlg.close(); return; }
+      $('tn-busy').textContent = 'Changing the notes in your recording…'; await new Promise(x => setTimeout(x, 30));
+      if (tn.edits.length) r.edits = tn.edits; else delete r.edits;
+      await reprocess(r); peakCache.delete(r.aid);
+      tnDlg.close(); commit();
+      say(tn.edits.length ? 'Moved ' + tn.edits.length + (tn.edits.length === 1 ? ' note' : ' notes') + ' in “' + tn.t.name + '” · ⌘Z undoes' : 'Notes put back as you played them.');
+    });
+    // → Notes track: what you played (as it sounds now) as notes, on a new track with the instrument you pick
+    $('tn-to-notes').addEventListener('click', () => {
+      if (!tn?.info?.notes.length) return; const { t, r, info } = tn, sp = spb(), a0 = r.offset || 0, a1 = a0 + r.len * sp, semi = r.semi || 0;
+      const evs = info.notes.filter(nt => nt.t >= a0 - 0.01 && nt.t < a1).map(nt => ({ b: +((nt.t - a0) / sp).toFixed(3), n: Math.max(24, Math.min(108, nt.n + semi + tnMove(nt))), d: +Math.max(0.1, nt.len / sp).toFixed(3) }));
+      if (!evs.length) { $('tn-busy').textContent = 'No notes in the part of the take this block plays.'; return; }
+      tnDlg.close();
+      app.pickSound('synth', app.catalogs.synth.find(x => x.family !== 'bass')?.id, (role, id) => {
+        const nt = { id: newId(), name: t.name + ' notes', kind: 'notes', role: 'synth', sound: id, vol: 1, pan: 0, muted: false, solo: false, armed: false, mix: {}, regions: [] };
+        nt.regions.push({ id: newId(), start: r.start, len: r.len, loopLen: r.len, offset: 0, events: evs.map(e => ({ ...e, r: 'synth', k: id })), fin: 0, fout: 0, muted: false, gain: 1 });
+        const at = song.tracks.indexOf(t); song.tracks.splice(at + 1, 0, nt);
+        say('“' + nt.name + '”: ' + evs.length + ' notes from your take, played by ' + soundName(nt) + '. Double-click the block to edit them.');
+        commit();
+      });
+    });
+    tnDlg.querySelector('.close').addEventListener('click', () => tnDlg.close());
+    tnDlg.addEventListener('close', () => { tn = null; tnDrag = null; });
     $('rg-mix').addEventListener('click', () => sel && openMix(sel.t, sel.r));
     $('rg-vol').addEventListener('input', () => { if (!sel) return; const v = +$('rg-vol').value; sel.r.gain = fad(v); $('rg-vol-n').textContent = Math.round(v * 100) + '%'; const box = grid.querySelector('[data-rid="' + sel.r.id + '"] .arr-rg-name'); if (box) box.textContent = blockLabel(sel.t, sel.r); });
     $('rg-vol').addEventListener('change', () => commit());
@@ -876,7 +1057,7 @@ export function initSong() {
       if (pinEl) { const pin = song.pins.find(m => m.id === pinEl.dataset.pid); if (pin) editPin(pin); return; }
       const rg = ev.target.closest('.arr-rg'), lane = ev.target.closest('.arr-lane'); if (!rg || !lane) return;
       const t = song.tracks[+lane.dataset.ti], r = t?.regions.find(x => x.id === rg.dataset.rid);
-      if (t && r) editNotes(t, r);
+      if (t && r) { if (t.kind === 'audio') openTakeNotes(t, r); else editNotes(t, r); }
     });
     function beatAt(ev) { return Math.max(0, (ev.clientX - grid.getBoundingClientRect().left - HEAD()) / ppb); }
     function setStart(b) {
@@ -1030,13 +1211,124 @@ export function initSong() {
     $('arr-zout').addEventListener('click', () => zoom(1 / 1.4));
     $('arr-add-loop').addEventListener('click', () => openPick());
     $('hero-loop').addEventListener('click', () => openPick());
-    $('arr-add-track').addEventListener('click', () => {
-      const t = newTrack(src === 'audio' ? 'audio' : 'notes'); song.tracks.forEach(x => { x.armed = false; }); t.armed = true; commit();
-      say('Added “' + t.name + '”. It’s set to record (●): put the playhead where you want and press ● Record.');
+    $('arr-add-track').addEventListener('click', () => openNewTrack());
+    $('hero-new').addEventListener('click', () => openNewTrack());
+
+    /* ---- ＋ New track: keys & pads (any instrument), your instrument (after an input check; the track keeps that input),
+     * or a loop. Arming a track (●) switches to its sound or input, so each track records with what it was made for. ---- */
+    const KINDS = ['Electric guitar', 'Acoustic guitar', 'Bass', 'Vocal', 'Keys', 'Other'];
+    const trackDlg = $('song-track-dialog');
+    let checking = null, stkKind = store.get('recKind', 'Electric guitar'), stkRaf = 0, heardFor = 0;
+    const chanName = c => (c === 'mix' ? 'inputs 1+2' : 'input ' + c);
+    function inputText(t) {
+      if (!t.input) return 'Any input';
+      const lab = (t.input.label || 'Input').replace(/\s*\(.*\)\s*$/, '');
+      return (lab.length > 26 ? lab.slice(0, 25) + '…' : lab) + ' · ' + chanName(t.input.chan);
+    }
+    function armed(t) { // what a track was made for: its instrument on the keys and pads, or its input
+      src = t.kind === 'audio' ? 'audio' : 'pads'; store.set('songSrc', src);
+      if (t.kind === 'notes' && t.sound) { try { app.selectSound(t.role === 'drums' ? 'drums' : 'synth', t.sound); } catch {} }
+      if (t.kind === 'audio' && t.input) useInput(t.input).catch(() => {});
+    }
+    // switch to a track's input: the same device (by id, or by name if the browser gave it a new id) and socket
+    async function useInput(inp) {
+      if (!inp) return;
+      const list = await Input.devices();
+      const d = list.find(x => x.deviceId === inp.id) || list.find(x => inp.label && x.label === inp.label);
+      const id = d ? d.deviceId : inp.id;
+      if (!Input.connected() || (id && Input.deviceId() !== id)) await Input.connect(id || undefined);
+      if (Input.channels() >= 2 && Input.channel() !== inp.chan) Input.setChannel(inp.chan);
+      paintInput();
+    }
+    function openNewTrack() {
+      if (rec) return;
+      checking = null; $('stk-title').textContent = 'New track';
+      $('stk-choices').hidden = false; $('stk-input').hidden = true;
+      if (!trackDlg.open) trackDlg.showModal();
+    }
+    function stopCheck() { cancelAnimationFrame(stkRaf); stkRaf = 0; }
+    trackDlg.addEventListener('close', stopCheck);
+    trackDlg.querySelector('.close').addEventListener('click', () => trackDlg.close());
+    trackDlg.querySelectorAll('[data-new]').forEach(b => b.addEventListener('click', () => {
+      const what = b.dataset.new;
+      if (what === 'loop') { trackDlg.close(); openPick(); return; }
+      if (what === 'pads') {
+        trackDlg.close();
+        app.pickSound(null, app.currentSound()?.id, (role, id) => {
+          const t = { id: newId(), name: 'Keys', kind: 'notes', role: role === 'drums' ? 'drums' : 'synth', sound: id, vol: 1, pan: 0, muted: false, solo: false, armed: true, mix: {}, regions: [] };
+          t.name = soundName(t);
+          song.tracks.forEach(x => { x.armed = false; }); song.tracks.push(t);
+          armed(t); keysOpen = true;
+          commit(); paint();
+          say('Added “' + t.name + '”, ready to record (●). Press Enter (or ● Record) and play the keys and pads.');
+        });
+        return;
+      }
+      openInputCheck(null);
+    }));
+    async function openInputCheck(t) { // t: an existing audio track (check or change its input), or null for a new one
+      checking = { t };
+      $('stk-title').textContent = t ? 'Input for “' + t.name + '”' : 'New track: my instrument';
+      $('stk-add').textContent = t ? 'Use this input' : 'Add track';
+      $('stk-intro').textContent = t ? 'This track records from the input below. Change it here, and play a little to check it.' : 'Input check: pick where your instrument comes in and play a little. This track will always record from this input.';
+      $('stk-choices').hidden = true; $('stk-input').hidden = false; $('stk-back').hidden = Boolean(t);
+      if (!trackDlg.open) trackDlg.showModal();
+      $('stk-heard').textContent = 'Opening the input…'; heardFor = 0;
+      try { if (t?.input) await useInput(t.input); else if (!Input.connected()) await Input.connect(); }
+      catch (e) { $('stk-heard').textContent = 'The input didn’t open: allow the microphone for this site, then pick it again.'; }
+      await fillDevices(); paintCheck();
+      stopCheck(); meterLoop();
+    }
+    async function fillDevices() {
+      const sel = $('stk-device'), list = (await Input.devices()).filter(d => d.deviceId !== 'communications');
+      sel.replaceChildren(...list.map((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || 'Input ' + (i + 1); return o; }));
+      if (Input.connected()) sel.value = Input.deviceId();
+    }
+    $('stk-device').addEventListener('change', async e => {
+      $('stk-heard').textContent = 'Switching…'; heardFor = 0;
+      try { await Input.connect(e.target.value); } catch { $('stk-heard').textContent = 'That input didn’t open.'; }
+      paintCheck(); paintInput();
+    });
+    trackDlg.querySelectorAll('[data-stkchan]').forEach(b => b.addEventListener('click', () => { Input.setChannel(b.dataset.stkchan); heardFor = 0; paintCheck(); paintInput(); }));
+    function paintCheck() {
+      const two = Input.channels() >= 2;
+      $('stk-chan-row').hidden = !two;
+      trackDlg.querySelectorAll('[data-stkchan]').forEach(b => b.setAttribute('aria-pressed', String(Input.channel() === b.dataset.stkchan)));
+      $('stk-kinds').replaceChildren(...KINDS.map(k => { const b = el('button', 'rec-kind', k); b.type = 'button'; b.setAttribute('aria-pressed', String(k === stkKind)); b.addEventListener('click', () => { stkKind = k; paintCheck(); }); return b; }));
+      $('stk-kinds').parentElement.hidden = Boolean(checking?.t);
+      $('stk-add').disabled = !Input.connected();
+    }
+    let held = 0;
+    function meterLoop() {
+      stkRaf = requestAnimationFrame(meterLoop);
+      if (!Input.connected()) { $('stk-level').style.width = '0%'; return; }
+      const pk = Input.level(), db = pk > 0 ? 20 * Math.log10(pk) : -100;
+      held = Math.max(db, held - 0.8);
+      $('stk-level').style.width = Math.max(0, Math.min(100, (held + 60) / 60 * 100)) + '%';
+      if (pk > 0.02) heardFor++;
+      $('stk-heard').textContent = pk > 0.89 ? 'Too loud: turn the gain on your interface down a little.'
+        : heardFor > 20 ? (held < -30 ? '✓ Coming in, but quiet: turn the gain on your interface up a little.' : '✓ Coming in nicely.')
+        : 'Play something… (nothing heard yet: check the cable, and the socket above)';
+    }
+    $('stk-back').addEventListener('click', () => { stopCheck(); $('stk-choices').hidden = false; $('stk-input').hidden = true; $('stk-title').textContent = 'New track'; });
+    $('stk-add').addEventListener('click', () => {
+      if (!Input.connected()) return;
+      const inp = { id: Input.deviceId(), label: Input.label(), chan: Input.channels() >= 2 ? Input.channel() : '1' };
+      let t = checking?.t;
+      if (t) { t.input = inp; say('“' + t.name + '” now records from ' + inputText(t) + '.'); }
+      else {
+        store.set('recKind', stkKind);
+        const base = stkKind === 'Other' ? 'Audio' : stkKind, n = song.tracks.filter(x => x.name.startsWith(base)).length + 1;
+        t = { id: newId(), name: base + ' ' + n, kind: 'audio', role: 'synth', sound: '', vol: 1, pan: 0, muted: false, solo: false, armed: true, mix: {}, regions: [], input: inp };
+        song.tracks.forEach(x => { x.armed = false; }); song.tracks.push(t);
+        src = 'audio'; store.set('songSrc', src);
+        say('Added “' + t.name + '” on ' + inputText(t) + ', ready to record (●). Press Enter (or ● Record) and play.');
+      }
+      trackDlg.close(); commit(); paint();
     });
     function newTrack(kind) {
       let t;
-      if (kind === 'audio') { const b0 = app.record?.kind() || 'Audio', n = song.tracks.filter(x => x.name.startsWith(b0)).length + 1; t = { id: newId(), name: b0 + ' ' + n, kind: 'audio', role: 'synth', sound: '' }; }
+      if (kind === 'audio') { const b0 = app.record?.kind() || 'Audio', n = song.tracks.filter(x => x.name.startsWith(b0)).length + 1; t = { id: newId(), name: b0 + ' ' + n, kind: 'audio', role: 'synth', sound: '', ...(Input.connected() ? { input: { id: Input.deviceId(), label: Input.label(), chan: Input.channels() >= 2 ? Input.channel() : '1' } } : {}) }; }
       else { const s = app.currentSound(); t = { id: newId(), name: s?.name || 'Keys', kind: 'notes', role: app.role === 'drums' ? 'drums' : 'synth', sound: s?.id || '' }; }
       Object.assign(t, { vol: 1, pan: 0, muted: false, solo: false, armed: false, mix: {}, regions: [] });
       song.tracks.push(t); return t;
@@ -1168,6 +1460,15 @@ export function initSong() {
       cursor = to;
       if (!rec && !cyc && cursor > songBeats() * spb() + 0.3) stop();
     }
+    // the note you're playing on your instrument right now (the tuner's pitch finder, about 8 times a second)
+    const hzBuf = new Float32Array(4096), hzHalf = new Float32Array(2048); let hzAt = 0, hzName = '';
+    function liveNote() {
+      const now = performance.now(); if (now - hzAt < 120) return hzName; hzAt = now;
+      if (!Input.wave(hzBuf)) return (hzName = '');
+      for (let i = 0; i < 2048; i++) hzHalf[i] = (hzBuf[2 * i] + hzBuf[2 * i + 1]) / 2;
+      const hz = hzOf(hzHalf, Engine.ctx().sampleRate / 2);
+      return (hzName = hz ? noteName(Math.round(69 + 12 * Math.log2(hz / 440))) : '');
+    }
     function draw() {
       if (!playing) { raf = 0; placeHeads(null); if (app.looper?.state() === 'stopped') { $('count-in').hidden = true; $('count-in').textContent = ''; } return; }
       const t = Engine.ctx().currentTime - origin, b = t / spb();
@@ -1178,7 +1479,8 @@ export function initSong() {
         if (rec && ci.textContent !== n) { ci.hidden = false; ci.dataset.rec = '1'; ci.textContent = n; ci.classList.remove('beat'); void ci.offsetWidth; ci.classList.add('beat'); }
       } else {
         if (ci.textContent && app.looper?.state() === 'stopped') { ci.hidden = true; ci.textContent = ''; }
-        timeEl.textContent = barBeat(b); pos.textContent = (rec ? '● Recording · ' : '') + posText(b);
+        const ln = (rec?.src === 'audio' || cap) ? liveNote() : '';
+        timeEl.textContent = barBeat(b); pos.textContent = (rec ? '● Recording · ' : '') + posText(b) + (ln ? ' · ♪ ' + ln : '');
         placeHeads(b);
         const x = HEAD() + b * ppb; if ((follow || rec) && x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80; // Follow on (and always while recording): the view pages along
         if (rec && b > gridBeats - 16) { render(); showRecBox(); } // a take running past the end: the timeline grows ahead of it, so the view can keep following
@@ -1245,6 +1547,8 @@ export function initSong() {
     }
     async function punchIn() {
       if (rec || !playing || busy) return;
+      const armedAudio = song.tracks.find(x => x.armed && x.kind === 'audio');
+      if (src === 'audio' && armedAudio?.input && (Input.deviceId() !== armedAudio.input.id || (Input.channels() >= 2 && Input.channel() !== armedAudio.input.chan))) { try { await useInput(armedAudio.input); } catch {} }
       if (src === 'audio' && !Input.connected()) { say('Connect your instrument first (the Connect button beside My instrument), or pick 🎹 Keys & pads.', true); return; }
       if (src === 'pads' && !keysOpen) { keysOpen = true; autoKeys = true; }
       capEnd(true); // the safety net steps aside: this is a real take now
@@ -1263,6 +1567,8 @@ export function initSong() {
       if (busy) return;
       busy = true; say('');
       try {
+        const armedAudio = song.tracks.find(x => x.armed && x.kind === 'audio');
+        if (src === 'audio' && armedAudio?.input) { try { await useInput(armedAudio.input); } catch {} }
         if (src === 'audio' && !Input.connected()) {
           say('Connecting your instrument…');
           $('input-connect').click();

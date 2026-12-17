@@ -91,9 +91,9 @@ export async function makeAmp(ctx) {
   output.channelCount = 1; output.channelCountMode = 'explicit'; // a guitar amp is one speaker: the same in both ears
 
   let p = { ...AMP_PRESETS.clean };
-  function set(next) {
+  function set(next, instant = false) { // instant: for rendering a recording (no glide from the old settings)
     p = { ...p, ...next };
-    const t = ctx.currentTime, to = (param, v) => param.setTargetAtTime(v, t, 0.03);
+    const t = ctx.currentTime, to = (param, v) => (instant ? param.setValueAtTime(v, t) : param.setTargetAtTime(v, t, 0.03));
     const g = Math.max(0, Math.min(10, p.gain));
     // gain 0 is all but clean; 10 is a saturated lead. The drive is matched by a makeup cut so the volume stays put.
     const drive = dB(g * 4 - 16); // into the ±4 range of the curve

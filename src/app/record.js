@@ -9,7 +9,7 @@ const KINDS = ['Electric guitar', 'Acoustic guitar', 'Bass', 'Vocal', 'Keys', 'O
 const NOTE = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 
 // Pitch of the input in Hz, or 0 when there's no clear note. Normalised autocorrelation, 40 Hz to 1.2 kHz.
-function detect(buf, sr) {
+export function detect(buf, sr) {
   const n = buf.length >> 1;
   let rms = 0; for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i];
   if (Math.sqrt(rms / buf.length) < 0.008) return 0;

@@ -93,8 +93,9 @@ function grains(pcm, sr, ratioAt) {
  *   semi:   semitones to move everything (+12 = an octave up)
  *   tune:   null, or { key: 0–11, scale: [intervals], amount: 0–1 (natural → hard), speed: 0–1 (instant → slow) }
  */
-export function process(pcm, sr, { semi = 0, tune = null } = {}) {
-  if (!semi && !tune) return pcm;
+// edits: [{ a, b (seconds), d (semitones) }]: move single notes of the take up or down
+export function process(pcm, sr, { semi = 0, tune = null, edits = null } = {}) {
+  if (!semi && !tune && !(edits && edits.length)) return pcm;
   const f0 = detect(pcm, sr), frames = f0.length, corr = new Float32Array(frames);
   if (tune) {
     const pcs = new Set(tune.scale.map(i => (i + tune.key) % 12));
@@ -110,6 +111,14 @@ export function process(pcm, sr, { semi = 0, tune = null } = {}) {
       const want = (target - m) * tune.amount;
       c = tune.speed <= 0.02 ? want : a * c + (1 - a) * want;
       corr[f] = c;
+    }
+  }
+  if (edits && edits.length) { // each moved note, with a 15 ms glide in and out so its edges don't click
+    const ramp = 0.015;
+    for (const e of edits) {
+      if (!e.d) continue;
+      const fa = Math.max(0, Math.floor((e.a - ramp) * sr / HOP)), fb = Math.min(frames - 1, Math.ceil((e.b + ramp) * sr / HOP));
+      for (let f = fa; f <= fb; f++) { const t = f * HOP / sr, w = t < e.a ? Math.max(0, 1 - (e.a - t) / ramp) : t > e.b ? Math.max(0, 1 - (t - e.b) / ramp) : 1; corr[f] += e.d * w; }
     }
   }
   return shift(pcm, sr, f0, f => Math.pow(2, (semi + corr[f]) / 12));
