@@ -3,7 +3,8 @@ export const Engine = (() => {
   const silence = 0.0001, maxVoices = 24, maxHold = 60;
   // Recorded takes are levelled to near full scale and never stop, so they sit lower than hits and notes:
   // otherwise a take alone fills the limiter and everything played over it is squashed underneath.
-  const TAKE_LEVEL = 0.45;
+  // (Takes are now levelled by how loud they sound, with their peaks held down, so they can sit higher than before.)
+  const TAKE_LEVEL = 0.7;
   // Track faders (looper and mixer) feel like a mixing desk: 50% is about -12 dB, not -6.
   const fader = g => { const x = Math.max(0, Math.min(1, Number.isFinite(g) ? g : 1)); return x * x; };
   let ctx, mix, level, clickBus, noise, noiseOffset = 0, resumePending, muted = false, masterFader, masterMeter;

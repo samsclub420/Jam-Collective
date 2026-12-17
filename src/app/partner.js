@@ -272,7 +272,7 @@ export function initPartner() {
           if (app.catalogs.drums.some(k => k.id === d.bank) && pad >= 0 && pad < 16) {
             Engine.drumOn(d.bank, pad, 105);
             if (app.role === 'drums') app.flash(pad, 'remote');
-            if (rec) app.looper.noteOn('p' + d.note, { r: 'drums', k: d.bank, n: pad }, ago);
+            if (rec) app.looper.noteOn('p' + d.note, { r: 'drums', k: d.bank, n: pad }, ago, 'partner');
           }
         } else if (d.instrument === 'synth' && (app.catalogs.synth.some(s => s.id === d.bank) || /^pack:[A-Za-z0-9-]{1,70}$/.test(String(d.bank)))) {
           // a sound this device doesn't have yet plays as a stand-in while it downloads (see Packs.load)
@@ -280,7 +280,7 @@ export function initPartner() {
             Engine.synthOn(d.bank, d.note, 105, true);
             const i = app.notes.indexOf(d.note); if (app.role === 'synth' && i >= 0) app.flash(i, 'remote', 30); // lit until they let go
             app.flashNote?.(d.note, 30);
-            if (rec) app.looper.noteOn('p' + d.note, { r: 'synth', k: d.bank, n: d.note }, ago);
+            if (rec) app.looper.noteOn('p' + d.note, { r: 'synth', k: d.bank, n: d.note }, ago, 'partner');
           } else if (d.action === 'off') {
             Engine.synthOff(d.note, true);
             const i = app.notes.indexOf(d.note); if (i >= 0) app.flashEnd?.(i);
@@ -381,6 +381,7 @@ export function initPartner() {
         if (dialog.open) render();
       }
       else if (d.kind === 'loop-stop') app.looper.remoteStop();
+      else if (d.kind === 'rec-count') app.looper.remoteCount(Number.isFinite(d.at) ? theirToOurs(d.at) : null, Math.min(120000, Math.max(0, +d.dur || 0)));
       // The tempo is shared; the metronome stays on the device that turned it on. (Older builds send their
       // metronome as 'transport' or 'request': only the tempo is used.)
       else if ((d.kind === 'tempo' || d.kind === 'transport' || d.kind === 'request') && Number.isFinite(d.bpm) && d.bpm >= 40 && d.bpm <= 240) {
@@ -500,6 +501,7 @@ export function initPartner() {
       songChanged() { if (!paired()) return; clearTimeout(songTimer); songTimer = setTimeout(sendSong, 300); },
       loopGo(at) { if (paired()) send({ kind: 'loop-go', at }); },
       loopStop() { if (paired()) send({ kind: 'loop-stop' }); },
+      recCount(at, dur) { if (paired()) send({ kind: 'rec-count', at, dur: Math.round(dur) }); }, // a take's count-in: their screen counts in too
       pcmOf: aid => remoteAudio.get(aid)?.pcm || null,
       note(action, instrument, bank, note, fromLoop) {
         if (!paired() || (instrument === 'drums' && action === 'off')) return; // partner drums play to the end

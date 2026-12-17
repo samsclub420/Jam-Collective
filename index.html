@@ -20,6 +20,7 @@
 </head>
 <body class="stage" data-instrument="drums">
 <div class="count-in" id="count-in" hidden aria-live="assertive"></div>
+<div class="partner-rec" id="partner-rec" hidden role="status"></div>
 <div class="sing-live" id="sing-live" role="status" hidden>
   <div class="sing-live-text"><b id="sing-live-title">♪ Get ready…</b><small id="sing-live-sub">Sing after the count</small>
     <span class="sing-level" aria-hidden="true"><i id="sing-level"></i></span></div>
@@ -249,6 +250,7 @@
           <button type="button" id="rg-edit" class="action">Edit notes</button>
           <button type="button" id="rg-take-notes" class="action" title="The notes you played in this take: see them, move them, or turn them into a notes track">♪ Notes</button>
           <button type="button" id="rg-dup" class="action">Duplicate</button>
+          <button type="button" id="rg-ungroup" class="action" title="The blocks of a loop move together; ungroup them to move each on its own" hidden>Ungroup</button>
           <button type="button" id="rg-split" class="action">Split</button>
           <span class="rg-fade"><span class="eyebrow">Fade in</span><select id="rg-fin" class="rg-sel"><option value="0">Off</option><option value="1">1 beat</option><option value="4">1 bar</option><option value="8">2 bars</option></select></span>
           <span class="rg-fade"><span class="eyebrow">Fade out</span><select id="rg-fout" class="rg-sel"><option value="0">Off</option><option value="1">1 beat</option><option value="4">1 bar</option><option value="8">2 bars</option></select></span>
@@ -481,7 +483,7 @@
         <button class="action" type="button" data-sound="0">Off</button>
       </div>
     </div>
-    <div class="loop-row"><span>Record partner into my loop</span>
+    <div class="loop-row"><span>Record partner into my loop<small>What they play during your take becomes its own track. Their own takes always arrive as their own tracks.</small></span>
       <div class="seg-btns" role="group" aria-label="Record partner into my loop">
         <button class="action" type="button" data-recp="1">On</button>
         <button class="action" type="button" data-recp="0">Off</button>
@@ -794,6 +796,10 @@
     <kbd>⌘ D</kbd><span>Duplicate the selected block</span>
     <kbd>Esc</kbd><span>Stop looping the marked section</span>
     <kbd>Drag the ruler</kbd><span>Mark a section on every track (it loops)</span>
+    <kbd>Drag empty space</kbd><span>A box: select every block it touches (click empty space: the play line goes there)</span>
+    <kbd>⇧ click a block</kbd><span>Add it to the selection, or take it out (also picks one block out of a loop)</span>
+    <kbd>⌘ A</kbd><span>Select every block; drag one to move them all</span>
+    <kbd>⋮⋮ on a track</kbd><span>Drag it to move the track up or down</span>
     <kbd>⇧ drag a track</kbd><span>Mark a stretch of just that track</span>
     <kbd>⇧ while dragging</kbd><span>Move freely: off the grid and past marks (⌘ does the same)</span>
     <kbd>⌥ drag a block</kbd><span>Drag a copy of it</span>

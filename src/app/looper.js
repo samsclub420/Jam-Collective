@@ -2,6 +2,7 @@ import { $, store } from '../lib/dom.js';
 import { AudioStore } from '../audio/audio-store.js';
 import { Click } from '../audio/click.js';
 import { Engine } from '../audio/engine.js';
+import { levelTake } from '../audio/level.js';
 import { Input } from '../audio/input.js';
 import { toNotes, keyOf } from '../audio/pitch.js';
 import { app } from './app.js';
@@ -105,7 +106,7 @@ export function initLooper() {
       if (!applyingRemote) app.partner?.loopChanged?.(); // in a room: your partner gets the change
     };
     const loopTempo = () => audioBpm || app.metro.tempo();
-    let applyingRemote = false, remoteTransport = false;
+    let applyingRemote = false, remoteTransport = false, known = new Set(), keepMine = false; // known: the tracks your partner has seen
     let odAt = null; // an overdub waiting for its count-in: when it starts (audio clock)
     let takeFrom = null, takeTo = null; // the take being recorded over the loop: from its bar 1 to the end of its bars, then it stops by itself
     // Shared play: when beat 1 of the playing loop falls, on the wall clock (ms). If the sound stops and starts again
@@ -267,21 +268,26 @@ export function initLooper() {
     let beatKey = '';
     function paintBeat(beat) {
       const dots = $('beat-dots'), ci = $('count-in');
-      if (beat === null) { dots.hidden = true; ci.hidden = true; ci.textContent = ''; beatKey = ''; paintStrip(-1); return; }
+      if (beat === null) { dots.hidden = true; ci.hidden = true; ci.textContent = ''; beatKey = ''; paintStrip(-1); $('partner-rec').hidden = true; return; }
       paintStrip(beat < 0 ? -1 : Math.floor(loopBeat(beat) / 4) % bars);
       let count = beat < 0 ? Math.min(4, Math.ceil(-beat)) : 0;
       if (!count && odAt !== null) { const left = (odAt - ctx().currentTime) / period; if (left > 0 && left <= 4) count = Math.ceil(left); }
       if (!count && arec && !arec.live) { const left = (arec.start - ctx().currentTime) / period; if (left > 0 && left <= 4) count = Math.ceil(left); } // an audio take about to start
+      let theirs = false;
+      if (!count && remote) { const left = (remote.at - Date.now()) / 1000 / period; if (left > 0 && left <= 4.05) { count = Math.max(1, Math.ceil(left)); theirs = true; } } // your partner's take about to start
+      const theyRec = partnerRecording() && Date.now() >= remote.at;
       const rec = state === 'record' || overdub || Boolean(arec) || odAt !== null || (state === 'count' && firstTake);
       const p = beat < 0 ? null : loopBeat(beat), on = count ? 4 - count : Math.floor(p % 4);
-      const key = count + '|' + on + '|' + (p === null ? '' : Math.floor(p / 4)) + '|' + rec + '|' + (takeFrom !== null ? Math.floor((beat - (takeFrom - origin) / period) / 4) : '');
+      const key = count + '|' + on + '|' + (p === null ? '' : Math.floor(p / 4)) + '|' + rec + '|' + theirs + '|' + theyRec + '|' + (takeFrom !== null ? Math.floor((beat - (takeFrom - origin) / period) / 4) : '');
       if (key === beatKey) return;
       beatKey = key;
-      dots.hidden = false; dots.dataset.rec = rec ? '1' : '0'; dots.dataset.count = count ? '1' : '0';
+      dots.hidden = false; dots.dataset.rec = rec || theyRec || theirs ? '1' : '0'; dots.dataset.count = count ? '1' : '0';
+      $('partner-rec').hidden = !(theirs || theyRec);
+      if (theirs || theyRec) $('partner-rec').textContent = theirs ? 'Your partner records in ' + count + '…' : '● Your partner is recording';
       const tb = !count && takeFrom !== null && p !== null ? beat - (takeFrom - origin) / period : null; // into the take, in beats
       $('beat-bar').textContent = count ? 'Count' : tb !== null && tb >= 0 ? (Math.floor(tb / 4) + 1) + '/' + recBars : (Math.floor(p / 4) + 1) + '/' + bars;
       dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === on));
-      ci.hidden = !count; ci.dataset.rec = rec ? '1' : '0';
+      ci.hidden = !count; ci.dataset.rec = rec || theirs ? '1' : '0'; ci.dataset.partner = theirs ? '1' : '0';
       if (count && ci.textContent !== String(count)) { ci.textContent = count; ci.classList.remove('beat'); void ci.offsetWidth; ci.classList.add('beat'); }
       if (!count) ci.textContent = '';
     }
@@ -309,6 +315,12 @@ export function initLooper() {
         const l = makeLayer(take); l.bars = recBars; // it keeps the length it was recorded at
         layers.push(l); fit();
       }
+      if (ptake && ptakeFor === take && ptake.length) { // what your partner played during your take: its own track
+        for (const e of ptake) { delete e.at; if (e.r === 'synth' && e.d === undefined) e.d = 0.5; }
+        const l = makeLayer(ptake); l.bars = recBars; l.name = 'Partner · ' + l.name;
+        layers.push(l); fit();
+      }
+      ptake = null; ptakeFor = null;
       take = null; persist();
     }
     function finishFirstTake() {
@@ -318,27 +330,32 @@ export function initLooper() {
       state = 'play'; update();
     }
 
+    // In a room: your partner's screen counts in with you, and shows that you're recording (at: beat 1 of the take, audio clock)
+    function tellCount(at) {
+      const c = ctx(); if (!c) return;
+      app.partner?.recCount?.(at == null ? null : Date.now() + (at - c.currentTime) * 1000, takeLen() * period * 1000);
+    }
     function record() {
       if (range) { range = null; if (state === 'play') { halt(); run(false); } } // recording always uses the whole loop
       if (layers.length) return overdubToggle();
       take = []; held.clear(); firstTake = true; overdub = false;
-      if (run(true)) { state = 'count'; $('room-notice').textContent = ''; update(); }
+      if (run(true)) { state = 'count'; $('room-notice').textContent = ''; update(); tellCount(origin); }
     }
     function overdubToggle() {
       if (range) { range = null; if (state === 'play') { halt(); run(false); } } // recording always uses the whole loop
       if (!layers.length && state === 'stopped') return record();
       if (state === 'play') {
         if (overdub) { overdub = false; takeFrom = takeTo = null; finalize(ctx().currentTime); }
-        else if (odAt !== null) odAt = null; // pressed again during the count-in: cancel
+        else if (odAt !== null) { odAt = null; tellCount(null); } // pressed again during the count-in: cancel
         else { // count in on the metronome: the take starts on the next bar's 1 that's at least 4 beats away
           const c = ctx(), nowBeat = (c.currentTime - origin) / period;
           // the take starts where the loop starts (its bar 1), with a full 4-beat count-in before it
-          const L = len(); odAt = origin + (Math.ceil((nowBeat + 4 - 0.05) / L) * L) * period;
+          const L = len(); odAt = origin + (Math.ceil((nowBeat + 4 - 0.05) / L) * L) * period; tellCount(odAt);
         }
         update();
       } else if (state === 'stopped') {
         overdub = true; take = []; held.clear(); firstTake = false;
-        if (run(true)) { state = 'count'; takeFrom = origin; takeTo = origin + takeLen() * period; update(); }
+        if (run(true)) { state = 'count'; takeFrom = origin; takeTo = origin + takeLen() * period; update(); tellCount(origin); }
       }
     }
     function play(from = 0) {
@@ -365,7 +382,15 @@ export function initLooper() {
     const dialogOpen = () => Boolean(document.querySelector('dialog[open]')); // editors keep their own copy while open
     function clear() { stop(); layers.forEach(l => { dropAudio(l); Engine.dropStrip(chOf(l)); }); layers = []; audioBpm = null; saved = null; persist(); update(); } // what you record next is a new loop
 
-    function noteOn(pad, ev, ago = 0) {
+    // who: 'partner' for your partner's live notes while you record. They go in a take of their own, so they come out as
+    // a separate track (not mixed into yours), and not at all if your partner is recording a take on their own device.
+    let ptake = null, ptakeFor = null, remote = null; // remote: your partner's take, { at, until } (ms, our clock)
+    const partnerRecording = () => Boolean(remote) && Date.now() > remote.at - 6000 && Date.now() < remote.until + 400;
+    function noteOn(pad, ev, ago = 0, who = null) {
+      if (who === 'partner') {
+        if (partnerRecording() || !take || !(state === 'record' || state === 'count' || overdub)) return;
+        if (ptakeFor !== take) { ptake = []; ptakeFor = take; }
+      }
       // a hit a hair before the count-in's "1" belongs to the take
       if (odAt !== null && ctx() && (odAt - ctx().currentTime) / period <= 0.25) { takeFrom = odAt; takeTo = odAt + takeLen() * period; odAt = null; overdub = true; take = []; held.clear(); update(); }
       if (!take || !(state === 'record' || state === 'count' || overdub)) return;
@@ -378,7 +403,7 @@ export function initLooper() {
       const L = takeLen();
       if (firstTake && abs > L) return;
       const e = { b: +(((abs % L) + L) % L).toFixed(4), r: ev.r, k: ev.k, n: ev.n, at: abs };
-      take.push(e);
+      (who === 'partner' ? ptake : take).push(e);
       if (ev.r === 'synth') held.set(pad, { e, t });
     }
     function noteOff(pad) {
@@ -781,6 +806,7 @@ export function initLooper() {
       $('room-notice').textContent = sing ? 'Sing after the 4-beat count-in: up to ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Tap ♪ again to finish early. Headphones help: then the mic only hears you.'
         : 'Recording from ' + (Input.label() || 'your input') + (Input.amp() && Input.ampRec() ? ' through the amp' : '') + '. Change it in Input setup.';
       Input.capture(true);
+      if (!sing) tellCount(start);
       update();
     }
     // Sing: record one loop from the mic, like an audio take, then keep only the notes you sang (pitch, start, length)
@@ -859,9 +885,8 @@ export function initLooper() {
       // Fold the half second after the loop's end back onto its start, fading out, so the seam is continuous.
       const N = Math.round((a.end - a.start) * Engine.ctx().sampleRate), pcm = all.slice(0, N), T = Math.min(all.length - N, N);
       for (let i = 0; i < T; i++) pcm[i] += all[N + i] * (1 - i / T);
-      // Level the take: bring its loudest moment up near full scale, at most 30 dB, so quiet guitar is heard and hiss isn't.
-      let peak = 0; for (let i = 0; i < pcm.length; i++) { const x = Math.abs(pcm[i]); if (x > peak) peak = x; }
-      if (peak > 0.0005) { const g = Math.min(32, 0.89 / peak); if (g > 1.05 || g < 0.95) for (let i = 0; i < pcm.length; i++) pcm[i] *= g; }
+      // Level the take by how loud it sounds (not its sharpest peak), so it sits with the keys and drums
+      levelTake(pcm, Engine.ctx().sampleRate);
       if (!audioBpm) audioBpm = a.bpm;
       const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const kind = app.record?.kind() || 'Audio', same = layers.filter(x => x.kind === 'audio' && x.name.startsWith(kind)).length;
@@ -1226,6 +1251,7 @@ export function initLooper() {
       newLoop() { restore({ bars, quant, tracks: [] }, new Map(), null); },
       /* ---- a loop shared in a room ---- */
       sharedState() {
+        known = new Set(layers.map(l => l.sid)); // your partner has seen these
         return { bars, recBars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, layers: layers.map(l => (l.kind === 'audio'
           ? { sid: l.sid, kind: 'audio', aid: l.aid, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), sr: l.sr, mix: l.mix, bars: lenOf(l) / 4 }
           : { sid: l.sid, bars: lenOf(l) / 4, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), mix: l.mix, events: l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) })) })) };
@@ -1259,14 +1285,24 @@ export function initLooper() {
             const mix = cleanMix(t.mix); if (JSON.stringify(mix) !== JSON.stringify(l.mix)) { l.mix = mix; l.stripped = false; }
             next.push(l);
           }
+          // Tracks made here that your partner hasn't seen yet (you both finished a take at once): keep them, and send them on
+          const fromThem = new Set(s.layers.map(t => t?.sid)), mine = layers.filter(l => !fromThem.has(l.sid) && !known.has(l.sid));
+          next.push(...mine); keepMine = mine.length > 0;
           for (const l of layers) if (!next.includes(l)) { stopAudio(l); Engine.dropStrip(chOf(l)); }
-          layers = next;
+          layers = next; for (const sid of fromThem) known.add(sid);
           if (okBars(s.recBars)) recBars = s.recBars;
           fit();
           audioBpm = layers.some(l => l.kind === 'audio') && Number(s.audioBpm) > 0 ? Number(s.audioBpm) : null;
           if (!audioBpm && Number(s.bpm) > 0 && Math.abs(app.metro.tempo() - s.bpm) > 0.01) app.metro.set(Number(s.bpm));
           dirty = true; persist(false); update();
         } finally { applyingRemote = false; }
+        if (keepMine) app.partner?.loopChanged?.();
+      },
+      // your partner's take: its count-in starts (at: beat 1 on our clock, ms; null = they cancelled)
+      remoteCount(at, dur) {
+        remote = at == null ? null : { at, until: at + Math.max(0, dur || 0) };
+        if (state !== 'stopped' && !raf) raf = requestAnimationFrame(draw);
+        beatKey = '';
       },
       // a take's audio arrived from the partner
       fillAudio(aid, pcm) {

@@ -1764,3 +1764,15 @@ body[data-view="song"] .beat-dots{display:none}
 .tn-note.moved{background:#6FD1C4;color:#0d1a18}
 .tn-note.pick{box-shadow:0 0 0 2px var(--text)}
 .tn-ghost{position:absolute;z-index:1;border:1px dashed rgba(226,162,126,.6);border-radius:5px;box-sizing:border-box;pointer-events:none}
+/* Partner Jam: your partner's take, on your screen too */
+.count-in[data-partner="1"]{color:#6FD1C4;text-shadow:0 0 40px rgba(111,209,196,.55)}
+.partner-rec{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;padding:8px 16px;border-radius:999px;background:rgba(111,209,196,.16);border:1px solid #6FD1C4;color:#bff0e9;font:600 13px/1.2 var(--sans);pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+.partner-rec[hidden]{display:none}
+/* Song: selecting and moving blocks and tracks */
+.arr-marquee{position:absolute;z-index:9;border:1px solid rgba(243,239,230,.75);background:rgba(243,239,230,.08);border-radius:4px;pointer-events:none}
+.arr-rg.dragging{z-index:6;box-shadow:0 10px 26px rgba(0,0,0,.45),0 0 0 2px var(--text);opacity:.95;cursor:grabbing}
+.arr-rg.grouped:not(.sel):not(.dragging){box-shadow:inset 0 -2px 0 rgba(255,255,255,.22)} /* a loop's blocks: a faint line along the bottom */
+.arr-grip{flex:none;width:18px;min-height:22px;padding:0;border:0;background:none;color:var(--soft);font:700 11px/1 var(--sans);letter-spacing:-2px;cursor:grab;touch-action:none;opacity:.55}
+.arr-grip:hover{opacity:1;color:var(--text)}
+.arr-head.tdrag,.arr-lane.tdrag{position:relative;z-index:8;box-shadow:0 12px 30px rgba(0,0,0,.5);background:#1d1d1f}
+.arr-head.tslide,.arr-lane.tslide{transition:transform .16s ease}

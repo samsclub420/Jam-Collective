@@ -5,10 +5,10 @@
 
 export const AMP_PRESETS = {
   clean: { name: 'Clean', gain: 2, bass: 5.5, mid: 5, treble: 6, reverb: 3, volume: 6.5, gate: 2, cab: 'guitar' },
-  crunch: { name: 'Crunch', gain: 5.5, bass: 6, mid: 6, treble: 6, reverb: 2, volume: 5.5, gate: 4, cab: 'guitar' },
-  lead: { name: 'Lead', gain: 8.5, bass: 5, mid: 7, treble: 6, reverb: 3.5, volume: 5, gate: 6, cab: 'guitar' },
-  acoustic: { name: 'Acoustic', gain: 0, bass: 4.5, mid: 4, treble: 6.5, reverb: 3, volume: 6.5, gate: 0, cab: 'open' },
-  bass: { name: 'Bass', gain: 2.5, bass: 7, mid: 5, treble: 4, reverb: 0, volume: 6.5, gate: 2, cab: 'bass' },
+  crunch: { name: 'Crunch', gain: 5.5, bass: 6, mid: 6, treble: 6, reverb: 2, volume: 6.2, gate: 4, cab: 'guitar' },
+  lead: { name: 'Lead', gain: 8.5, bass: 5, mid: 7, treble: 6, reverb: 3.5, volume: 6.4, gate: 6, cab: 'guitar' },
+  acoustic: { name: 'Acoustic', gain: 0, bass: 4.5, mid: 4, treble: 6.5, reverb: 3, volume: 7.4, gate: 0, cab: 'open' },
+  bass: { name: 'Bass', gain: 2.5, bass: 7, mid: 5, treble: 4, reverb: 0, volume: 5.4, gate: 2, cab: 'bass' },
 };
 export const AMP_KNOBS = [
   ['gain', 'Gain'], ['bass', 'Bass'], ['mid', 'Mid'], ['treble', 'Treble'], ['reverb', 'Reverb'], ['gate', 'Gate'], ['volume', 'Volume'],
@@ -64,6 +64,13 @@ function curve(asym) { // soft clipping, a touch lopsided like a valve (warmer).
 }
 
 const dB = v => Math.pow(10, v / 20);
+let guardC = null;
+function guardCurve() { // input ±2 (halved going in): straight up to 0.8, then rounding off towards 1
+  if (guardC) return guardC;
+  const N = 2048, c = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const x = (i / (N - 1) * 2 - 1) * 2, a = Math.abs(x); c[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2)); }
+  return (guardC = c);
+}
 
 export async function makeAmp(ctx) {
   const input = ctx.createGain(), output = ctx.createGain();
@@ -84,10 +91,12 @@ export async function makeAmp(ctx) {
   const cabLow = biquad('highpass', 75, 0.8), cabRes = biquad('peaking', 120, 1.2, 3), cabBite = biquad('peaking', 2400, 1.2, 3),
     cabTop1 = biquad('lowpass', 5200, 0.7), cabTop2 = biquad('lowpass', 6500, 0.6);
   const dry = ctx.createGain(), send = ctx.createGain(), verb = ctx.createConvolver(), level = ctx.createGain();
+  // a soft safety limit at the very end: as loud as the instruments, but never harsh clipping in your ears
+  const guardIn = ctx.createGain(), guard = ctx.createWaveShaper(); guardIn.gain.value = 0.5; guard.curve = guardCurve();
   verb.buffer = room(ctx);
   const chain = [input, ...(gate ? [gate] : []), tight, push, pre, shaper, makeup, bass, mid, treble, cabLow, cabRes, cabBite, cabTop1, cabTop2];
   for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]);
-  cabTop2.connect(dry); cabTop2.connect(send); send.connect(verb); verb.connect(level); dry.connect(level); level.connect(output);
+  cabTop2.connect(dry); cabTop2.connect(send); send.connect(verb); verb.connect(level); dry.connect(level); level.connect(guardIn); guardIn.connect(guard); guard.connect(output);
   output.channelCount = 1; output.channelCountMode = 'explicit'; // a guitar amp is one speaker: the same in both ears
 
   let p = { ...AMP_PRESETS.clean };
@@ -111,10 +120,10 @@ export async function makeAmp(ctx) {
     to(cabTop1.frequency, open ? 16000 : isBass ? 3800 : 5200); to(cabTop2.frequency, open ? 18000 : isBass ? 4800 : 6500);
     const wet = Math.max(0, Math.min(10, p.reverb)) / 10;
     to(send.gain, wet * 0.5); to(dry.gain, 1 - wet * 0.25);
-    to(level.gain, dB((Math.max(0, Math.min(10, p.volume)) - 7) * 4 - 15)); // 7 ≈ as loud as your playing; 0 = near silent
+    to(level.gain, dB((Math.max(0, Math.min(10, p.volume)) - 7) * 4 - 10)); // about as loud as the keys at each preset's volume; 0 = near silent
     if (gate) gate.parameters.get('threshold').setValueAtTime(p.gate > 0 ? dB(-75 + p.gate * 3.5) : 0, t); // 1 ≈ −72 dB … 10 ≈ −40 dB
   }
   set(p);
-  function dispose() { for (const n of [...chain, dry, send, verb, level, output]) { try { n.disconnect(); } catch {} } }
+  function dispose() { for (const n of [...chain, dry, send, verb, level, guardIn, guard, output]) { try { n.disconnect(); } catch {} } }
   return { input, output, set, params: () => ({ ...p }), dispose, hasGate: Boolean(gate) };
 }
