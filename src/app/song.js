@@ -1598,7 +1598,7 @@ export function initSong() {
         const kind = tr.kind === 'audio' ? 'audio' : 'notes', role = kind === 'audio' ? 'synth' : (r.events[0].r === 'drums' ? 'drums' : 'synth');
         let t = song.tracks.find(x => x.name === name && x.kind === kind && (kind === 'audio' || x.role === role) && !added.some(y => y.t === x)); // the same loop added again: back onto its tracks
         if (!t) { t = { id: newId(), name, kind, role, sound: r.events?.[0]?.k || '', vol: 1, pan: tr.mix?.pan || 0, muted: false, solo: false, armed: false, mix: tr.mix ? { ...tr.mix } : {}, regions: [] }; song.tracks.push(t); }
-        t.regions.push(r, ...more); added.push({ t, r });
+        t.regions.push(r, ...more); added.push({ t, r, i, more });
       }
       if (!added.length) { say('That loop has nothing in it to add.', true); return false; }
       if (!song.markers.some(m => Math.abs(m.at - at) < 1e-6)) song.markers.push({ at, name: nextMark() });
@@ -1608,8 +1608,109 @@ export function initSong() {
       say('Added “' + rec0.name + '” at bar ' + (at / 4 + 1) + ': each instrument is on its own track. Drag a block’s right edge to make it play longer.' + (slow ? ' Its recordings are being fitted to the song’s ' + song.bpm + ' BPM.' : ''));
       if (slow) fitAll();
       revealBeat(at);
-      return true;
+      return added; // (Make's Add to song links these blocks to the loop: see the lab, below)
     }
+
+    /* ---- The lab: work on part of the song in Make, then put it back. ----
+     * Song → Make: the selected blocks (up to 8 bars) become Make's loop, one loop track per song track (notes unrolled,
+     * recordings cut to what plays). Make → Song: ＋ Add to song links the blocks it adds. Either way, Make's
+     * ↩ Update song puts the loop as it is now in place of those blocks (on their tracks; new loop tracks get new song
+     * tracks). Nothing needs saving. lab: { a (beat), len (beats), regions: [ids], map: { loop track sid: song track id }, name } */
+    let lab = store.get('labLink', null);
+    function setLab(x) { lab = x; store.set('labLink', x); paintLab(); }
+    function labLive() { // the loop in Make is still the linked one (a new or opened loop drops the link)
+      if (!lab || !app.looper) return false;
+      return app.looper.layers().some(l => lab.map[l.sid]) && song.tracks.some(t => t.regions.some(r => lab.regions.includes(r.id)) || Object.values(lab.map).includes(t.id));
+    }
+    function paintLab() {
+      const b = $('lab-back'); if (!b) return; const on = labLive();
+      b.hidden = !on;
+      if (on) b.title = 'Put this loop back in your song in place of bars ' + (Math.floor(lab.a / 4) + 1) + '–' + Math.ceil((lab.a + lab.len) / 4) + ' (no need to save it)';
+    }
+    setInterval(() => { if (app.View?.is('looper')) paintLab(); }, 700);
+    // Song → Make
+    async function toLab() {
+      const g = group(); if (!g.length || rec) return;
+      const a = Math.min(...g.map(x => x.r.start)), end = Math.max(...g.map(x => regionEnd(x.r))), span = end - a;
+      const bars = [1, 2, 4, 8].find(n => n * 4 >= span - 1e-6);
+      if (!bars) { say('Make holds up to 8 bars: select blocks that fit in 8 bars.', true); return; }
+      const lp = app.looper; if (lp.busy?.()) return;
+      if (lp.layers().length && lp.dirty() && !(await askYes('Make has a loop that isn’t saved. Replace it with these blocks?', { yes: 'Replace', no: 'Cancel', danger: true }))) return;
+      const L = bars * 4, s0 = spb(), byTrack = new Map(), audio = new Map();
+      for (const { t, r } of g) { if (!byTrack.has(t)) byTrack.set(t, []); byTrack.get(t).push(r); }
+      const tracks = [], order = [];
+      for (const [t, rs] of byTrack) {
+        if (t.kind === 'notes') {
+          const events = [];
+          for (const r of rs) {
+            const P = r.loopLen, off = r.offset || 0, semi = r.semi || 0;
+            for (let k = Math.floor(off / P); k * P - off < r.len; k++) for (const e of r.events) {
+              if (e.b >= P) continue; const x = k * P + e.b - off; if (x < 0 || x >= r.len) continue;
+              const b = +(r.start + x - a).toFixed(4); if (b >= L) continue;
+              events.push({ ...e, b, n: Math.max(0, Math.min(127, e.n + (e.r === 'drums' ? 0 : semi))), ...(e.d !== undefined ? { d: +Math.min(e.d, L - b).toFixed(4) } : {}) });
+            }
+          }
+          if (!events.length) continue;
+          tracks.push({ kind: 'beat', name: t.name, vol: t.vol ?? 1, mix: { ...(t.mix || {}) }, bars, events: events.sort((p, q) => p.b - q.b || p.n - q.n) });
+        } else {
+          const sr = rs[0].sr || 48000, out = new Float32Array(Math.round(L * s0 * sr));
+          for (const r of rs) { // what this block plays, where it plays, from the version you hear (fitted to the song)
+            const src = pcms.get(r.aid); if (!src) continue;
+            const from = (r.offset || 0) * fitOf(r) * sr, i0 = Math.round((r.start - a) * s0 * sr), n = Math.round(r.len * s0 * sr), gn = r.gain ?? 1;
+            for (let i = 0; i < n && i0 + i < out.length; i++) { const j = Math.floor(from + i) % src.length; out[i0 + i] += src[j] * gn; }
+          }
+          const aid = newAid(); audio.set(aid, out);
+          tracks.push({ kind: 'audio', aid, bpm: song.bpm, name: t.name, vol: t.vol ?? 1, mix: { ...(t.mix || {}) }, sr, bars });
+        }
+        order.push(t);
+      }
+      if (!tracks.length) { say('Those blocks have nothing in them to work on.', true); return; }
+      if (lp.state() !== 'stopped') lp.togglePlay();
+      if (playing) stop();
+      lp.restore({ bars, recBars: bars, quant: 0, bpm: song.bpm, audioBpm: song.bpm, tracks }, audio, null);
+      const map = {}; lp.layers().forEach((l, i) => { if (order[i]) map[l.sid] = order[i].id; });
+      setLab({ a, len: span, regions: g.map(x => x.r.id), map, name: g.length === 1 ? g[0].t.name : 'bars ' + (Math.floor(a / 4) + 1) + '–' + Math.ceil(end / 4) });
+      app.View.show('looper');
+      app.library?.refresh?.();
+      $('room-notice').textContent = 'In Make: tighten, edit and record over it. ↩ Update song puts it back in place of bars ' + (Math.floor(a / 4) + 1) + '–' + Math.ceil(end / 4) + '.';
+    }
+    $('rg-lab').addEventListener('click', toLab);
+    // Make → Song
+    async function fromLab() {
+      if (!labLive() || rec) return;
+      const lp = app.looper; if (lp.busy?.()) return;
+      let snap; try { snap = await lp.snapshot(); } catch (e) { say(e.message, true); return; }
+      const sids = lp.layers().map(l => l.sid), a = lab.a, len = lab.len, L = snap.loop.bars * 4, made = [], kept = new Set(lab.regions);
+      if (playing) stop();
+      for (const t of song.tracks) t.regions = t.regions.filter(r => !kept.has(r.id)); // the old version goes
+      const used = new Set(), map = {};
+      snap.loop.tracks.forEach((tr, i) => {
+        const T = [1, 2, 4, 8].includes(tr.bars) && tr.bars * 4 < L ? tr.bars * 4 : L, kind = tr.kind === 'audio' ? 'audio' : 'notes';
+        let t = song.tracks.find(x => x.id === lab.map[sids[i]] && x.kind === kind && !used.has(x));
+        const role = kind === 'audio' ? 'synth' : (tr.events?.[0]?.r === 'drums' ? 'drums' : 'synth');
+        if (!t) { t = { id: newId(), name: tr.name || 'Track', kind, role, sound: tr.events?.[0]?.k || '', vol: 1, pan: tr.mix?.pan || 0, muted: false, solo: false, armed: false, mix: tr.mix ? { ...tr.mix } : {}, regions: [] }; song.tracks.push(t); }
+        used.add(t); map[sids[i]] = t.id;
+        if (kind === 'notes') {
+          const ev = (tr.events || []).map(copyEv); if (!ev.length) return;
+          const r = { id: newId(), start: a, len, loopLen: T, offset: 0, events: ev, fin: 0, fout: 0, muted: Boolean(tr.muted), gain: 1 };
+          t.regions.push(r); made.push(r); if (ev[0]) t.sound = ev[0].k;
+        } else {
+          const pcm = snap.audio.get(tr.aid); if (!(pcm instanceof Float32Array)) return;
+          const aid = newAid(); pcms.set(aid, pcm); AudioStore.put(aid, pcm);
+          for (let o = 0; o < len - 1e-6; o += T) { // one block per pass of the take
+            const r = { id: newId(), start: a + o, len: Math.min(T, len - o), aid, sr: tr.sr || 48000, bpm: +tr.bpm > 0 ? +tr.bpm : song.bpm, offset: 0, fin: 0, fout: 0, muted: Boolean(tr.muted), gain: 1 };
+            t.regions.push(r); made.push(r);
+          }
+        }
+      });
+      const linked = new Set(Object.values(lab.map));
+      song.tracks = song.tracks.filter(t => t.regions.length || used.has(t) || !linked.has(t.id)); // a linked track left empty (its loop track was deleted) goes
+      setLab({ ...lab, regions: made.map(r => r.id), map });
+      sel = null; picked = new Set(made); makeRoom(made); commit(); fitAll();
+      startAt = a; app.View.show('song'); render(); revealBeat(a);
+      say('Updated bars ' + (Math.floor(a / 4) + 1) + '–' + Math.ceil((a + len) / 4) + ' with the loop from Make · ⌘Z puts the old version back.');
+    }
+    $('lab-back')?.addEventListener('click', fromLab);
 
     /* ---- tempo, snap, zoom, tracks ---- */
     /* The song's tempo: the one at the top. Every track moves with it, together: notes follow its beat, recordings are
@@ -2461,7 +2562,13 @@ export function initSong() {
       addCopy: async (snap, name) => {
         const at = Math.ceil(songBeats() / 4) * 4;
         const ok = await addLoopRec({ ...snap.loop, id: null, name: name || 'This loop' }, at, tr => snap.audio.get(tr.aid));
-        if (ok) { startAt = at; render(); } return ok;
+        if (ok) { // these blocks and the loop in Make stay linked: Make's ↩ Update song puts a newer version in their place
+          const sids = app.looper.layers().map(l => l.sid), map = {};
+          for (const x of ok) if (sids[x.i]) map[sids[x.i]] = x.t.id;
+          setLab({ a: at, len: snap.loop.bars * 8, regions: ok.flatMap(x => [x.r.id, ...x.more.map(m => m.id)]), map, name: name || 'This loop' });
+          startAt = at; render();
+        }
+        return Boolean(ok);
       },
       // Export: the whole song into the current (offline) audio context, starting at at0
       prepare, empty: () => !song.tracks.some(t => t.regions.length),
