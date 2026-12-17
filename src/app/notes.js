@@ -69,7 +69,8 @@ export function initNotes() {
   let guidesOn = store.get('notesGuides', true) !== false, guides = [], hotGuide = null;
   function readGuides() {
     guides = [];
-    if (ext || layerId == null || !guidesOn) return;
+    if (layerId == null || !guidesOn) return;
+    if (ext) { guides = ext.guides?.(beats) || []; return; } // a song block: the other tracks' notes over the same bars
     const L = app.looper.beats(), at = new Map(); // position -> 'drums' | 'synth' | 'both'
     for (const l of app.looper.layers()) {
       if (l.id === layerId || l.kind === 'audio' || !l.events.length) continue;
@@ -326,7 +327,7 @@ export function initNotes() {
     const ph = $('notes-ph'); if (!ph) return;
     const p0 = ext ? (ext.position?.() ?? null) : app.looper.position(), p = p0 == null ? null : p0 % beats; // a shorter track repeats: show where in it
     const stopped = ext ? !ext.playing?.() : app.looper.state() === 'stopped';
-    const idle = p == null || stopped, at = idle ? (cursorBeat != null && !ext ? cursorBeat : range ? range.a : 0) : p;
+    const idle = p == null || stopped, at = idle ? (cursorBeat != null ? cursorBeat : range ? range.a : 0) : p;
     ph.classList.toggle('idle', idle); ph.style.left = at * pxBeat + 'px';
     if (follow && !idle && !drag) {
       const x = at * pxBeat, L = scroller.scrollLeft, w = scroller.clientWidth - 64;
@@ -334,15 +335,14 @@ export function initNotes() {
     }
   }
   function setRange(r) {
-    if (ext) return;
     range = r;
-    app.looper.setRange(r);
+    if (ext) ext.setRange?.(r); else app.looper.setRange(r);
     render();
-    info.textContent = r ? 'Looping ' + (r.b - r.a === 1 && r.a % 1 === 0 ? 'beat ' + fmt(r.a + 1) : 'beats ' + fmt(r.a + 1) + '–' + fmt(r.b)) + ' · × on the strip plays the whole loop' : events.length + (events.length === 1 ? ' note' : ' notes') + ' · whole loop';
+    info.textContent = r ? 'Looping ' + (r.b - r.a === 1 && r.a % 1 === 0 ? 'beat ' + fmt(r.a + 1) : 'beats ' + fmt(r.a + 1) + '–' + fmt(r.b)) + ' · × on the strip plays the whole ' + (ext ? 'block' : 'loop') : events.length + (events.length === 1 ? ' note' : ' notes') + ' · whole ' + (ext ? 'block' : 'loop');
   }
   $('notes-play').addEventListener('click', async () => {
     await Engine.unlock();
-    if (ext) { ext.toggle?.(solo); paintPlay(); return; } // in a song: just this block (looping), or the song from this block
+    if (ext) { ext.toggle?.(solo, { range, from: !range && cursorBeat != null ? cursorBeat : 0 }); paintPlay(); return; } // in a song: just this block (looping) or the song, from the cursor or the marked section
     if (app.looper.state() !== 'stopped') { app.looper.togglePlay(); started = false; }
     else {
       app.looper.audition(layerId, solo); app.looper.setRange(range);
@@ -352,7 +352,7 @@ export function initNotes() {
     paintPlay();
   });
   dialog.querySelectorAll('.notes-tools button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault())); // clicking doesn't leave focus on a button
-  function paintGuidesBtn() { const b = $('notes-guides-btn'); b.hidden = Boolean(ext); b.setAttribute('aria-pressed', String(guidesOn)); }
+  function paintGuidesBtn() { const b = $('notes-guides-btn'); b.hidden = Boolean(ext) && !ext.guides; b.setAttribute('aria-pressed', String(guidesOn)); }
   $('notes-guides-btn').addEventListener('click', () => { guidesOn = !guidesOn; store.set('notesGuides', guidesOn); readGuides(); paintGuidesBtn(); render(); });
   $('notes-solo').addEventListener('click', () => {
     solo = !solo; store.set('notesSolo', solo);
@@ -664,11 +664,11 @@ export function initNotes() {
   $('notes-done').addEventListener('click', () => { dialog.close(); closed(); });
   // Track length: longer repeats the notes into the new bars, so you can change the copy; shorter cuts the end
   function paintTBars() {
-    $('notes-tbars').hidden = Boolean(ext);
+    $('notes-tbars').hidden = Boolean(ext) && !ext.setLength;
     dialog.querySelectorAll('[data-tbars]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tbars * 4 === beats)));
   }
   dialog.querySelectorAll('[data-tbars]').forEach(b => b.addEventListener('click', () => {
-    if (ext || layerId == null) return;
+    if (layerId == null || (ext && !ext.setLength)) return;
     const N = +b.dataset.tbars * 4, T = beats; if (N === T) return;
     let next;
     if (N > T) { const add = []; for (let o = T; o < N - 1e-6; o += T) for (const e of events) add.push({ ...e, b: +(e.b + o).toFixed(4) }); next = [...events, ...add]; }
@@ -676,7 +676,7 @@ export function initNotes() {
     if (!next.length) { info.textContent = 'There would be no notes left in ' + N / 4 + (N === 4 ? ' bar.' : ' bars.'); return; }
     events = next;
     events.sort((a, c) => a.b - c.b || a.n - c.n);
-    beats = N; app.looper.setLayerLength(layerId, N / 4);
+    beats = N; if (ext) ext.setLength(N); else app.looper.setLayerLength(layerId, N / 4);
     pickOnly(null); commit(); measure(); render(); paintTBars();
     info.textContent = N > T ? 'Now ' + N / 4 + ' bars: the notes repeat in the new bars, so you can change them.' : 'Now ' + N / 4 + (N === 4 ? ' bar.' : ' bars.');
   }));

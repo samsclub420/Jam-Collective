@@ -177,6 +177,35 @@ export function initSong() {
       }
       await loadAudio();
       base = snapshot(); persist(); render();
+      tidyOnLoad();
+    }
+    /* Songs from before blocks stopped stacking can have blocks on top of each other on one track. Once, as a song loads:
+     * the block on top (the one you see) stays, and the parts of others hidden under it are cut away. ⌘Z puts them back. */
+    function tidyStacks() {
+      let n = 0;
+      const overlaps = (list, r) => list.some(x => x.start < regionEnd(r) - 1e-6 && regionEnd(x) > r.start + 1e-6);
+      for (let ti = 0; ti < song.tracks.length; ti++) {
+        const t = song.tracks[ti], lanes = [[]], extra = [];
+        for (const r of [...t.regions].sort((a, b) => a.start - b.start)) {
+          let k = lanes.findIndex(l => !overlaps(l, r));
+          if (k < 0) { lanes.push([]); k = lanes.length - 1; }
+          lanes[k].push(r); if (k > 0) n++;
+        }
+        if (lanes.length === 1) continue;
+        t.regions = lanes[0];
+        const base = t.name.replace(/\s+\d+$/, '');
+        for (let k = 1; k < lanes.length; k++) {
+          let nm = base, j = 2; while (song.tracks.some(x => x.name === nm) || extra.some(x => x.name === nm)) nm = base + ' ' + j++;
+          extra.push({ ...JSON.parse(JSON.stringify({ ...t, regions: [] })), id: newId(), name: nm, armed: false, regions: lanes[k] });
+        }
+        song.tracks.splice(ti + 1, 0, ...extra); ti += extra.length;
+      }
+      return n;
+    }
+    function tidyOnLoad() {
+      const n = tidyStacks(); if (!n) return;
+      hist.push(base); fut = []; base = snapshot(); dirty = true; persist(); render(); paintHist();
+      say('Moved ' + n + (n === 1 ? ' block that was' : ' blocks that were') + ' stacked on another onto ' + (n === 1 ? 'a track of its own' : 'tracks of their own') + ' (each layer of a loop gets its own track now). Everything sounds the same. ⌘Z puts them back.');
     }
 
     /* ---- drawing the arrangement ---- */
@@ -966,7 +995,7 @@ export function initSong() {
     // closing (Done, ×, Esc): what you changed is kept, as one undo step
     async function tnFinish(x) {
       clearInterval(tnTimer); clearTimeout(tnApplyT);
-      if (audition) stop();
+      if (editing()) stop();
       const changed = JSON.stringify(x.r.edits || []) !== JSON.stringify(x.edits);
       if (changed) { if (x.edits.length) x.r.edits = x.edits; else delete x.r.edits; await reprocess(x.r); peakCache.delete(x.r.aid); }
       if (changed || x.applied) {
@@ -1003,20 +1032,47 @@ export function initSong() {
     $('rg-vol').addEventListener('change', () => commit());
     $('rg-vol').addEventListener('dblclick', () => { const g = group(); if (g.length) { g.forEach(x => { x.r.gain = 1; }); commit(); } });
     // Hearing one block on its own (from its notes window): only it sounds, looping over its own length
+    // sec: a marked section of it ({ a, b } in song beats) loops instead of the whole block (with or without the rest of the song)
     let audition = null, savedCycle;
-    function setAudition(r) {
-      if (r) { if (savedCycle === undefined) savedCycle = cycle; cycle = { a: r.start, b: regionEnd(r) }; audition = r; }
+    const editing = () => savedCycle !== undefined; // playing from a notes window: this device only, the song's own loop set aside
+    function setAudition(r, sec = null) {
+      if (r || sec) { if (savedCycle === undefined) savedCycle = cycle; cycle = sec || { a: r.start, b: regionEnd(r) }; audition = r; }
       else { if (savedCycle !== undefined) { cycle = savedCycle; savedCycle = undefined; } audition = null; }
     }
     function editNotes(t, r) {
       if (t.kind !== 'notes') return;
+      // where the pattern's beat x first plays in the block (it repeats every loopLen, starting offset beats in)
+      const loc = x => { const L = r.loopLen, off = ((r.offset || 0) % L + L) % L; let y = x - off; while (y < 0) y += L; return r.start + y; };
+      let opts = { only: true, range: null, from: 0 };
+      const go = () => {
+        const sec = opts.range ? { a: loc(opts.range.a), b: Math.min(regionEnd(r), loc(opts.range.a) + (opts.range.b - opts.range.a)) } : null;
+        setAudition(opts.only ? r : null, sec);
+        startAt = sec ? sec.a : opts.from ? Math.min(regionEnd(r) - 0.01, loc(opts.from)) : r.start;
+      };
       app.notesEditor.openWith({
         name: t.name, role: t.role, sound: t.sound, beats: Math.max(1, Math.ceil(r.loopLen)), events: r.events,
         onChange: ev => { r.events = ev; if (ev[0]) t.sound = ev[0].k; dirty = true; persist(); },
-        onClose: ev => { if (audition) { stop(); setAudition(null); } r.events = ev; if (!ev.length) { t.regions = t.regions.filter(x => x !== r); if (sel?.r === r) sel = null; } commit(); },
-        // only: just this block, looping (what you're editing, on its own); otherwise the song from this block
-        toggle: only => { if (playing) { stop(); return; } startAt = r.start; setAudition(only ? r : null); play(); },
-        setSolo: only => { if (!playing) return; setAudition(only ? r : null); startAt = r.start; restart(); },
+        onClose: ev => { if (editing()) { stop(); setAudition(null); } r.events = ev; if (!ev.length) { t.regions = t.regions.filter(x => x !== r); if (sel?.r === r) sel = null; } commit(); },
+        // only: just this block, looping (what you're editing, on its own); otherwise the song from this block.
+        // o.range: the section marked in the notes window loops; o.from: start where the mouse is (beats in the pattern)
+        toggle: (only, o = {}) => { if (playing) { stop(); return; } opts = { only, range: o.range || null, from: o.from || 0 }; go(); play(); },
+        setSolo: only => { opts.only = only; if (!playing) return; go(); restart(); },
+        setRange: rr => { opts.range = rr; if (!playing) return; go(); restart(); },
+        // Track length: how long the pattern is before it repeats (the block grows if it has to, to play it all)
+        setLength: N => { r.loopLen = N; if (r.len < N) r.len = N; dirty = true; persist(); render(); },
+        // the other tracks' notes over this block's bars, as guides (positions in the pattern)
+        guides: L => {
+          const at = new Map(), off = r.offset || 0, a = r.start, b = r.start + r.loopLen;
+          for (const t2 of song.tracks) { if (t2 === t || t2.kind !== 'notes') continue;
+            for (const r2 of t2.regions) { const P2 = r2.loopLen; if (!(P2 > 0) || regionEnd(r2) <= a || r2.start >= b) continue;
+              const lo = Math.max(a, r2.start), hi = Math.min(b, regionEnd(r2)), o2 = r2.offset || 0;
+              for (let k = Math.floor((lo - r2.start + o2) / P2) - 1; r2.start - o2 + k * P2 < hi; k++) for (const e of r2.events) {
+                if (e.b >= P2) continue; const x = r2.start - o2 + k * P2 + e.b; if (x < lo - 1e-9 || x >= hi) continue;
+                const pp = +((((x - r.start + off) % L) + L) % L).toFixed(4), kk = e.r === 'drums' ? 'drums' : 'synth', was = at.get(pp);
+                at.set(pp, was && was !== kk ? 'both' : kk);
+              } } }
+          return [...at.entries()].map(([bb, k]) => ({ b: bb, k })).sort((x, y) => x.b - y.b);
+        },
         playing: () => playing,
         position: () => { if (!playing) return null; const b = nowBeat(); if (b < r.start || b >= regionEnd(r)) return null; return ((b - r.start + (r.offset || 0)) % r.loopLen + r.loopLen) % r.loopLen; },
       });
@@ -1303,7 +1359,7 @@ export function initSong() {
       const L = rec0.bars * 4, ks = keysOf(rec0), off = new Set(loopMuted(rec0)), added = [], grp = newId(); // the loop's blocks stay together
       let slow = false;
       for (let i = 0; i < rec0.tracks.length; i++) {
-        const tr = rec0.tracks[i], name = tr.name || 'Track';
+        const tr = rec0.tracks[i], name = ks[i]; // unique within the loop, so two layers with the same instrument get two tracks
         const T = [1, 2, 4, 8].includes(tr.bars) && tr.bars * 4 < L ? tr.bars * 4 : L; // a track shorter than its loop repeats
         let r, more = [];
         if (tr.kind === 'audio') {
@@ -1317,7 +1373,7 @@ export function initSong() {
           r = { id: newId(), grp, start: at, len: L * 2, loopLen: T, offset: 0, events: ev, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
         }
         const kind = tr.kind === 'audio' ? 'audio' : 'notes', role = kind === 'audio' ? 'synth' : (r.events[0].r === 'drums' ? 'drums' : 'synth');
-        let t = song.tracks.find(x => x.name === name && x.kind === kind && (kind === 'audio' || x.role === role));
+        let t = song.tracks.find(x => x.name === name && x.kind === kind && (kind === 'audio' || x.role === role) && !added.some(y => y.t === x)); // the same loop added again: back onto its tracks
         if (!t) { t = { id: newId(), name, kind, role, sound: r.events?.[0]?.k || '', vol: 1, pan: tr.mix?.pan || 0, muted: false, solo: false, armed: false, mix: tr.mix ? { ...tr.mix } : {}, regions: [] }; song.tracks.push(t); }
         t.regions.push(r, ...more); added.push({ t, r });
       }
@@ -1624,7 +1680,7 @@ export function initSong() {
       origin = c.currentTime + 0.12 + lead - from0; cursor = from0; first = true; playing = true;
       setupStrips(origin);
       capStart();
-      if (!remoteSong && !audition) { // in a room: your partner's song plays with yours, on the same beat (and counts in with your take)
+      if (!remoteSong && !editing()) { // in a room: your partner's song plays with yours, on the same beat (and counts in with your take)
         app.partner?.songGo?.({ zero: Date.now() + (origin - c.currentTime) * 1000, from: from0 / s, cycle: cycle && !rec ? { a: cycle.a, b: cycle.b } : null, bpm: song.bpm });
         if (rec) app.partner?.songRec?.(Date.now() + (origin + rec.from * s - c.currentTime) * 1000, rec.t.name);
       }
@@ -1681,8 +1737,8 @@ export function initSong() {
     async function play() { if (busy || playing) return; busy = true; try { await start(false); } finally { busy = false; } }
     function stop(quiet) {
       if (!playing) return;
-      if (!remoteSong && !quiet && !audition) app.partner?.songStop?.();
-      if (audition && !quiet) setAudition(null);
+      if (!remoteSong && !quiet && !editing()) app.partner?.songStop?.();
+      if (editing() && !quiet) setAudition(null);
       const wasRec = Boolean(rec);
       if (rec) finishRec();
       capEnd(quiet);
@@ -1729,7 +1785,7 @@ export function initSong() {
         if (!rec && ci.dataset.partner === '1' && ci.textContent) { ci.hidden = true; ci.textContent = ''; ci.dataset.partner = '0'; }
       }
     }
-    async function restart() { const b = nowBeat(), keep = startAt; if (!audition) app.partner?.songStop?.(); stop(true); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
+    async function restart() { const b = nowBeat(), keep = startAt; if (!editing()) app.partner?.songStop?.(); stop(true); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
     playBtn.addEventListener('click', () => (rec ? punchOut() : playing ? stop() : play())); // recording: keep the take and play on
     // Follow: off, the view stays where you put it while the song plays; on, it pages along with the play line
     let follow = store.get('songFollow', false) === true;
@@ -2018,7 +2074,7 @@ export function initSong() {
       for (const [aid, p] of audio) if (p instanceof Float32Array) { pcms.set(aid, p); AudioStore.put(aid, p); }
       if (r.arr) { song = cleanSong({ ...r, tracks: r.arr }); dirty = false; }
       else { song = await convertOld(r, aid => audio.get(aid) || AudioStore.get(aid)); song.id = r.id; dirty = true; say('This song now uses tracks and blocks. Save it to keep it that way.'); }
-      startAt = 0; sel = null; picked.clear(); hist = []; fut = []; base = snapshot(); persist(); render();
+      startAt = 0; sel = null; picked.clear(); hist = []; fut = []; base = snapshot(); persist(); render(); tidyOnLoad();
       app.View.show('song');
     }
 
