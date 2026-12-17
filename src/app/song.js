@@ -2071,10 +2071,10 @@ export function initSong() {
       box.hidden = false;
       if (left > 0 && left <= 4.05) {
         const n = String(Math.max(1, Math.ceil(left)));
-        box.textContent = 'Your partner records in ' + n + '…';
+        box.textContent = (app.partner?.players?.() > 2 ? 'Another player' : 'Your partner') + ' records in ' + n + '…';
         if (!rec && ci.textContent !== n) { ci.hidden = false; ci.dataset.rec = '1'; ci.dataset.partner = '1'; ci.textContent = n; ci.classList.remove('beat'); void ci.offsetWidth; ci.classList.add('beat'); }
       } else {
-        box.textContent = '● Your partner is recording' + (remoteRec.name ? ' “' + remoteRec.name + '”' : '');
+        box.textContent = '● ' + (app.partner?.players?.() > 2 ? 'Another player' : 'Your partner') + ' is recording' + (remoteRec.name ? ' “' + remoteRec.name + '”' : '');
         if (!rec && ci.dataset.partner === '1' && ci.textContent) { ci.hidden = true; ci.textContent = ''; ci.dataset.partner = '0'; }
       }
     }

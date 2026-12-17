@@ -17,7 +17,7 @@ export const Realtime = (() => {
   }
   function membership() {
     const list = [...members.entries()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)).map(e => e[0]);
-    fire('members', { index: list.indexOf(me), count: list.length });
+    fire('members', { index: list.indexOf(me), count: list.length, ids: list }); // in the order they joined
   }
   function presence(m) {
     if (m.event === 'presence_state') {
@@ -82,6 +82,6 @@ export const Realtime = (() => {
   return {
     configured, connect, send, disconnect,
     onEvent: f => handlers.event.push(f), onMembers: f => handlers.members.push(f), onState: f => handlers.state.push(f),
-    room: () => room
+    room: () => room, id: () => me
   };
 })();

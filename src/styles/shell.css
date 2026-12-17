@@ -1818,3 +1818,5 @@ body[data-view="song"] .beat-dots{display:none}
 .smx-tap-pad:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .smx-tap-pad.hit{animation:tapHit .18s ease-out}
 @keyframes tapHit{from{background:rgba(217,188,140,.55)}to{background:#232326}}
+
+#partner-link{white-space:pre-line}

@@ -22,21 +22,29 @@ export function initPartner() {
     const asked = new Map();
     const pendingPlay = new Map(); // aid -> { at, offset }: a cue that came while the audio was still arriving
     let theirs = null, lastInfo = '';
-    // Two devices' clocks can disagree by seconds. skew = their clock vs ours plus the fastest trip seen,
-    // learned from every message, so lateness and shared start times don't depend on matching clocks.
-    let skew = null, warnedVersion = false;
-    // their clock minus ours, measured by pinging (half the round trip is the travel time); best (shortest) trip wins
-    let offset = null, bestRtt = Infinity;
-    const theirToOurs = at => (offset !== null ? at - offset : at + (skew || 0));
-    // a few pings a moment after pairing (both sides need to have noticed each other), then a fresh one every 30 s
+    // A room holds up to MAX players. Everyone hears and plays with everyone; the first one in looks after the room
+    // (sends the project to whoever joins). Each other player has their own clock difference and direct link.
+    const MAX = 4;
+    let order = []; // everyone in the room, in the order they joined (presence ids)
+    const peers = new Map(); // id -> { offset, bestRtt, skew, lastRtt, direct }
+    const peer = id => { let p = peers.get(id); if (!p) peers.set(id, p = { offset: null, bestRtt: Infinity, skew: null, lastRtt: null, direct: null }); return p; };
+    const myId = () => Realtime.id();
+    const playerNo = id => order.indexOf(id) + 1;
+    let warnedVersion = false;
+    // Devices' clocks can disagree by seconds. For each other player: skew = their clock vs ours plus the fastest trip
+    // seen (learned from every message), and offset = their clock minus ours, measured by pinging (half the round trip
+    // is the travel time; the shortest trip wins), so lateness and shared start times don't depend on matching clocks.
+    const theirToOurs = (at, from) => { const p = peers.get(from); return p && p.offset !== null ? at - p.offset : at + (p?.skew || 0); };
+    // a few pings a moment after someone joins (both sides need to have noticed each other), then a fresh one every 30 s
     let pingTimer = 0;
     function pingSeries() {
-      bestRtt = Infinity; clearInterval(pingTimer);
+      for (const p of peers.values()) p.bestRtt = Infinity;
+      clearInterval(pingTimer);
       for (let i = 0; i < 8; i++) setTimeout(() => send({ kind: 'ping', p0: Date.now() }), 700 + i * 250);
-      pingTimer = setInterval(() => { if (!paired()) { clearInterval(pingTimer); return; } bestRtt = Math.max(bestRtt, 1) * 1.5; send({ kind: 'ping', p0: Date.now() }); }, 30000);
+      pingTimer = setInterval(() => { if (!paired()) { clearInterval(pingTimer); return; } for (const p of peers.values()) p.bestRtt = Math.max(p.bestRtt, 1) * 1.5; send({ kind: 'ping', p0: Date.now() }); }, 30000);
     }
-    // how long ago (ms) the partner played something stamped `at` on their clock: the measured clock difference when we have it
-    const lateBy = at => !Number.isFinite(at) ? 0 : offset !== null ? Date.now() - (at - offset) : skew !== null ? Date.now() - at - skew : 0;
+    // how long ago (ms) another player played something stamped `at` on their clock
+    const lateBy = (at, from) => { const p = peers.get(from); return !Number.isFinite(at) || !p ? 0 : p.offset !== null ? Date.now() - (at - p.offset) : p.skew !== null ? Date.now() - at - p.skew : 0; };
     function loopInfo(info) {
       const j = JSON.stringify(info);
       if (j === lastInfo) return;
@@ -93,22 +101,22 @@ export function initPartner() {
       send({ kind: 'audio-want', aid });
     }
     let recordPartner = store.get('recordPartner', true) !== false;
-    const paired = () => Boolean(code) && count === 2 && index >= 0 && index < 2;
+    const paired = () => Boolean(code) && count >= 2 && index >= 0 && index < MAX; // someone else is here
     queueMicrotask(() => Engine.onState?.(() => render())); // refresh the hint (and its delay note) once sound starts
     const link = c => { const u = new URL(location.href); u.hash = ''; u.search = '?room=' + c; return u.href; };
 
     function render() {
       const inRoom = Boolean(code);
-      const canInvite = inRoom && index === 0 && count === 1;
+      const canInvite = inRoom && index >= 0 && count < MAX; // anyone in the room can show the code, until it's full
       document.body.toggleAttribute('data-partner-active', inRoom);
       opener.dataset.paired = paired() ? 'yes' : 'no';
-      const plabel = paired() ? 'Partner connected' : inRoom ? 'Partner · ' + (count === 1 ? 'waiting' : 'connecting') : 'Partner Jam';
+      const plabel = paired() ? (count === 2 ? 'Partner connected' : count + ' in the room') : inRoom ? 'Partner · ' + (count === 1 ? 'waiting' : 'connecting') : 'Partner Jam';
       opener.querySelector('.lbl').textContent = plabel; opener.setAttribute('aria-label', plabel);
       $('partner-link').hidden = !paired(); if (paired()) $('partner-link').textContent = linkText();
       $('partner-status').textContent = !Realtime.configured
         ? 'Partner Jam needs a Supabase project. Put your project URL and anon key in SUPABASE_URL and SUPABASE_ANON_KEY at the top of the script. Pads, synth and metronome all work without it.'
         : status || (invite ? 'Join to hear each other’s instruments and play at the same tempo.'
-          : 'Link your phone and computer, or jam with a friend. Create a room here, then join it on the other device with the code or link.');
+          : 'Link your phone and computer, or jam with friends (up to ' + MAX + ' in a room). Create a room here, then join it on the other devices with the code or link.');
       $('partner-join').hidden = !Realtime.configured || inRoom;
       $('partner-device').hidden = !Realtime.configured;
       dialog.querySelectorAll('[data-sound]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.sound === '1') === soundHere)));
@@ -137,24 +145,33 @@ export function initPartner() {
     // when the direct link is up, and through the server. The first copy to arrive is used, the other is ignored.
     const FAST = new Set(['note', 'panic', 'ping', 'pong', 'loop-go', 'loop-stop']);
     const meId = Math.random().toString(36).slice(2, 8), seen = new Set();
-    let mid = 0, lastRtt = null;
+    let mid = 0;
+    // d.to: just for that player (clock pings, setting up a direct link); everything else is for everyone
     const send = d => {
       if (!paired()) return false;
-      const m = { ...d, v: APP_BUILD, t: Date.now() };
-      if (FAST.has(d.kind)) { m.mid = meId + (++mid); direct.send(m); }
+      const m = { ...d, v: APP_BUILD, t: Date.now(), from: myId() };
+      if (FAST.has(d.kind)) { m.mid = meId + (++mid); for (const [id, p] of peers) if (!d.to || d.to === id) p.direct?.send(m); }
       return Realtime.send(m);
     };
-    const direct = Direct({
-      signal: m => send({ kind: 'rtc', ...m }),
+    const makeDirect = id => Direct({
+      signal: m => send({ kind: 'rtc', to: id, ...m }),
       onMessage: d => receive(d),
       onState: s => { if (s === 'open') pingSeries(); render(); } // a faster path: measure the clocks again
     });
-    // how the two devices are linked, for the room window
+    // a direct link to each other player: the one who joined first offers it
+    function linkTo(id) { const p = peer(id); if (!p.direct) p.direct = makeDirect(id); if (order.indexOf(myId()) < order.indexOf(id)) setTimeout(() => { if (paired() && peers.get(id) === p) p.direct.start(true); }, 900); }
+    function dropPeer(id) { const p = peers.get(id); if (p?.direct) p.direct.stop(); peers.delete(id); }
+    function dropAll() { for (const id of [...peers.keys()]) dropPeer(id); }
+    // how this device is linked to each other player, for the room window
     function linkText() {
-      const ms = lastRtt !== null ? ' · about ' + Math.max(1, Math.round(lastRtt / 2)) + ' ms each way' : '';
-      if (direct.open()) return { local: 'Direct link on the same network', internet: 'Direct link over the internet', relay: 'Linked through a relay' }[direct.route()] + ms;
-      if (direct.state() === 'connecting') return 'Through the server' + ms + ' · finding a direct link…';
-      return 'Through the server' + ms + (direct.state() === 'failed' ? ' · no direct route between these networks' : '');
+      const one = (p, id) => {
+        const ms = p.lastRtt !== null ? ' · about ' + Math.max(1, Math.round(p.lastRtt / 2)) + ' ms each way' : '', dir = p.direct;
+        const how = dir?.open() ? { local: 'Direct link on the same network', internet: 'Direct link over the internet', relay: 'Linked through a relay' }[dir.route()] + ms
+          : dir?.state() === 'connecting' ? 'Through the server' + ms + ' · finding a direct link…'
+          : 'Through the server' + ms + (dir?.state() === 'failed' ? ' · no direct route between these networks' : '');
+        return (peers.size > 1 ? 'Player ' + playerNo(id) + ': ' : '') + how;
+      };
+      return [...peers].map(([id, p]) => one(p, id)).join('\n');
     }
     // The key and scale are the room's: either of you can change them and both follow. Octave and instrument stay your own.
     function shareSettings() { send({ kind: 'settings', instrument: app.role, tuning: { key: app.key, scale: app.scale } }); }
@@ -182,37 +199,46 @@ export function initPartner() {
       if (!code) return;
       status = {
         connecting: 'Connecting to the room…', joined: 'Connected. Waiting for the room list…',
-        reconnecting: 'Connection lost. Rejoining your pair…', error: 'Couldn’t join. Check the Supabase keys and that Realtime is on.'
+        reconnecting: 'Connection lost. Rejoining the room…', error: 'Couldn’t join. Check the Supabase keys and that Realtime is on.'
       }[s] || status;
       if (s !== 'joined') { index = -1; count = 0; }
       render();
     });
-    Realtime.onMembers(({ index: i, count: c }) => {
+    Realtime.onMembers(({ index: i, count: c, ids = [] }) => {
       const was = paired();
-      index = i; count = Math.min(c, 2);
-      if (i >= 2) { // two players already
-        leave('This pair already has two players. You can try again when someone leaves.', false);
+      index = i; count = Math.min(c, MAX); order = ids.slice(0, MAX);
+      if (i >= MAX) { // the room is full
+        leave('This room already has ' + MAX + ' players. You can try again when someone leaves.', false);
         if (!dialog.open) dialog.showModal();
         return;
       }
+      // who came and went: each other player gets a direct link (and their clock is measured); leavers are let go
+      const others = order.filter(x => x !== myId());
+      for (const id of [...peers.keys()]) if (!others.includes(id)) dropPeer(id);
+      const fresh = others.filter(id => !peers.get(id)?.direct); // (a message from them may have come first)
       if (paired()) {
-        status = 'Partner connected. Hits and loops play on both devices.';
+        status = count === 2 ? 'Partner connected. Hits and loops play on both devices.' : count + ' players connected. Hits and loops play on every device.';
+        if (was && fresh.length) { // someone new joined a room already playing: link to them, and line up clocks
+          for (const id of fresh) linkTo(id);
+          pingSeries();
+          $('room-notice').textContent = 'Player ' + playerNo(fresh[0]) + ' joined: ' + count + ' in the room.';
+        }
         if (!was) {
           Engine.panic('remote'); lastSeq.clear();
-          skew = null; warnedVersion = false;
+          warnedVersion = false;
           shared.clear();
           for (const l of app.looper.audioLayers()) audioShare(l);
           lastInfo = ''; app.looper.refresh();
           if (index === 0) { sendRoomState(); sendProject(); } else send({ kind: 'ready' });
-          offset = null; pingSeries(); // line up the two clocks so shared play starts on the same beat
-          seen.clear(); lastRtt = null;
-          if (index === 0) setTimeout(() => { if (paired()) direct.start(true); }, 900); // then try for a direct link
+          for (const id of others) linkTo(id); // then try for direct links
+          pingSeries(); // line up the clocks so shared play starts on the same beat
+          seen.clear();
           $('room-notice').textContent = 'You’re in the room: the loop and song are shared.';
           if (dialog.open) dialog.close();
         }
       } else {
-        if (was) { Engine.panic('remote'); transport = null; theirs = null; direct.stop(); app.looper.refresh(); }
-        status = 'Your partner can open the room link or type the code.';
+        if (was) { Engine.panic('remote'); transport = null; theirs = null; dropAll(); app.looper.refresh(); }
+        status = 'Others can open the room link or type the code (up to ' + MAX + ' players).';
       }
       render();
     });
@@ -248,25 +274,28 @@ export function initPartner() {
     Engine.onState(() => paintSound());
     function receive(d) {
       if (!d || typeof d !== 'object' || !paired()) return;
+      if (d.to && d.to !== myId()) return; // meant for another player
+      const from = typeof d.from === 'string' ? d.from : '', P = from ? peer(from) : null;
       if (typeof d.mid === 'string') { if (seen.has(d.mid)) return; seen.add(d.mid); if (seen.size > 600) seen.delete(seen.values().next().value); } // the second copy
-      if (d.kind === 'rtc') { direct.handle(d); return; }
+      if (d.kind === 'rtc') { if (P) { if (!P.direct) P.direct = makeDirect(from); P.direct.handle(d); } return; }
       if (soundHere && Engine.state() !== 'running') paintSound(); // something to hear, but no sound yet
-      if (Number.isFinite(d.t)) { const lag = Date.now() - d.t; skew = skew === null ? lag : Math.min(skew, lag); }
+      if (P && Number.isFinite(d.t)) { const lag = Date.now() - d.t; P.skew = P.skew === null ? lag : Math.min(P.skew, lag); }
       if (d.v !== APP_BUILD && !warnedVersion) {
         warnedVersion = true;
-        status = 'Your other device is on a different version of the app. Reload the page on both devices so loops sync.';
-        $('room-notice').textContent = 'Reload both devices so they run the same version.';
+        status = (count > 2 ? 'Another device in the room' : 'Your other device') + ' is on a different version of the app. Reload the page on every device so loops sync.';
+        $('room-notice').textContent = 'Reload every device in the room so they run the same version.';
         render();
       }
-      if (d.kind === 'ready' && index === 0) { sendRoomState(); sendProject(); }
+      if (d.kind === 'ready' && index === 0) { shared.clear(); sendRoomState(); sendProject(); } // someone joined: the first one in sends them everything
       else if (d.kind === 'note') {
-        if (!Number.isSafeInteger(d.seq) || (lastSeq.get(d.instrument + d.note) || 0) >= d.seq) return;
-        lastSeq.set(d.instrument + d.note, d.seq);
-        if (d.action === 'on' && lateBy(d.at) > 650) return; // a late hit sounds worse than a missed one
+        const sk = from + d.instrument + d.note;
+        if (!Number.isSafeInteger(d.seq) || (lastSeq.get(sk) || 0) >= d.seq) return;
+        lastSeq.set(sk, d.seq);
+        if (d.action === 'on' && lateBy(d.at, from) > 650) return; // a late hit sounds worse than a missed one
         if (Engine.state() !== 'running' || document.hidden) return;
         // Your partner's live hits can go into your loop. Time in transit is taken off, up to 0.3 s.
         const rec = recordPartner && !d.loop && !d.taken;
-        const ago = Number.isFinite(d.at) ? Math.min(0.3, Math.max(0, (lateBy(d.at) + 50) / 1000)) : 0;
+        const ago = Number.isFinite(d.at) ? Math.min(0.3, Math.max(0, (lateBy(d.at, from) + 50) / 1000)) : 0;
         if (d.instrument === 'drums' && d.action === 'on') {
           const pad = d.note - 36;
           if (app.catalogs.drums.some(k => k.id === d.bank) && pad >= 0 && pad < 16) {
@@ -373,20 +402,20 @@ export function initPartner() {
       else if (d.kind === 'saved' && typeof d.name === 'string' && (d.what === 'loop' || d.what === 'song')) offerSave(d.what, d.name.slice(0, 60));
       else if (d.kind === 'song-state' && d.s) app.song?.applyShared(d.s);
       else if (d.kind === 'song-go' && Number.isFinite(d.zero) && Number.isFinite(d.from)) // they pressed play (or record) in Song: play with them, on the same beat
-        app.song?.joinSong({ zero: theirToOurs(d.zero), from: Math.max(0, d.from), bpm: Number.isFinite(d.bpm) && d.bpm >= 40 && d.bpm <= 240 ? d.bpm : null,
+        app.song?.joinSong({ zero: theirToOurs(d.zero, from), from: Math.max(0, d.from), bpm: Number.isFinite(d.bpm) && d.bpm >= 40 && d.bpm <= 240 ? d.bpm : null,
           cycle: d.cycle && Number.isFinite(d.cycle.a) && Number.isFinite(d.cycle.b) ? { a: d.cycle.a, b: d.cycle.b } : null });
       else if (d.kind === 'song-stop') app.song?.remoteStop();
-      else if (d.kind === 'song-rec') app.song?.remoteRec(Number.isFinite(d.at) ? theirToOurs(d.at) : null, String(d.name || '').slice(0, 40));
-      else if (d.kind === 'loop-go' && Number.isFinite(d.at)) app.looper.joinAt(theirToOurs(d.at)); // their beat 1, on our clock
-      else if (d.kind === 'ping' && Number.isFinite(d.p0)) send({ kind: 'pong', p0: d.p0, p1: Date.now() });
-      else if (d.kind === 'pong' && Number.isFinite(d.p0) && Number.isFinite(d.p1)) {
+      else if (d.kind === 'song-rec') app.song?.remoteRec(Number.isFinite(d.at) ? theirToOurs(d.at, from) : null, String(d.name || '').slice(0, 40));
+      else if (d.kind === 'loop-go' && Number.isFinite(d.at)) app.looper.joinAt(theirToOurs(d.at, from)); // their beat 1, on our clock
+      else if (d.kind === 'ping' && Number.isFinite(d.p0)) send({ kind: 'pong', to: from || undefined, p0: d.p0, p1: Date.now() });
+      else if (d.kind === 'pong' && P && Number.isFinite(d.p0) && Number.isFinite(d.p1)) {
         const now = Date.now(), rtt = now - d.p0;
-        if (rtt >= 0) lastRtt = lastRtt === null ? rtt : Math.round(lastRtt * 0.6 + rtt * 0.4);
-        if (rtt >= 0 && rtt < bestRtt) { bestRtt = rtt; offset = d.p1 - (d.p0 + rtt / 2); }
+        if (rtt >= 0) P.lastRtt = P.lastRtt === null ? rtt : Math.round(P.lastRtt * 0.6 + rtt * 0.4);
+        if (rtt >= 0 && rtt < P.bestRtt) { P.bestRtt = rtt; P.offset = d.p1 - (d.p0 + rtt / 2); }
         if (dialog.open) render();
       }
       else if (d.kind === 'loop-stop') app.looper.remoteStop();
-      else if (d.kind === 'rec-count') app.looper.remoteCount(Number.isFinite(d.at) ? theirToOurs(d.at) : null, Math.min(120000, Math.max(0, +d.dur || 0)));
+      else if (d.kind === 'rec-count') app.looper.remoteCount(Number.isFinite(d.at) ? theirToOurs(d.at, from) : null, Math.min(120000, Math.max(0, +d.dur || 0)));
       // The tempo is shared; the metronome stays on the device that turned it on. (Older builds send their
       // metronome as 'transport' or 'request': only the tempo is used.)
       else if ((d.kind === 'tempo' || d.kind === 'transport' || d.kind === 'request') && Number.isFinite(d.bpm) && d.bpm >= 40 && d.bpm <= 240) {
@@ -449,9 +478,9 @@ export function initPartner() {
     }
     function leave(message, forget) {
       const prev = code;
-      direct.stop(); Realtime.disconnect(); code = null; index = -1; count = 0; transport = null;
+      dropAll(); Realtime.disconnect(); code = null; index = -1; count = 0; order = []; transport = null;
       Engine.panic('remote'); Click.stop();
-      remoteAudio.clear(); shared.clear(); asked.clear(); pendingPlay.clear(); soundIn.clear(); soundAsked.clear(); soundSent.clear(); theirs = null; skew = null; warnedVersion = false; app.looper.refresh();
+      remoteAudio.clear(); shared.clear(); asked.clear(); pendingPlay.clear(); soundIn.clear(); soundAsked.clear(); soundSent.clear(); theirs = null; warnedVersion = false; app.looper.refresh();
       if (forget) { invite = null; store.set('roomOf', null); try { history.replaceState(null, '', location.pathname); } catch {} }
       else invite = prev || invite;
       status = message; render();
@@ -501,7 +530,8 @@ export function initPartner() {
       shared: () => paired(),
       needSound: () => paintSound(),
       saved(what, name) { if (paired()) send({ kind: 'saved', what, name }); }, // in a room the loop and song are one shared project
-      clock: () => ({ offset, bestRtt, skew, lastRtt, link: direct.state(), route: direct.route() }),
+      clock: () => { const [id, p] = [...peers][0] || []; return p ? { offset: p.offset, bestRtt: p.bestRtt, skew: p.skew, lastRtt: p.lastRtt, link: p.direct?.state() || 'off', route: p.direct?.route() || '', player: playerNo(id) } : null; },
+      players: () => (paired() ? count : code ? 1 : 0),
       loopChanged() { if (!paired()) return; clearTimeout(loopTimer); loopTimer = setTimeout(sendLoop, 250); },
       songChanged() { if (!paired()) return; clearTimeout(songTimer); songTimer = setTimeout(sendSong, 300); },
       loopGo(at) { if (paired()) send({ kind: 'loop-go', at }); },

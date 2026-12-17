@@ -289,7 +289,7 @@ export function initLooper() {
       beatKey = key;
       dots.hidden = false; dots.dataset.rec = rec || theyRec || theirs ? '1' : '0'; dots.dataset.count = count ? '1' : '0';
       $('partner-rec').hidden = !(theirs || theyRec);
-      if (theirs || theyRec) $('partner-rec').textContent = theirs ? 'Your partner records in ' + count + '…' : '● Your partner is recording';
+      if (theirs || theyRec) $('partner-rec').textContent = theirs ? (app.partner?.players?.() > 2 ? 'Another player' : 'Your partner') + ' records in ' + count + '…' : '● ' + (app.partner?.players?.() > 2 ? 'Another player' : 'Your partner') + ' is recording';
       const tb = !count && takeFrom !== null && p !== null ? beat - (takeFrom - origin) / period : null; // into the take, in beats
       $('beat-bar').textContent = count ? 'Count' : tb !== null && tb >= 0 ? (Math.floor(tb / 4) + 1) + '/' + recBars : (Math.floor(p / 4) + 1) + '/' + bars;
       dots.querySelectorAll('i').forEach((d, k) => d.classList.toggle('on', k === on));
