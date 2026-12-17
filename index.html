@@ -567,8 +567,15 @@
       <div class="smx-octave" role="group" aria-label="Octave"><button type="button" class="action" data-semi="-12" title="The whole thing an octave lower (same speed)">↓ Octave down</button><button type="button" class="action" data-semi="12" title="The whole thing an octave higher (same speed)">Octave up ↑</button></div>
       <div class="smx-row"><span>Pitch<small id="smx-semi-hint">semitones</small></span>
         <div class="smx-steps"><button type="button" class="action" data-semi="-12">−12</button><button type="button" class="action" data-semi="-1">−1</button><b id="smx-semi">0</b><button type="button" class="action" data-semi="1">+1</button><button type="button" class="action" data-semi="12">+12</button></div></div>
+      <div id="smx-fix-wrap" class="smx-fix-wrap">
+        <button type="button" class="action smx-comp" id="smx-fix" aria-pressed="false">Correct pitch <small>note by note, keeps your vibrato</small></button>
+        <label class="smx-row smx-fix-row"><span>Pitch center<small>how far each note moves onto the right pitch</small></span><input type="range" id="smx-fc" min="0" max="1" step="0.05"><b id="smx-fc-n"></b></label>
+        <label class="smx-row smx-fix-row"><span>Pitch drift<small>steadies wobble inside a note</small></span><input type="range" id="smx-fd" min="0" max="1" step="0.05"><b id="smx-fd-n"></b></label>
+        <div class="smx-row smx-fix-row"><span>Snap to</span><div class="seg-btns"><button type="button" class="action" data-fixsnap="note">Nearest note</button><button type="button" class="action" data-fixsnap="key">Song key</button></div></div>
+        <p class="note-small" id="smx-fix-note"></p>
+      </div>
       <div id="smx-tune-wrap">
-        <button type="button" class="action smx-comp" id="smx-tune" aria-pressed="false">Auto-tune <small id="smx-tune-key">to the song’s key</small></button>
+        <button type="button" class="action smx-comp" id="smx-tune" aria-pressed="false">Auto-tune (hard) <small id="smx-tune-key">to the song’s key</small></button>
         <label class="smx-row smx-tune-row"><span>Amount<small>natural ↔ hard</small></span><input type="range" id="smx-amt" min="0.2" max="1" step="0.05"><b id="smx-amt-n"></b></label>
         <label class="smx-row smx-tune-row"><span>Speed<small>snappy ↔ smooth</small></span><input type="range" id="smx-spd" min="0" max="1" step="0.05"><b id="smx-spd-n"></b></label>
       </div>

@@ -80,6 +80,7 @@ export function initSong() {
           id: String(r.id || newId()), start: Math.max(0, r.start), len: r.len, fin: +r.fin || 0, fout: +r.fout || 0, muted: r.muted === true, gain: Number.isFinite(r.gain) ? r.gain : 1, offset: +r.offset || 0,
           ...(r.mix && typeof r.mix === 'object' && Object.keys(r.mix).length ? { mix: { ...r.mix } } : {}),
           ...(Number.isInteger(r.semi) && r.semi ? { semi: Math.max(-24, Math.min(24, r.semi)) } : {}),
+          ...(r.fix && r.fix.on ? { fix: { on: true, center: Math.max(0, Math.min(1, +r.fix.center || 0)), drift: Math.max(0, Math.min(1, +r.fix.drift || 0)), snap: r.fix.snap === 'key' ? 'key' : 'note' } } : {}),
           ...(r.tune && r.tune.on ? { tune: { on: true, amount: +r.tune.amount || 0.8, speed: +r.tune.speed || 0, key: r.tune.key | 0, scale: Array.isArray(r.tune.scale) ? r.tune.scale : [0, 2, 4, 5, 7, 9, 11] } } : {}),
           ...(typeof r.src === 'string' && r.src ? { src: r.src } : {}),
           ...(r.amp && r.amp.on ? { amp: cleanAmp(r.amp) } : {}),
@@ -770,6 +771,16 @@ export function initSong() {
       $('smx-tune').setAttribute('aria-pressed', String(Boolean(tu?.on)));
       $('smx-tune-key').textContent = 'to ' + SCALE_NAME() + ' (change the key with KEY at the top)';
       mixDlg.querySelectorAll('.smx-tune-row').forEach(x => { x.hidden = !tu?.on; });
+      const fx = r?.fix;
+      $('smx-fix-wrap').hidden = !audio;
+      $('smx-fix').setAttribute('aria-pressed', String(Boolean(fx?.on)));
+      mixDlg.querySelectorAll('.smx-fix-row').forEach(x => { x.hidden = !fx?.on; });
+      const fc = fx?.center ?? 0.8, fd = fx?.drift ?? 0.15;
+      if (document.activeElement !== $('smx-fc')) $('smx-fc').value = String(fc);
+      if (document.activeElement !== $('smx-fd')) $('smx-fd').value = String(fd);
+      $('smx-fc-n').textContent = Math.round(fc * 100) + '%'; $('smx-fd-n').textContent = fd <= 0.02 ? 'Off' : Math.round(fd * 100) + '%';
+      mixDlg.querySelectorAll('[data-fixsnap]').forEach(b => b.setAttribute('aria-pressed', String((fx?.snap || 'note') === b.dataset.fixsnap)));
+      $('smx-fix-note').textContent = fx?.on ? 'Each note you sang moves onto ' + (fx.snap === 'key' ? 'the nearest note of ' + SCALE_NAME() : 'its nearest note') + '; slides and vibrato stay yours. Your original take is kept.' : '';
       const amt = tu?.amount ?? 0.8, spd = tu?.speed ?? 0.25;
       if (document.activeElement !== $('smx-amt')) $('smx-amt').value = String(amt);
       if (document.activeElement !== $('smx-spd')) $('smx-spd').value = String(spd);
@@ -783,13 +794,15 @@ export function initSong() {
       if (!r.src) r.src = r.aid;
       const src = pcms.get(r.src); if (!src) return;
       const tune = r.tune?.on ? { key: r.tune.key, scale: r.tune.scale, amount: r.tune.amount, speed: r.tune.speed } : null;
+      // Correct pitch (note by note): the song's key when snapping to it, else the nearest note
+      const fix = r.fix?.on ? { center: r.fix.center ?? 0.8, drift: r.fix.drift ?? 0.15, ...(r.fix.snap === 'key' ? { key: app.key, scale: app.scales.get(app.scale)?.[1] || null } : {}) } : null;
       const edits = (r.edits || []).filter(e => e.d), amp = r.amp?.on ? cleanAmp(r.amp) : null;
       const f = +fitOf(r).toFixed(4), fit = Math.abs(f - 1) > 0.002;
       if (fit) r.fit = song.bpm; else delete r.fit; // the song tempo the playing version was made for
-      if (!r.semi && !tune && !edits.length && !amp && !fit) { r.aid = r.src; return; }
-      const key = r.src + '|' + (r.semi || 0) + '|' + JSON.stringify(tune) + '|' + JSON.stringify(edits) + '|' + JSON.stringify(amp) + '|' + (fit ? f : 1);
+      if (!r.semi && !tune && !fix && !edits.length && !amp && !fit) { r.aid = r.src; return; }
+      const key = r.src + '|' + (r.semi || 0) + '|' + JSON.stringify(tune) + '|' + JSON.stringify(fix) + '|' + JSON.stringify(edits) + '|' + JSON.stringify(amp) + '|' + (fit ? f : 1);
       if (tuneCache.has(key) && pcms.has(tuneCache.get(key))) { r.aid = tuneCache.get(key); return; }
-      let out = r.semi || tune || edits.length ? pitchProcess(src, r.sr, { semi: r.semi || 0, tune, edits }) : src;
+      let out = r.semi || tune || fix || edits.length ? pitchProcess(src, r.sr, { semi: r.semi || 0, tune, fix, edits }) : src;
       if (amp) out = await ampRender(out, r.sr, amp);
       if (fit) out = await stretchAsync(out, r.sr, f); // played at the song's tempo, same pitch (in the background: nothing stutters)
       const aid = newAid(); pcms.set(aid, out); AudioStore.put(aid, out); tuneCache.set(key, aid); peakCache.delete(aid);
@@ -871,6 +884,13 @@ export function initSong() {
       $(id).addEventListener('input', () => { targets().forEach(r => { if (r.tune) r.tune[k] = +$(id).value; }); paintPitch(); });
       $(id).addEventListener('change', () => applyPitch(r => { if (r.tune) { r.tune[k] = +$(id).value; Object.assign(r.tune, tuneSet()); } }));
     }
+    // Correct pitch: note by note (the Melodyne way). Sliders move as you drag; the take is worked out when you let go.
+    $('smx-fix').addEventListener('click', () => { const on = $('smx-fix').getAttribute('aria-pressed') !== 'true'; applyPitch(r => { r.fix = on ? { center: 0.8, drift: 0.15, snap: 'note', ...(r.fix || {}), on: true } : { ...(r.fix || {}), on: false }; }, on ? 'Correcting the pitch, note by note…' : 'Back to how you sang it…'); });
+    for (const [id, k] of [['smx-fc', 'center'], ['smx-fd', 'drift']]) {
+      $(id).addEventListener('input', () => { targets().forEach(r => { if (r.fix) r.fix[k] = +$(id).value; }); paintPitch(); });
+      $(id).addEventListener('change', () => applyPitch(r => { if (r.fix) r.fix[k] = +$(id).value; }, 'Correcting the pitch…'));
+    }
+    mixDlg.querySelectorAll('[data-fixsnap]').forEach(b => b.addEventListener('click', () => applyPitch(r => { if (r.fix) r.fix.snap = b.dataset.fixsnap; }, 'Correcting the pitch…')));
     // a good starting point for a voice: rumble cut, even level, softer esses, a touch of warmth and space
     $('smx-vocal').addEventListener('click', () => {
       const preset = { lowcut: 100, comp: true, deess: 0.45, warmth: 0.15, gate: 0.12, rev: 0.18, high: 2 };

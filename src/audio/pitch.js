@@ -95,9 +95,9 @@ function grains(pcm, sr, ratioAt) {
  *   tune:   null, or { key: 0–11, scale: [intervals], amount: 0–1 (natural → hard), speed: 0–1 (instant → slow) }
  */
 // edits: [{ a, b (seconds), d (semitones) }]: move single notes of the take up or down
-export function process(pcm, sr, { semi = 0, tune = null, edits = null } = {}) {
-  if (!semi && !tune && !(edits && edits.length)) return pcm;
-  if (!tune && !(edits && edits.length)) return transpose(pcm, sr, semi); // a plain shift (octaves, semitones): the clean way
+export function process(pcm, sr, { semi = 0, tune = null, edits = null, fix = null } = {}) {
+  if (!semi && !tune && !(edits && edits.length) && !fix) return pcm;
+  if (!tune && !fix && !(edits && edits.length)) return transpose(pcm, sr, semi); // a plain shift (octaves, semitones): the clean way
 
   const f0 = detect(pcm, sr), frames = f0.length, corr = new Float32Array(frames);
   if (tune) {
@@ -116,6 +116,7 @@ export function process(pcm, sr, { semi = 0, tune = null, edits = null } = {}) {
       corr[f] = c;
     }
   }
+  if (fix) correctNotes(f0, corr, fix);
   if (edits && edits.length) { // each moved note, with a 15 ms glide in and out so its edges don't click
     const ramp = 0.015;
     for (const e of edits) {
@@ -251,4 +252,43 @@ export function transpose(pcm, sr, semi) {
   const out = stretch(y, sr, pcm.length / n);
   if (out.length === pcm.length) return out;
   const z = new Float32Array(pcm.length); z.set(out.subarray(0, Math.min(out.length, pcm.length))); return z; // exactly its own length
+}
+
+/* ================= Correct pitch, note by note (the Melodyne way) =================
+ * Instead of pulling every moment to the nearest note (auto-tune), it finds the notes you sang, measures where each
+ * one sits on average, and moves that note as a whole: its slide in, its vibrato and its expression stay yours.
+ *   fix.center: 0–1, how far each note's average moves onto the right pitch (1 = dead on)
+ *   fix.drift:  0–1, how much the wandering within a note is steadied (vibrato is wandering too: keep this low)
+ *   fix.key, fix.scale: the notes allowed (the song's key); without a scale, the nearest semitone
+ * Adds the correction (in semitones, per frame) to corr; returns the notes it found: [{ a, b, from, to }] (frames). */
+export function correctNotes(f0, corr, fix) {
+  const F = f0.length, m = new Float32Array(F).fill(NaN);
+  for (let f = 0; f < F; f++) if (f0[f] > 0) m[f] = 69 + 12 * Math.log2(f0[f] / 440);
+  const pcs = Array.isArray(fix.scale) && fix.scale.length ? new Set(fix.scale.map(i => (((i + (fix.key | 0)) % 12) + 12) % 12)) : null;
+  const target = x => { if (!pcs) return Math.round(x); let best = Math.round(x), d = 99; for (let n = Math.floor(x) - 2; n <= Math.ceil(x) + 2; n++) if (pcs.has(((n % 12) + 12) % 12) && Math.abs(n - x) < d) { d = Math.abs(n - x); best = n; } return best; };
+  const med = (a, b) => { const v = []; for (let f = Math.max(0, a); f < Math.min(F, b); f++) if (!isNaN(m[f])) v.push(m[f]); if (!v.length) return NaN; v.sort((x, y) => x - y); return v[v.length >> 1]; };
+  // where one note ends and the next begins: the pitch just before and just after a frame differ by most of a semitone
+  const K = 8, jump = new Float32Array(F);
+  for (let f = 1; f < F; f++) { const l = med(f - K, f), r = med(f, f + K); jump[f] = isNaN(l) || isNaN(r) ? 0 : Math.abs(r - l); }
+  const cut = new Uint8Array(F);
+  for (let f = 1; f < F - 1; f++) if (jump[f] > 0.7 && jump[f] >= jump[f - 1] && jump[f] >= jump[f + 1]) cut[f] = 1;
+  const notes = [];
+  for (let f = 0; f < F;) {
+    if (isNaN(m[f])) { f++; continue; }
+    let g = f + 1; while (g < F && !isNaN(m[g]) && !cut[g]) g++;
+    if (g - f >= 5) notes.push({ a: f, b: g - 1 }); // ~50 ms or longer: a note (shorter: a slide or a consonant, left alone)
+    f = g;
+  }
+  const ramp = 3; // frames (~30 ms) to ease into each correction, so the move into a note stays a natural glide
+  for (const nt of notes) {
+    const c = med(nt.a, nt.b + 1); if (isNaN(c)) continue;
+    const to = target(c), dc = (to - c) * (fix.center ?? 0.8);
+    nt.from = c; nt.to = to;
+    for (let f = nt.a; f <= nt.b; f++) {
+      if (isNaN(m[f])) continue;
+      const w = Math.min(1, (f - nt.a + 1) / ramp, (nt.b - f + 1) / ramp);
+      corr[f] += dc * w + (c - m[f]) * (fix.drift ?? 0) * w;
+    }
+  }
+  return notes;
 }
