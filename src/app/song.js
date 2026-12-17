@@ -961,13 +961,21 @@ export function initSong() {
     });
     $('rg-vol').addEventListener('change', () => commit());
     $('rg-vol').addEventListener('dblclick', () => { const g = group(); if (g.length) { g.forEach(x => { x.r.gain = 1; }); commit(); } });
+    // Hearing one block on its own (from its notes window): only it sounds, looping over its own length
+    let audition = null, savedCycle;
+    function setAudition(r) {
+      if (r) { if (savedCycle === undefined) savedCycle = cycle; cycle = { a: r.start, b: regionEnd(r) }; audition = r; }
+      else { if (savedCycle !== undefined) { cycle = savedCycle; savedCycle = undefined; } audition = null; }
+    }
     function editNotes(t, r) {
       if (t.kind !== 'notes') return;
       app.notesEditor.openWith({
         name: t.name, role: t.role, sound: t.sound, beats: Math.max(1, Math.ceil(r.loopLen)), events: r.events,
         onChange: ev => { r.events = ev; if (ev[0]) t.sound = ev[0].k; dirty = true; persist(); },
-        onClose: ev => { r.events = ev; if (!ev.length) { t.regions = t.regions.filter(x => x !== r); if (sel?.r === r) sel = null; } commit(); },
-        toggle: () => { if (playing) stop(); else { startAt = r.start; play(); } },
+        onClose: ev => { if (audition) { stop(); setAudition(null); } r.events = ev; if (!ev.length) { t.regions = t.regions.filter(x => x !== r); if (sel?.r === r) sel = null; } commit(); },
+        // only: just this block, looping (what you're editing, on its own); otherwise the song from this block
+        toggle: only => { if (playing) { stop(); return; } startAt = r.start; setAudition(only ? r : null); play(); },
+        setSolo: only => { if (!playing) return; setAudition(only ? r : null); startAt = r.start; restart(); },
         playing: () => playing,
         position: () => { if (!playing) return null; const b = nowBeat(); if (b < r.start || b >= regionEnd(r)) return null; return ((b - r.start + (r.offset || 0)) % r.loopLen + r.loopLen) % r.loopLen; },
       });
@@ -989,6 +997,15 @@ export function initSong() {
     const snapTo = b => { const m = near(b); if (m != null) return m; const g = step(); return g ? Math.round(b / g) * g : fine(b); };
     const floorTo = b => { const m = near(b); if (m != null) return m; const g = step(); return g ? Math.floor(b / g + 1e-9) * g : fine(b); };
     const ceilTo = b => { const m = near(b); if (m != null) return m; const g = step(); return g ? Math.ceil(b / g - 1e-9) * g : fine(b); };
+    // Highlighting a stretch (a section of a track, or along the ruler) is free: it follows the mouse exactly, with only a
+    // light pull onto marks, and onto beat lines (or the finer grid) when you're within a few pixels. Shift: no pull at all.
+    const soft = b => {
+      const m = near(b); if (m != null) return m;
+      if (freeNow) return fine(b);
+      const g = Math.min(step() || 1, 1), gl = Math.round(b / g) * g;
+      return Math.abs(gl - b) * ppb <= 6 ? gl : fine(b);
+    };
+    const MIN_HL = 1 / 16;
     const minLen = () => step() || 1 / 32;
     grid.addEventListener('pointerdown', ev => {
       if (ev.button !== 0 || rec) return;
@@ -999,7 +1016,8 @@ export function initSong() {
       if (lane && (rangeMode || (ev.shiftKey && !rg)) && !ev.target.closest('.arr-auto-hit,.arr-auto-pt')) {
         ev.preventDefault();
         const t = song.tracks[+lane.dataset.ti]; if (!t) return;
-        const a = Math.max(0, floorTo(beatAt(ev)));
+        freeNow = ev.metaKey || ev.ctrlKey; // Shift here only starts the stretch: its start still lines up with beats
+        const a = Math.max(0, soft(beatAt(ev)));
         range = { t, a, b: a }; sel = null; picked.clear(); rangeDrag = { t, a0: a };
         try { grid.setPointerCapture(ev.pointerId); } catch {}
         render(); return;
@@ -1080,7 +1098,7 @@ export function initSong() {
       if (cycleDrag) { // marking a section along the ruler: on the snap grid (⌘ for anywhere)
         if (!cycleDrag.live && Math.abs(ev.clientX - cycleDrag.x0) < 6) return;
         cycleDrag.live = true;
-        const b = beatAt(ev), lo = Math.max(0, floorTo(Math.min(cycleDrag.a0, b))), hi = Math.max(lo + minLen(), ceilTo(Math.max(cycleDrag.a0, b)));
+        const b = beatAt(ev), lo = Math.max(0, soft(Math.min(cycleDrag.a0, b))), hi = Math.max(lo + MIN_HL, soft(Math.max(cycleDrag.a0, b)));
         cycleDrag.r = { a: lo, b: hi };
         let cy = grid.querySelector('.arr-cycle.preview');
         if (!cy) { cy = el('div', 'arr-cycle preview'); $('arr-ruler').append(cy); }
@@ -1095,7 +1113,7 @@ export function initSong() {
       }
       if (rangeDrag) {
         const x = beatAt(ev), a0 = rangeDrag.a0;
-        range = x >= a0 ? { t: rangeDrag.t, a: a0, b: Math.max(a0 + minLen(), ceilTo(x)) } : { t: rangeDrag.t, a: Math.max(0, floorTo(x)), b: a0 + minLen() };
+        range = x >= a0 ? { t: rangeDrag.t, a: a0, b: Math.max(a0 + MIN_HL, soft(x)) } : { t: rangeDrag.t, a: Math.max(0, soft(x)), b: a0 }; // either way from where you pressed
         const hl = grid.querySelector('.arr-range'); if (hl) { hl.style.left = range.a * ppb + 'px'; hl.style.width = (range.b - range.a) * ppb + 'px'; }
         $('arr-range-name').textContent = range.t.name + ' · ' + barsText(range.a, range.b);
         return;
@@ -1158,7 +1176,7 @@ export function initSong() {
         if (d.was) restart(); else render(); // a click: the start moved there
         return;
       }
-      if (rangeDrag) { rangeDrag = null; if (range && range.b - range.a < minLen()) range.b = range.a + minLen(); render(); return; }
+      if (rangeDrag) { rangeDrag = null; if (range && range.b - range.a < MIN_HL) range.b = range.a + 1; render(); return; } // just a click: one beat from there
       if (scrub) { const was = scrub.was; scrub = null; render(); if (was) play(); return; } // carry on from where you let go
       if (!drag) return; const d = drag; drag = null;
       if (d.mode === 'move' && d.live) { // where the blocks were let go: now the song changes (⌥: copies stay where they were)
@@ -1499,9 +1517,10 @@ export function initSong() {
     function schedule(from, to, at0, startedAt, limit = Infinity) { // limit: a loop section's end (in seconds); nothing sounds past it
       const s = spb();
       for (const t of song.tracks) {
-        if (!audibleTrack(t)) continue;
+        if (audition ? !t.regions.includes(audition) : !audibleTrack(t)) continue;
         for (const r of t.regions) {
-          if (r.muted) continue;
+          if (audition && r !== audition) continue; // hearing one block on its own
+          if (r.muted && !audition) continue;
           const rs = r.start * s, re = regionEnd(r) * s; if (re <= from || rs >= to) continue;
           const g = r.gain ?? 1, off = r.offset || 0;
           if (t.kind === 'notes') {
@@ -1562,7 +1581,7 @@ export function initSong() {
       origin = c.currentTime + 0.12 + lead - from0; cursor = from0; first = true; playing = true;
       setupStrips(origin);
       capStart();
-      if (!remoteSong) { // in a room: your partner's song plays with yours, on the same beat (and counts in with your take)
+      if (!remoteSong && !audition) { // in a room: your partner's song plays with yours, on the same beat (and counts in with your take)
         app.partner?.songGo?.({ zero: Date.now() + (origin - c.currentTime) * 1000, from: from0 / s, cycle: cycle && !rec ? { a: cycle.a, b: cycle.b } : null, bpm: song.bpm });
         if (rec) app.partner?.songRec?.(Date.now() + (origin + rec.from * s - c.currentTime) * 1000, rec.t.name);
       }
@@ -1619,7 +1638,8 @@ export function initSong() {
     async function play() { if (busy || playing) return; busy = true; try { await start(false); } finally { busy = false; } }
     function stop(quiet) {
       if (!playing) return;
-      if (!remoteSong && !quiet) app.partner?.songStop?.();
+      if (!remoteSong && !quiet && !audition) app.partner?.songStop?.();
+      if (audition && !quiet) setAudition(null);
       const wasRec = Boolean(rec);
       if (rec) finishRec();
       capEnd(quiet);
@@ -1666,7 +1686,7 @@ export function initSong() {
         if (!rec && ci.dataset.partner === '1' && ci.textContent) { ci.hidden = true; ci.textContent = ''; ci.dataset.partner = '0'; }
       }
     }
-    async function restart() { const b = nowBeat(), keep = startAt; app.partner?.songStop?.(); stop(true); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
+    async function restart() { const b = nowBeat(), keep = startAt; if (!audition) app.partner?.songStop?.(); stop(true); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
     playBtn.addEventListener('click', () => (rec ? punchOut() : playing ? stop() : play())); // recording: keep the take and play on
     // Follow: off, the view stays where you put it while the song plays; on, it pages along with the play line
     let follow = store.get('songFollow', false) === true;

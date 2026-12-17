@@ -306,11 +306,12 @@ export function initNotes() {
   let painted = '';
   function paintPlay() { // runs every frame: touches the buttons only when something changed
     const on = ext ? Boolean(ext.playing?.()) : app.looper.state() !== 'stopped';
-    if (painted === on + '|' + solo) return; painted = on + '|' + solo;
+    if (painted === on + '|' + solo + '|' + Boolean(ext)) return; painted = on + '|' + solo + '|' + Boolean(ext);
     $('notes-play').textContent = on ? '■ Stop' : '▶ Play'; $('notes-play').setAttribute('aria-pressed', String(on));
     $('notes-solo').setAttribute('aria-pressed', String(solo));
-    $('notes-solo').textContent = solo ? 'This track only' : 'With the whole loop';
-    $('notes-solo').title = solo ? 'Playing just this track. Click to hear it with the rest of the loop.' : 'Playing this track with the rest of the loop. Click to hear just this track.';
+    $('notes-solo').textContent = ext ? (solo ? 'Just this block' : 'With the song') : solo ? 'This track only' : 'With the whole loop';
+    $('notes-solo').title = ext ? (solo ? 'Plays just this block, over and over. Click to hear it with the rest of the song.' : 'Plays the song from this block. Click to hear just this block.')
+      : solo ? 'Playing just this track. Click to hear it with the rest of the loop.' : 'Playing this track with the rest of the loop. Click to hear just this track.';
   }
   function frame() {
     if (!dialog.open) { raf = 0; return; }
@@ -341,7 +342,7 @@ export function initNotes() {
   }
   $('notes-play').addEventListener('click', async () => {
     await Engine.unlock();
-    if (ext) { ext.toggle?.(); paintPlay(); return; } // in a song: plays the song from this block
+    if (ext) { ext.toggle?.(solo); paintPlay(); return; } // in a song: just this block (looping), or the song from this block
     if (app.looper.state() !== 'stopped') { app.looper.togglePlay(); started = false; }
     else {
       app.looper.audition(layerId, solo); app.looper.setRange(range);
@@ -355,6 +356,7 @@ export function initNotes() {
   $('notes-guides-btn').addEventListener('click', () => { guidesOn = !guidesOn; store.set('notesGuides', guidesOn); readGuides(); paintGuidesBtn(); render(); });
   $('notes-solo').addEventListener('click', () => {
     solo = !solo; store.set('notesSolo', solo);
+    if (ext) { if (ext.playing?.()) ext.setSolo?.(solo); paintPlay(); return; }
     if (app.looper.state() !== 'stopped') app.looper.audition(layerId, solo);
     paintPlay();
   });
