@@ -558,6 +558,8 @@
     </div>
     <div class="smx-col smx-speed"><span class="mx-title">Speed</span>
       <p class="note-small" id="smx-speed-now"></p>
+      <div class="smx-row smx-played" data-speed-a><span>Played at<small>nudge until it sits in time</small></span>
+        <div class="smx-steps"><button type="button" class="action" id="smx-tbpm-down" aria-label="1 BPM slower">−</button><button type="button" class="smx-tbpm" id="smx-tbpm" title="Click to type the tempo you played at">120</button><button type="button" class="action" id="smx-tbpm-up" aria-label="1 BPM faster">+</button></div></div>
       <div class="smx-steps smx-speed-btns">
         <button type="button" class="action" data-speed="0.5" title="Half as fast">½×</button>
         <button type="button" class="action" data-speed="0.95" data-speed-a title="5% slower">−5%</button>
@@ -565,6 +567,12 @@
         <button type="button" class="action" data-speed="2" title="Twice as fast">2×</button>
       </div>
       <button type="button" class="action" data-speed="0" data-speed-a title="Back in time with the song">In time</button>
+      <button type="button" class="action" id="smx-tempo-find" data-speed-a title="Listen to the recording and work out the tempo you actually played at">Find its tempo</button>
+      <p class="note-small" id="smx-tempo-found" data-speed-a></p>
+      <div class="smx-tempo-acts" id="smx-tempo-acts" hidden>
+        <button type="button" class="action" id="smx-tempo-fit">Fit it to the song</button>
+        <button type="button" class="action" id="smx-tempo-song">Set the song to it</button>
+      </div>
     </div>
     <div class="smx-col smx-amp" id="smx-amp"><span class="mx-title">Amp</span>
       <button type="button" class="action smx-comp" id="smx-amp-on" aria-pressed="false">Amp <small>play this recording through an amp</small></button>

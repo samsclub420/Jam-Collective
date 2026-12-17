@@ -1799,3 +1799,7 @@ body[data-view="song"] .beat-dots{display:none}
 .ask-yes-row .action.danger{background:#E86A50;border-color:#E86A50;color:#fff}
 .smx-speed-btns{flex-wrap:wrap;gap:6px}
 .smx-speed [hidden]{display:none}
+.smx-tempo-acts{display:flex;flex-direction:column;gap:6px}
+.smx-tempo-acts[hidden]{display:none}
+.smx-tbpm{min-width:56px;height:32px;border:1px solid var(--line-2);border-radius:10px;background:#111;color:var(--text);font:700 14px/1 var(--sans);cursor:text;font-variant-numeric:tabular-nums}
+.smx-played[hidden]{display:none}
