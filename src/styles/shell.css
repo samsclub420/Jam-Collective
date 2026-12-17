@@ -1776,3 +1776,6 @@ body[data-view="song"] .beat-dots{display:none}
 .arr-grip:hover{opacity:1;color:var(--text)}
 .arr-head.tdrag,.arr-lane.tdrag{position:relative;z-index:8;box-shadow:0 12px 30px rgba(0,0,0,.5);background:#1d1d1f}
 .arr-head.tslide,.arr-lane.tslide{transition:transform .16s ease}
+.tn-transport{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 6px}
+.tn-transport .action{min-height:34px;padding:0 14px}
+#tn-solo[aria-pressed="true"]{border-color:rgba(217,188,140,.6);color:var(--accent)}
