@@ -70,10 +70,10 @@ export function initNotes() {
 
   /* ---- The other tracks as guides: where their notes and hits fall, so this one can be timed to them ---- */
   let guidesOn = store.get('notesGuides', true) !== false, guides = [], hotGuide = null;
-  function readGuides() {
-    guides = [];
-    if (layerId == null || !guidesOn) return;
-    if (ext) { guides = ext.guides?.(beats) || []; return; } // a song block: the other tracks' notes over the same bars
+  function readGuides() { guides = guidesOn ? allGuides() : []; }
+  function allGuides() { // (Tighten reads these whether or not they're shown)
+    if (layerId == null) return [];
+    if (ext) return ext.guides?.(beats) || []; // a song block: the other tracks' notes over the same bars
     const L = app.looper.beats(), at = new Map(); // position -> 'drums' | 'synth' | 'both'
     for (const l of app.looper.layers()) {
       if (l.id === layerId || l.kind === 'audio' || !l.events.length) continue;
@@ -83,7 +83,7 @@ export function initNotes() {
         at.set(p, was && was !== k ? 'both' : k);
       }
     }
-    guides = [...at.entries()].map(([b, k]) => ({ b, k })).sort((a, c) => a.b - c.b);
+    return [...at.entries()].map(([b, k]) => ({ b, k })).sort((a, c) => a.b - c.b);
   }
   // within ~10 px of another track's note: land exactly on it (hold Option/Alt for none)
   function magnet(x, ev) {
@@ -235,16 +235,22 @@ export function initNotes() {
   $('ni-tight').addEventListener('click', () => {
     if (!events.length) return;
     const only = picked.size ? chosen() : null, list = only ? only.slice() : events.slice();
-    const res = tighten(list, { beats, grid: only ? findGrid(events.map(e => e.b)).grid : 0, drums: role === 'drums' });
+    const res = tighten(list, { beats, grid: only ? findGrid(events.map(e => e.b)).grid : 0, drums: role === 'drums', guides: allGuides() });
     events = only ? [...events.filter(e => !picked.has(e)), ...list] : list;
     events.sort((a, c) => a.b - c.b || a.n - c.n);
     picked = new Set(only ? list : []); sel = only && list.length ? events.indexOf(list[0]) : null;
     if (res.moved || res.merged) commit();
     render();
-    const lean = Math.abs(res.offset) > 0.02 ? ' You were playing a little ' + (res.offset > 0 ? 'late' : 'early') + '; that’s evened out.' : '';
+    const feel = gridName(res.grid) + (res.swing ? ' with a ' + Math.round(res.swing * 100) + '% swing' + (res.band ? ', the same as the other tracks' : '') : '');
+    const bits = [];
+    if (res.locked) bits.push(res.locked + (res.locked === 1 ? ' note' : ' notes') + ' locked to the drums');
+    if (res.merged) bits.push(res.merged + ' doubled ' + (res.merged === 1 ? 'note' : 'notes') + ' joined');
+    if (role !== 'drums') bits.push('lengths cleaned up' + (res.style ? ', ' + res.style + ' like you play them' : '') + ', chords ending together');
+    if (Math.abs(res.offset) > 0.02) bits.push('you were a little ' + (res.offset > 0 ? 'late' : 'early') + ', evened out');
+    const kept = res.kept ? ' The ' + res.kept + (res.kept === 1 ? ' note you placed' : ' notes you placed') + ' stayed put and set the model.' : '';
     info.textContent = res.moved || res.merged
-      ? 'In time on ' + gridName(res.grid) + ': ' + res.moved + (res.moved === 1 ? ' note' : ' notes') + ' tightened' + (res.merged ? ', ' + res.merged + ' doubled ' + (res.merged === 1 ? 'note' : 'notes') + ' joined' : '') + (role === 'drums' ? '.' : ', lengths cleaned up.') + lean + ' ⌘Z undoes it.'
-      : 'Already in time on ' + gridName(res.grid) + '.';
+      ? 'In time on ' + feel + ': ' + res.moved + (res.moved === 1 ? ' note' : ' notes') + ' tightened' + (bits.length ? '; ' + bits.join('; ') : '') + '.' + kept + ' ⌘Z undoes it.'
+      : 'Already in time on ' + feel + '.' + kept;
   });
   // Zoom: − / + buttons, ⌘= ⌘−, or pinch on the trackpad; the beat under the pointer stays put
   function setZoom(z, clientX) {
