@@ -9,7 +9,7 @@ import { process as pitchProcess } from '../audio/pitch.js';
 import { makeAmp, AMP_PRESETS, AMP_KNOBS } from '../audio/amp.js';
 import { levelTake } from '../audio/level.js';
 import { stretch } from '../audio/stretch.js';
-import { findTempo } from '../audio/tempo.js';
+import { findTempo, findTempoFromNotes } from '../audio/tempo.js';
 import { detect as hzOf } from './record.js';
 import { app } from './app.js';
 
@@ -577,72 +577,102 @@ export function initSong() {
     /* ---- Mix → Speed: one track (or block, or section) faster or slower than the rest. Recordings keep their pitch
      * (time-stretched from the original); notes are simply played in half or double time. The block grows or shrinks
      * to hold the same playing, and whatever it then covers on its track makes room. ---- */
+    /* Notes (keys, bass, drums) are beats, so they always follow the song. Their own tempo is how far apart they were
+     * played compared with the song: r.pk (1 = in time). Changing it spreads them out or squeezes them together. */
+    const isAudio = () => mixing?.t.kind === 'audio';
+    const playedAt = r => (r.aid !== undefined && !r.events ? tbpm(r) : song.bpm * (r.pk > 0 ? r.pk : 1)); // what "Played at" shows
+    function scaleNotes(r, m) {
+      for (const e of r.events) { e.b = +(e.b * m).toFixed(4); if (e.d !== undefined) e.d = +(e.d * m).toFixed(4); }
+      r.loopLen *= m; r.len *= m; r.offset = (r.offset || 0) * m;
+      r.pk = +((r.pk > 0 ? r.pk : 1) * m).toFixed(5); if (Math.abs(r.pk - 1) < 1e-4) delete r.pk;
+    }
+    // m(r): how much to spread each block's notes (2 = twice as far apart, so half as fast)
+    function scaleTargets(m) { const list = targets(); if (!list.length) return; for (const r of list) scaleNotes(r, m(r)); makeRoom(list); commit(); paintSpeed(); }
     function setSpeed(mult) {
-      if (!mixing) return; const audio = mixing.t.kind === 'audio';
-      if (audio) {
+      if (!mixing) return;
+      if (isAudio()) {
         applyPitch(r => {
           const s0 = r.speed > 0 ? r.speed : 1, s1 = Math.max(0.25, Math.min(4, +(mult === 0 ? 1 : s0 * mult).toFixed(4)));
           r.len = r.len * s0 / s1; if (Math.abs(s1 - 1) < 1e-3) delete r.speed; else r.speed = s1;
         }, 'Changing the speed…', list => makeRoom(list)).then(paintSpeed);
-      } else {
-        const list = targets(); if (!list.length || mult === 0) return;
-        for (const r of list) {
-          for (const e of r.events) { e.b = +(e.b / mult).toFixed(4); if (e.d !== undefined) e.d = +(e.d / mult).toFixed(4); }
-          r.loopLen = r.loopLen / mult; r.len = r.len / mult; r.offset = (r.offset || 0) / mult;
-        }
-        makeRoom(list); commit(); paintSpeed();
-      }
+      } else scaleTargets(r => (mult === 0 ? 1 / (r.pk > 0 ? r.pk : 1) : 1 / mult)); // In time: back as first played
     }
     mixDlg.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => setSpeed(+b.dataset.speed)));
-    /* ---- Find its tempo: listen to the take and work out the tempo it was actually played at. Then either fit it to the
-     * song (stretched so its beat lines up), or set the song to it (the take plays untouched; everything else follows). ---- */
+    /* ---- Find its tempo: the tempo a take (or a track's notes) was actually played at. Then either fit it to the song,
+     * or set the song to it (it stays as played; everything else follows). ---- */
     let found = null; // { bpm, sure, src }
+    const keyOfR = r => r.src || r.aid || r.id;
+    function notesHits(r) { // where the block's notes start, as it plays (seconds at the song's tempo); drum kicks and accents count more
+      const P = r.loopLen, off = r.offset || 0, s0 = spb(), hits = [];
+      for (let k = Math.floor(off / P); k * P - off < r.len; k++) for (const e of r.events) {
+        if (e.b >= P) continue; const x = k * P + e.b - off; if (x < 0 || x >= r.len) continue;
+        hits.push({ t: x * s0, w: e.r === 'drums' ? (e.n === 0 ? 2 : e.n === 2 ? 1.5 : 1) : 1 });
+      }
+      return hits.sort((p, q) => p.t - q.t);
+    }
     $('smx-tempo-find').addEventListener('click', async () => {
-      const r = targets()[0]; if (!r) return; const pcm = pcms.get(r.src || r.aid); if (!pcm) return;
+      const r = targets()[0]; if (!r) return;
       $('smx-tempo-found').textContent = 'Listening…'; await new Promise(x => setTimeout(x, 30));
-      const res = findTempo(pcm, r.sr, r.bpm || song.bpm);
-      found = res ? { ...res, src: r.src || r.aid } : { bpm: 0, sure: 0, src: r.src || r.aid }; paintSpeed();
+      let res;
+      if (isAudio()) { const pcm = pcms.get(r.src || r.aid); if (!pcm) return; res = findTempo(pcm, r.sr, r.bpm || song.bpm); if (res) res.cur = res.bpm; }
+      else { // cur: the tempo the notes sound at now; bpm: the same in "Played at" terms (as first played)
+        res = findTempoFromNotes(notesHits(r), song.bpm);
+        if (res) { res.cur = res.bpm; res.bpm = +(res.bpm * (r.pk > 0 ? r.pk : 1)).toFixed(1); }
+      }
+      found = res ? { ...res, src: keyOfR(r) } : { bpm: 0, sure: 0, src: keyOfR(r) }; paintSpeed();
     });
     // the take is really at `bpm`: its tempo is corrected (and its block resized so it holds the same playing)
     const retempo = (r, bpm) => { const old = tbpm(r); delete r.speed; r.bpm = bpm; r.len = r.len * tbpm(r) / old; };
-    // Played at: the tempo you actually played this take at, a click at a time (or typed). The take is fitted to the song
-    // from it, so nudging it until the beat lines up makes it sit in time. It's re-fitted a moment after the last click.
+    // notes really at `bpm`: spread or squeezed to the song's beat
+    const renote = bpm => scaleTargets(r => bpm / playedAt(r));
+    // Played at: the tempo you actually played it at, a click at a time (or typed). It's fitted to the song from that,
+    // so nudging it until the beat lines up makes it sit in time. Recordings re-fit a moment after the last click.
     let tbpmWant = null, tbpmT = 0;
     function nudgeTbpm(to) {
       const r = targets()[0]; if (!r) return;
-      tbpmWant = Math.max(30, Math.min(300, Math.round((to) * 10) / 10)); $('smx-tbpm').textContent = String(Math.round(tbpmWant * 10) / 10);
+      tbpmWant = Math.max(30, Math.min(300, Math.round(to * 10) / 10)); $('smx-tbpm').textContent = String(Math.round(tbpmWant * 10) / 10);
       clearTimeout(tbpmT);
-      tbpmT = setTimeout(() => { const b = tbpmWant; tbpmWant = null; applyPitch(x => retempo(x, b), 'Fitting it at ' + b + ' BPM…', list => makeRoom(list)).then(paintSpeed); }, 350);
+      tbpmT = setTimeout(() => {
+        const b = tbpmWant; tbpmWant = null;
+        if (isAudio()) applyPitch(x => retempo(x, b), 'Fitting it at ' + b + ' BPM…', list => makeRoom(list)).then(paintSpeed);
+        else renote(b);
+      }, isAudio() ? 350 : 120);
     }
-    $('smx-tbpm-down').addEventListener('click', () => nudgeTbpm((tbpmWant ?? tbpm(targets()[0])) - 1));
-    $('smx-tbpm-up').addEventListener('click', () => nudgeTbpm((tbpmWant ?? tbpm(targets()[0])) + 1));
-    $('smx-tbpm').addEventListener('click', () => askText({ el: $('smx-tbpm'), title: 'Played at (BPM)', value: String(Math.round(tbpm(targets()[0]) * 10) / 10), type: 'number', onSave: v => { if (+v > 0) nudgeTbpm(+v); } }));
+    $('smx-tbpm-down').addEventListener('click', () => nudgeTbpm((tbpmWant ?? playedAt(targets()[0])) - 1));
+    $('smx-tbpm-up').addEventListener('click', () => nudgeTbpm((tbpmWant ?? playedAt(targets()[0])) + 1));
+    $('smx-tbpm').addEventListener('click', () => askText({ el: $('smx-tbpm'), title: 'Played at (BPM)', value: String(Math.round(playedAt(targets()[0]) * 10) / 10), type: 'number', onSave: v => { if (+v > 0) nudgeTbpm(+v); } }));
     $('smx-tempo-fit').addEventListener('click', () => {
       if (!found) return; const b = found.bpm;
-      applyPitch(r => retempo(r, b), 'Fitting it to the song…', list => makeRoom(list)).then(() => { say('Fitted to ' + song.bpm + ' BPM: it was played at about ' + Math.round(b) + '. If its first beat is a little off, drag the block into place.'); found = null; paintSpeed(); });
+      const done = () => { say('Fitted to ' + song.bpm + ' BPM: it was played at about ' + Math.round(b) + '. If its first beat is a little off, drag the block into place.'); found = null; paintSpeed(); };
+      if (isAudio()) applyPitch(r => retempo(r, b), 'Fitting it to the song…', list => makeRoom(list)).then(done);
+      else { renote(b); done(); }
     });
     $('smx-tempo-song').addEventListener('click', () => {
-      if (!found) return; const b = Math.max(40, Math.min(240, Math.round(found.bpm)));
-      song.bpm = b; // the take plays as it is; every other recording is fitted to the new tempo, and notes just follow
-      applyPitch(r => retempo(r, b), 'Setting the song to ' + b + ' BPM…', list => makeRoom(list)).then(() => { fitAll(); say('The song is now ' + b + ' BPM, the tempo this take was played at.'); found = null; paintSpeed(); });
+      if (!found) return; const b = Math.max(40, Math.min(240, Math.round(found.cur ?? found.bpm)));
+      if (isAudio()) {
+        song.bpm = b; // the take plays as it is; every other recording is fitted to the new tempo, and notes just follow
+        applyPitch(r => retempo(r, b), 'Setting the song to ' + b + ' BPM…', list => makeRoom(list)).then(() => { fitAll(); say('The song is now ' + b + ' BPM, the tempo this was played at.'); found = null; paintSpeed(); });
+      } else { // these notes stay where they sound; the song (and every other track) moves to their tempo
+        const list = targets(), old = song.bpm;
+        for (const r of list) scaleNotes(r, b / old); // the same moments in time, counted in beats of the new tempo
+        song.bpm = b; makeRoom(list); commit(); fitAll();
+        say('The song is now ' + b + ' BPM, the tempo these notes were played at.'); found = null; paintSpeed();
+      }
     });
     function paintSpeed() {
-      if (!mixing) return; const audio = mixing.t.kind === 'audio', r = targets()[0];
-      mixDlg.querySelectorAll('[data-speed-a]').forEach(b => { b.hidden = !audio; });
+      if (!mixing) return; const audio = isAudio(), r = targets()[0];
       if (!r) { $('smx-speed-now').textContent = ''; return; }
-      const sp = r.speed > 0 ? r.speed : 1, f = found && found.src === (r.src || r.aid) ? found : null;
-      if (audio && tbpmWant == null) $('smx-tbpm').textContent = String(Math.round(tbpm(r) * 10) / 10);
-      $('smx-tempo-acts').hidden = !audio || !f;
-      if (audio) {
-        const own = Math.round(r.bpm || song.bpm);
-        $('smx-tempo-found').textContent = !found ? '' : !f ? '' : !(f.bpm > 0) ? 'No steady beat found in this take.'
-          : (Math.abs(f.bpm - own) / own < 0.015 ? 'Played in time: about ' + Math.round(f.bpm) + ' BPM, as recorded.' : 'Sounds like about ' + Math.round(f.bpm) + ' BPM (recorded at ' + own + ').') + (f.sure < 0.35 ? ' Not a very steady beat, so this is a guess.' : '');
-        $('smx-tempo-song').textContent = f ? 'Set the song to ' + Math.round(f.bpm) + ' BPM' : 'Set the song to it';
-        $('smx-tempo-fit').textContent = 'Fit it to the song (' + song.bpm + ' BPM)';
-      }
-      $('smx-speed-now').textContent = audio
-        ? (Math.abs(sp - 1) < 1e-3 ? 'Fitted to the song’s ' + song.bpm + ' BPM' : 'Playing at ' + Math.round(sp * 100) + '% speed') + (Math.abs(tbpm(r) - song.bpm) > 0.05 ? ' (stretched from its own tempo)' : ' (playing as it was recorded)')
-        : 'Half or double time: the notes play twice as slow, or twice as fast';
+      const f = found && found.src === keyOfR(r) ? found : null, at = playedAt(r);
+      if (tbpmWant == null) $('smx-tbpm').textContent = String(Math.round(at * 10) / 10);
+      $('smx-tempo-acts').hidden = !f || !(f.bpm > 0);
+      $('smx-tempo-found').textContent = !f ? '' : !(f.bpm > 0) ? 'No steady beat found in ' + (audio ? 'this take.' : 'these notes.')
+        : (Math.abs(f.bpm - at) / at < 0.015 ? 'In time: about ' + Math.round(f.bpm) + ' BPM.' : 'Sounds like about ' + Math.round(f.bpm) + ' BPM (set to ' + Math.round(at) + ').') + (f.sure < 0.35 ? ' Not a very steady beat, so this is a guess.' : '');
+      $('smx-tempo-song').textContent = f ? 'Set the song to ' + Math.round(f.cur ?? f.bpm) + ' BPM' : 'Set the song to it';
+      $('smx-tempo-fit').textContent = 'Fit it to the song (' + song.bpm + ' BPM)';
+      const sp = audio ? (r.speed > 0 ? r.speed : 1) : 1 / (r.pk > 0 ? r.pk : 1);
+      mixDlg.querySelectorAll('[data-speed-a]').forEach(b => { b.hidden = false; }); // recordings and notes alike
+      $('smx-speed-now').textContent = (Math.abs(sp - 1) < 1e-3 ? (audio ? 'Fitted to the song’s ' : 'As first played, at the song’s ') + song.bpm + ' BPM' : 'Playing at ' + Math.round(sp * 100) + '% speed')
+        + (audio ? (Math.abs(tbpm(r) - song.bpm) > 0.05 ? ' (stretched from its own tempo)' : ' (as recorded)') : '');
     }
 
     /* ---- Mix → Amp: re-amp a recorded take (rendered from the original, which is kept) ---- */

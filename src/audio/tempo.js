@@ -26,8 +26,24 @@ export function findTempo(pcm, sr, near = 0) {
   const avg = new Float32Array(F), W = 16; let acc = 0;
   for (let f = 0; f < F; f++) { acc += on[f]; if (f >= W) acc -= on[f - W]; avg[f] = acc / Math.min(f + 1, W); }
   for (let f = 0; f < F; f++) on[f] = Math.max(0, on[f] - avg[f]);
+  return fromOnsets(on, sr / hop, near);
+}
+
+/* The same, from notes and hits instead of sound: times (seconds) where each one starts, and how strong (1 = normal;
+ * a kick or an accent can count for more). For keys, bass and drums tracks. */
+export function findTempoFromNotes(hits, near = 0) {
+  if (hits.length < 6) return null;
+  const fps = 100, end = Math.max(...hits.map(h => h.t)) + 1, F = Math.ceil(end * fps) + 2;
+  if (end < 2) return null;
+  const on = new Float32Array(F);
+  for (const h of hits) { const f = Math.round(h.t * fps); if (f >= 0 && f < F) { on[f] += h.w || 1; if (f + 1 < F) on[f + 1] += (h.w || 1) * 0.5; } }
+  return fromOnsets(on, fps, near);
+}
+
+function fromOnsets(on, fps, near) {
+  const F = on.length;
   // how strongly the starts repeat at each spacing
-  const fps = sr / hop, minLag = Math.floor(fps * 60 / 240), maxLag = Math.min(F - 1, Math.ceil(fps * 60 / 40) * 2);
+  const minLag = Math.floor(fps * 60 / 240), maxLag = Math.min(F - 1, Math.ceil(fps * 60 / 40) * 2);
   const ac = new Float32Array(maxLag + 1);
   let e0 = 0; for (let f = 0; f < F; f++) e0 += on[f] * on[f];
   if (e0 < 1e-9) return null;
