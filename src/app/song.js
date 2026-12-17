@@ -63,6 +63,14 @@ export function initSong() {
       for (const [k] of AMP_KNOBS) o[k] = Math.max(0, Math.min(10, Number.isFinite(+a[k]) ? +a[k] : AMP_PRESETS.clean[k]));
       return o;
     }
+    const cleanEdits = a => (Array.isArray(a) ? a : []).filter(e => e && Number.isFinite(e.a) && Number.isFinite(e.b) && ((Number.isFinite(e.d) && e.d) || e.dr > 0)).map(e => ({ a: +e.a, b: +e.b, d: Math.max(-24, Math.min(24, Math.round((+e.d || 0) * 100) / 100)), ...(e.dr > 0 ? { dr: Math.min(1, +e.dr) } : {}) }));
+    // a block's takes: set = which recording session they belong to, tk = the one it plays
+    function cleanTakes(t, r, bpm) {
+      const takes = (Array.isArray(r.takes) ? r.takes : []).filter(k => k && k.id && (t.kind === 'audio' ? k.aid : Array.isArray(k.events))).map((k, i) => ({ id: String(k.id), no: +k.no || i + 1,
+        ...(t.kind === 'audio' ? { aid: String(k.aid), sr: +k.sr || 48000, bpm: +k.bpm > 0 ? +k.bpm : bpm, ...(+k.play > 0 ? { play: +k.play } : {}), ...(k.ed?.length ? { ed: cleanEdits(k.ed) } : {}) }
+          : { loopLen: +k.loopLen > 0 ? +k.loopLen : r.len, events: k.events.filter(e => e && Number.isFinite(e.b) && Number.isInteger(e.n)).map(copyEv), ...(+k.q > 0 ? { q: +k.q } : {}) }) }));
+      return takes.length > 1 && takes.some(k => k.id === r.tk) ? { takes, tk: String(r.tk), set: String(r.set || takes[0].id) } : {};
+    }
     function cleanSong(x) {
       const s = blank();
       if (!x || typeof x !== 'object') return s;
@@ -83,12 +91,15 @@ export function initSong() {
           ...(r.fix && r.fix.on ? { fix: { on: true, center: Math.max(0, Math.min(1, +r.fix.center || 0)), drift: Math.max(0, Math.min(1, +r.fix.drift || 0)), snap: r.fix.snap === 'key' ? 'key' : 'note' } } : {}),
           ...(r.tune && r.tune.on ? { tune: { on: true, amount: +r.tune.amount || 0.8, speed: +r.tune.speed || 0, key: r.tune.key | 0, scale: Array.isArray(r.tune.scale) ? r.tune.scale : [0, 2, 4, 5, 7, 9, 11] } } : {}),
           ...(typeof r.src === 'string' && r.src ? { src: r.src } : {}),
+          ...cleanTakes(t, r, s.bpm),
           ...(r.amp && r.amp.on ? { amp: cleanAmp(r.amp) } : {}),
           ...(Array.isArray(r.edits) && r.edits.length ? { edits: r.edits.filter(e => e && Number.isFinite(e.a) && Number.isFinite(e.b) && ((Number.isFinite(e.d) && e.d) || e.dr > 0)).map(e => ({ a: +e.a, b: +e.b, d: Math.max(-24, Math.min(24, Math.round((+e.d || 0) * 100) / 100)), ...(e.dr > 0 ? { dr: Math.min(1, +e.dr) } : {}) })) } : {}),
           ...(t.kind === 'notes' ? { loopLen: r.loopLen > 0 ? r.loopLen : r.len, events: (r.events || []).filter(e => e && Number.isFinite(e.b) && Number.isInteger(e.n)).map(copyEv), ...(+r.q > 0 && Math.abs(r.q - 1) > 1e-4 ? { q: +r.q } : {}) }
             : { aid: String(r.aid || ''), sr: +r.sr || 48000, bpm: +r.bpm > 0 ? +r.bpm : s.bpm, ...(+r.fit > 0 ? { fit: +r.fit } : {}), ...(+r.speed > 0 && Math.abs(r.speed - 1) > 1e-3 ? { speed: +r.speed } : {}), ...(+r.play > 0 ? { play: +r.play } : {}) }) })) }));
       return s;
     }
+    // every recording a block refers to: what plays, its original, and its other takes
+    const aidsOf = r => [...new Set([r.aid, r.src, ...(r.takes || []).map(k => k.aid)])].filter(Boolean);
     const snapshot = () => JSON.stringify({ bpm: song.bpm, tracks: song.tracks, markers: song.markers, pins: song.pins });
     let applyingRemote = false;
     function persist() {
@@ -183,7 +194,7 @@ export function initSong() {
       return s;
     }
 
-    async function loadAudio() { for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const id of [r.aid, r.src]) if (id && !pcms.has(id)) { const p = await AudioStore.get(id).catch(() => null); if (p instanceof Float32Array) pcms.set(id, p); } }
+    async function loadAudio() { for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const id of aidsOf(r)) if (!pcms.has(id)) { const p = await AudioStore.get(id).catch(() => null); if (p instanceof Float32Array) pcms.set(id, p); } }
     async function boot() {
       const s2 = store.get('song2', null);
       if (s2) { song = cleanSong(s2); dirty = s2.dirty === true; }
@@ -374,6 +385,13 @@ export function initSong() {
         b.style.setProperty('--fi', Math.min(r.fin || 0, r.len / 2) * ppb + 'px'); b.style.setProperty('--fo', Math.min(r.fout || 0, r.len / 2) * ppb + 'px');
         const cv = el('canvas', 'arr-rg-cv'); cv.setAttribute('aria-hidden', 'true');
         b.append(cv, el('span', 'arr-rg-name', blockLabel(t, r)), el('i', 'arr-rg-edge l'), el('i', 'arr-rg-edge r'));
+        if (r.takes) { // which take it plays: click for all of them
+          const k = r.takes.find(x => x.id === r.tk), wide = r.len * ppb, tb = el('button', 'arr-rg-take', wide > 118 ? 'Take ' + (k?.no || 1) + ' ▾' : String(k?.no || 1)); // a short piece: just its number
+          tb.setAttribute('aria-label', 'Take ' + (k?.no || 1) + ': choose between takes'); tb.hidden = wide < 26; if (wide <= 118) b.classList.add('short'); tb.type = 'button'; tb.title = r.takes.length + ' takes here: hear them and choose the best parts';
+          for (const ty of ['pointerdown', 'dblclick']) tb.addEventListener(ty, ev => ev.stopPropagation());
+          tb.addEventListener('click', ev => { ev.stopPropagation(); if (!rec) openTakes(t, r); });
+          b.append(tb); b.classList.add('has-takes');
+        }
         b.title = 'Drag to move · drag an edge to make it longer or shorter · ⌥-drag to copy' + (t.kind === 'notes' ? ' · double-click to edit its notes' : '');
         lane.append(b);
       }
@@ -466,7 +484,7 @@ export function initSong() {
         } else {
           const pk = peaks(r.aid); if (!pk) continue;
           const sp = spb(), rate = r.sr / BK, Psec = P * sp;
-          drawWave(g, x1, h, 17, pk, rate, x => ((((x / ppb + off) * sp) % Psec) + Psec) % Psec, 1, x0); // the take repeats if the block is longer
+          drawWave(g, x1, h, 17, pk, rate, r.takes ? x => (x / ppb + off) * sp : x => ((((x / ppb + off) * sp) % Psec) + Psec) % Psec, 1, x0); // the take repeats if the block is longer
           analyze(srcOf(r), r.sr);
           const ni = noteInfo.get(srcOf(r));
           if (ni && ni.notes.length && ppb / sp > 12) { // the notes you played, named along the bottom of the block
@@ -819,7 +837,7 @@ export function initSong() {
       pruneT = setTimeout(() => {
         if (playing || rec || fitting && fittingBusy) { prune(); return; }
         const used = new Set(), grab = j => { if (typeof j !== 'string') return; for (const m of j.matchAll(/"(?:aid|src)":"([^"]+)"/g)) used.add(m[1]); };
-        for (const t of song.tracks) for (const r of t.regions) { if (r.aid) used.add(r.aid); if (r.src) used.add(r.src); }
+        for (const t of song.tracks) for (const r of t.regions) for (const id of aidsOf(r)) used.add(id);
         grab(base); hist.forEach(grab); fut.forEach(grab);
         if (lab) for (const t of song.tracks) for (const r of t.regions) if (lab.regions.includes(r.id)) { used.add(r.aid); used.add(r.src); }
         let freed = 0;
@@ -944,11 +962,12 @@ export function initSong() {
       box.dataset.on = String(Boolean(on) && !rec); if (!on) return; // there while playing too (not while recording)
       const { t, r } = sel, many = g.length > 1;
       $('arr-sel-name').textContent = many ? g.length + ' blocks selected' : t.name + ' · bar ' + (Math.floor(r.start / 4) + 1);
-      for (const id of ['rg-edit', 'rg-take-notes', 'rg-split']) $(id).hidden = many;
+      for (const id of ['rg-edit', 'rg-take-notes', 'rg-split', 'rg-takes']) $(id).hidden = many;
       document.querySelector('.rg-oct').hidden = g.every(x => x.t.kind === 'notes' && x.t.role === 'drums'); // drum hits have no pitch
       $('rg-mute').textContent = g.every(x => x.r.muted) ? 'Unmute' : 'Mute';
       if (many) { $('rg-fin').value = String(r.fin || 0); $('rg-fout').value = String(r.fout || 0); const gv = Math.sqrt(r.gain ?? 1); if (document.activeElement !== $('rg-vol')) $('rg-vol').value = String(gv); $('rg-vol-n').textContent = Math.round(gv * 100) + '%'; return; }
       $('rg-edit').hidden = t.kind !== 'notes'; $('rg-take-notes').hidden = t.kind !== 'audio';
+      $('rg-takes').hidden = !r.takes; if (r.takes) $('rg-takes').textContent = 'Takes (' + r.takes.length + ')';
       const inside = startAt > r.start + 1e-6 && startAt < regionEnd(r) - 1e-6;
       $('rg-split').disabled = !inside; $('rg-split').title = inside ? '' : 'Put the playhead inside this block first (click the ruler)';
       $('rg-mute').textContent = r.muted ? 'Unmute' : 'Mute';
@@ -1346,12 +1365,169 @@ export function initSong() {
     $('rg-vol').addEventListener('dblclick', () => { const g = group(); if (g.length) { g.forEach(x => { x.r.gain = 1; }); commit(); } });
     // Hearing one block on its own (from its notes window): only it sounds, looping over its own length
     // sec: a marked section of it ({ a, b } in song beats) loops instead of the whole block (with or without the rest of the song)
-    let audition = null, savedCycle;
+    let audition = null, savedCycle, audTrack = null, audTake = null; // audTrack: only this track (its id); audTake: one take heard in place of that track's blocks
     const editing = () => savedCycle !== undefined; // playing from a notes window: this device only, the song's own loop set aside
     function setAudition(r, sec = null) {
       if (r || sec) { if (savedCycle === undefined) savedCycle = cycle; cycle = sec || { a: r.start, b: regionEnd(r) }; audition = r; }
-      else { if (savedCycle !== undefined) { cycle = savedCycle; savedCycle = undefined; } audition = null; }
+      else { if (savedCycle !== undefined) { cycle = savedCycle; savedCycle = undefined; } audition = audTrack = audTake = null; }
     }
+    /* ---- The Takes window: every take of a stretch under each other, and on top the comp (what plays). Drag across a
+     * take to use that part of it; click one to use it for the whole part under the mouse; drag a join to move it. ---- */
+    const tkDlg = $('takes-dialog'), TK_COL = ['#E2A27E', '#8FB8E8', '#B7A2E6', '#7FCFB4', '#E6C46C', '#E58FA8', '#9CCB6B', '#D7A0D9'];
+    let tkw = null, tkRaf = 0; // { tid, set, base, px, hear (take id heard on its own), drag }
+    let tkSolo = store.get('takesSolo', true) !== false, tkSnap = +store.get('takesSnap', 0) || 0;
+    const tkTrack = () => song.tracks.find(t => t.id === tkw?.tid);
+    const tkPieces = t => t.regions.filter(r => r.takes && r.set === tkw.set && Math.abs(baseOf(t, r) - tkw.base) < 0.03).sort((a, b) => a.start - b.start);
+    const tkCol = k => TK_COL[(k.no - 1) % TK_COL.length];
+    function tkList(t) { // every take, as it is now (a block's own take may have been edited since)
+      const out = new Map(); for (const r of tkPieces(t)) { leaveTake(t, r); for (const k of r.takes) if (!out.has(k.id) || k.id === r.tk) out.set(k.id, k); }
+      return [...out.values()].sort((a, b) => a.no - b.no);
+    }
+    const takeLen = (t, k) => (t.kind === 'audio' ? (pcms.get(k.aid)?.length || 0) / k.sr * k.bpm / 60 : k.loopLen);
+    function openTakes(t, r) {
+      if (!r.takes || rec) return;
+      if (playing) stop();
+      tkw = { tid: t.id, set: r.set, base: baseOf(t, r), hear: null, drag: null, start: startAt };
+      $('tk-title').textContent = t.name + ' · ' + barsText(r.start, regionEnd(r)); $('tk-busy').textContent = ''; $('tk-snap').value = String(tkSnap);
+      tkDlg.showModal(); tkDlg.focus(); paintTakes(); cancelAnimationFrame(tkRaf); tkFrame();
+    }
+    function paintTakes() {
+      const t = tkTrack(), ps = t && tkPieces(t); if (!ps?.length) { tkDlg.close(); return; }
+      const takes = tkList(t), a = Math.min(...ps.map(p => p.start)), b = Math.max(...ps.map(regionEnd)), box = $('tk-rows');
+      const headW = matchMedia('(max-width:899px)').matches ? 142 : 190, W = Math.max(240, box.parentElement.clientWidth - headW - 2), px = W / (b - a);
+      Object.assign(tkw, { a, b, px, W }); box.style.setProperty('--tk-head', headW + 'px');
+      $('tk-play').textContent = playing ? '■ Stop' : '▶ Play'; $('tk-solo').textContent = tkSolo ? 'Just this track' : 'With the song'; $('tk-solo').setAttribute('aria-pressed', String(tkSolo));
+      $('tk-undo').disabled = !hist.length; $('tk-redo').disabled = !fut.length;
+      const LH = Math.max(56, Math.min(120, Math.floor((box.parentElement.clientHeight - 78) / takes.length) - 1)); // the takes share the window's height
+      const draw = (cv, h, parts) => { // parts: [{ k, r (the block, as it sounds) | null, from, to, on }]
+        const dpr = devicePixelRatio || 1; cv.width = Math.round(W * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px'; const g = cv.getContext('2d'); g.scale(dpr, dpr);
+        g.fillStyle = 'rgba(243,239,230,.06)'; for (let x = Math.ceil(a); x < b; x++) g.fillRect(Math.round((x - a) * px), 0, 1, h);
+        g.fillStyle = 'rgba(243,239,230,.16)'; for (let x = Math.ceil(a / 4) * 4; x < b; x += 4) g.fillRect(Math.round((x - a) * px), 0, 1, h);
+        for (const { k, r, from, to, on } of parts) {
+          const x0 = Math.round((from - a) * px), x1 = Math.round((to - a) * px); if (x1 <= x0) continue;
+          g.fillStyle = tkCol(k) + (on ? '2e' : '00'); g.fillRect(x0, 0, x1 - x0, h); g.fillStyle = tkCol(k) + (on ? 'ff' : '70');
+          if (t.kind === 'audio') {
+            const pk = peaks(r?.aid || k.aid); if (!pk) continue; const own = r ? spb() : 60 / k.bpm;
+            drawWave(g, x1, h, 0, pk, k.sr / BK, x => (x / px + a - tkw.base) * own, 1, x0);
+          } else {
+            const ev = k.events, ns = takes.flatMap(z => z.events.map(e => e.n)), lo = Math.min(...ns), sp = Math.max(1, Math.max(...ns) - lo);
+            for (const e of ev) { const at = tkw.base + e.b; if (at < from - 1e-6 || at >= to - 1e-6) continue; g.fillRect((at - a) * px, 6 + (1 - (e.n - lo) / sp) * (h - 16), Math.max(3, Math.min(e.d ?? 0.25, to - at) * px - 1), 4); }
+          }
+        }
+      };
+      const row = (cls, head, id) => { const d = el('div', 'tk-row ' + cls), h = el('div', 'tk-head'), l = el('div', 'tk-lane'), cv = el('canvas'); if (id) l.dataset.tk = id; h.append(...head); l.append(cv); d.append(h, l); return { d, l, cv }; };
+      const comp = row('comp', [el('b', null, 'Comp'), el('small', null, 'what plays')]), rows = [comp.d], used = new Map();
+      const parts = ps.map(r => ({ k: takes.find(k => k.id === r.tk) || takes[0], r, from: r.start, to: regionEnd(r), on: true }));
+      for (const p of parts) used.set(p.k.id, (used.get(p.k.id) || 0) + p.to - p.from);
+      draw(comp.cv, 72, parts);
+      parts.forEach((p, i) => {
+        const n = el('span', 'tk-tag', String(p.k.no)); n.style.left = (p.from - a) * px + 4 + 'px'; n.style.background = tkCol(p.k); comp.l.append(n);
+        if (i && Math.abs(parts[i - 1].to - p.from) < 0.01) { const j = el('i', 'tk-join'); j.style.left = (p.from - a) * px + 'px'; j.dataset.j = String(i); j.title = 'Drag to move where it changes from take ' + parts[i - 1].k.no + ' to take ' + p.k.no; comp.l.append(j); }
+      });
+      for (const k of takes) {
+        const btn = (cls, txt, title, fn) => { const x = el('button', 'action ' + cls, txt); x.type = 'button'; x.title = title; x.setAttribute('aria-label', title); x.addEventListener('mousedown', e => e.preventDefault()); x.addEventListener('click', fn); return x; };
+        const dot = el('i', 'tk-dot'); dot.style.background = tkCol(k); const nm = el('b', null, 'Take ' + k.no); nm.prepend(dot);
+        const all = used.size === 1 && used.has(k.id), hear = playing && tkw.hear === k.id;
+        const hb = btn('tk-hear', hear ? '■' : '▶', hear ? 'Stop' : 'Hear take ' + k.no + ' on its own', () => hearTake(k.id)); hb.setAttribute('aria-pressed', String(hear));
+        const ub = btn('', 'Use all', 'Use take ' + k.no + ' for the whole stretch', () => useTake(a, b, k.id)); ub.disabled = all;
+        const xb = btn('tk-x', '×', 'Delete take ' + k.no, () => dropTake(k)); xb.disabled = takes.length < 2;
+        const w = el('span', 'tk-btns'); w.append(hb, ub, xb);
+        const R = row(used.has(k.id) ? 'used' : '', [nm, w], k.id), end = Math.min(b, tkw.base + takeLen(t, k));
+        draw(R.cv, LH, [{ k, r: null, from: Math.max(a, tkw.base), to: end, on: false }, ...parts.filter(p => p.k.id === k.id).map(p => ({ ...p, r: null, to: Math.min(p.to, end) }))]);
+        R.l.title = 'Drag across the part you want from take ' + k.no; rows.push(R.d);
+      }
+      const ph = el('i', 'tk-line'); ph.id = 'tk-line'; ph.hidden = true;
+      box.replaceChildren(...rows, ph);
+    }
+    function tkFrame() {
+      if (!tkDlg.open) return; const ln = $('tk-line');
+      if (ln && tkw) { let b = playing ? nowBeat() : null; if (b != null && lapped && b < tkw.a) b += tkw.b - tkw.a; ln.hidden = b == null || b < tkw.a || b > tkw.b; if (!ln.hidden) ln.style.transform = 'translateX(' + (b - tkw.a) * tkw.px + 'px)'; }
+      tkRaf = requestAnimationFrame(tkFrame);
+    }
+    // Put take `id` into the comp from x0 to x1 (song beats)
+    async function useTake(x0, x1, id) {
+      const t = tkTrack(); if (!t || rec) return; const all = tkList(t), old = tkPieces(t);
+      x0 = Math.max(x0, tkw.a); x1 = Math.min(x1, tkw.b); if (x1 - x0 < 0.02) return;
+      const fin = old[0].fin, fout = old[old.length - 1].fout, mid = (x0 + x1) / 2, like = JSON.parse(JSON.stringify(old.find(r => r.start <= mid && regionEnd(r) > mid) || old[0])), lb = baseOf(t, like);
+      for (const r of old) splitAt(t, r, x0); for (const r of tkPieces(t)) splitAt(t, r, x1);
+      const gone = new Set(tkPieces(t).filter(r => r.start >= x0 - 1e-6 && regionEnd(r) <= x1 + 1e-6)); t.regions = t.regions.filter(r => !gone.has(r));
+      // the new part: same mix, tuning and volume as what it replaces, playing this take
+      const r = { ...like, id: newId(), start: x0, len: x1 - x0, fin: 0, fout: 0, takes: JSON.parse(JSON.stringify(all)) };
+      r.offset = (x0 - lb) * (t.kind === 'audio' ? tk(like) : 1); enterTake(t, r, id); t.regions.push(r);
+      // neighbours that now play the same take, the same way, are one part again
+      const same = x => JSON.stringify([x.tk, x.gain, x.mix || 0, x.semi || 0, x.tune || 0, x.fix || 0, x.amp || 0, x.muted, x.speed || 1, x.edits || 0, x.events || 0]);
+      let prev = null; for (const p of tkPieces(t)) { if (prev && Math.abs(regionEnd(prev) - p.start) < 1e-4 && same(prev) === same(p)) { prev.len += p.len; if (t.kind === 'notes') prev.loopLen = Math.max(prev.loopLen, (prev.offset || 0) + prev.len); t.regions = t.regions.filter(x => x !== p); if (p === r) Object.assign(r, { merged: prev }); } else prev = p; }
+      const ps = tkPieces(t); ps.forEach((p, i) => { p.fin = i ? 0 : fin; p.fout = i < ps.length - 1 ? 0 : fout; });
+      makeRoom(ps); sel = null; picked.clear();
+      if (t.kind === 'audio' && !r.merged) { $('tk-busy').textContent = 'One moment…'; await reprocess(r); peakCache.delete(r.aid); $('tk-busy').textContent = ''; }
+      tkw && (tkw.hear = null); audTake = null;
+      commit(); if (tkDlg.open) paintTakes();
+    }
+    async function dropTake(k) {
+      const t = tkTrack(); if (!t) return; const left = tkList(t).filter(x => x.id !== k.id); if (!left.length) return;
+      for (const r of tkPieces(t)) {
+        if (r.tk === k.id) { enterTake(t, r, left[left.length - 1].id); if (t.kind === 'audio') await reprocess(r); }
+        r.takes = r.takes.filter(x => x.id !== k.id); if (r.takes.length < 2) { delete r.takes; delete r.tk; delete r.set; }
+      }
+      if (tkw?.hear === k.id) { tkw.hear = null; audTake = null; }
+      commit(); say('Deleted take ' + k.no + ' · ⌘Z brings it back.'); if (tkDlg.open) { $('tk-busy').textContent = 'Take ' + k.no + ' deleted · ⌘Z brings it back'; paintTakes(); }
+    }
+    $('tk-flat').addEventListener('click', async () => {
+      const t = tkTrack(); if (!t || !(await askYes('Keep only the comp? The other takes are let go. ⌘Z brings them back.', { yes: 'Keep the comp' }))) return;
+      for (const r of tkPieces(t)) { delete r.takes; delete r.tk; delete r.set; }
+      commit(); say('Kept the comp on “' + t.name + '” · ⌘Z brings the other takes back.'); tkDlg.close();
+    });
+    // hearing it: the comp, or one take on its own, looping over this stretch
+    function tkAim() { const t = tkTrack(); setAudition(null, { a: tkw.a, b: tkw.b }); audTrack = tkSolo || audTake ? t.id : null; startAt = tkw.a; }
+    async function hearTake(id) {
+      const t = tkTrack(); if (!t) return;
+      if (playing && tkw.hear === id) { stop(); tkw.hear = null; paintTakes(); return; }
+      await Engine.unlock(); const r = JSON.parse(JSON.stringify(tkPieces(t)[0]));
+      r.offset = (tkw.a - baseOf(t, r)) * (t.kind === 'audio' ? tk(r) : 1); r.start = tkw.a; r.len = tkw.b - tkw.a; r.id = 'hear'; r.muted = false; r.fin = r.fout = 0; delete r.mix; enterTake(t, r, id);
+      if (t.kind === 'audio') await reprocess(r); if (!tkDlg.open) return;
+      const at = playing ? nowBeat() : tkw.a; if (playing) stop(true);
+      audTake = r; tkw.hear = id; tkAim(); startAt = at > tkw.a && at < tkw.b ? at : tkw.a; await play(); paintTakes(); // switching takes keeps your place, so you can compare the same line
+    }
+    $('tk-play').addEventListener('click', async () => {
+      if (!tkw) return; if (playing) { stop(); tkw.hear = null; paintTakes(); return; }
+      await Engine.unlock(); audTake = null; tkw.hear = null; tkAim(); await play(); if (tkDlg.open) paintTakes();
+    });
+    $('tk-solo').addEventListener('click', () => { tkSolo = !tkSolo; store.set('takesSolo', tkSolo); if (playing) { audTrack = tkSolo || audTake ? tkw.tid : null; restart(); } paintTakes(); });
+    $('tk-snap').addEventListener('change', () => { tkSnap = +$('tk-snap').value; store.set('takesSnap', tkSnap); });
+    for (const [id, f] of [['tk-undo', undo], ['tk-redo', redo]]) $(id).addEventListener('click', () => tkBack(f));
+    function tkBack(f) { if (playing) stop(); if (tkw) tkw.hear = null; f(); if (tkDlg.open) paintTakes(); }
+    $('tk-done').addEventListener('click', () => tkDlg.close());
+    $('rg-takes').addEventListener('click', () => { if (sel?.r.takes) openTakes(sel.t, sel.r); });
+    // swiping across a take, and dragging the joins
+    const tkAt = ev => {
+      const l = tkDlg.querySelector('.tk-lane').getBoundingClientRect(), x = tkw.a + (ev.clientX - l.left) / tkw.px, near = [tkw.a, tkw.b, ...tkPieces(tkTrack()).flatMap(r => [r.start, regionEnd(r)])].find(p => Math.abs(p - x) * tkw.px < 7);
+      return Math.max(tkw.a, Math.min(tkw.b, near ?? (tkSnap && !ev.altKey ? Math.round(x / tkSnap) * tkSnap : x)));
+    };
+    $('tk-rows').addEventListener('pointerdown', ev => {
+      if (!tkw || ev.button) return; const j = ev.target.closest('.tk-join'), l = ev.target.closest('.tk-lane[data-tk]'); if (!j && !l) return;
+      ev.preventDefault(); const lane = l || j.parentElement, shade = el('i', 'tk-shade'); lane.append(shade);
+      tkw.drag = { id: l?.dataset.tk, j: j ? +j.dataset.j : 0, x0: j ? tkPieces(tkTrack())[+j.dataset.j].start : tkAt(ev), cx: ev.clientX, moved: false, shade };
+      try { $('tk-rows').setPointerCapture(ev.pointerId); } catch {}
+    });
+    $('tk-rows').addEventListener('pointermove', ev => {
+      const d = tkw?.drag; if (!d || (!d.moved && Math.abs(ev.clientX - d.cx) < 4)) return; d.moved = true; d.x1 = tkAt(ev);
+      d.shade.style.left = (Math.min(d.x0, d.x1) - tkw.a) * tkw.px + 'px'; d.shade.style.width = Math.abs(d.x1 - d.x0) * tkw.px + 'px';
+    });
+    $('tk-rows').addEventListener('pointerup', () => {
+      const d = tkw?.drag; if (!d) return; tkw.drag = null; d.shade.remove(); const ps = tkPieces(tkTrack());
+      if (d.j) { if (d.moved && d.x1 !== d.x0) { const L = ps[d.j - 1], R = ps[d.j]; if (d.x1 > d.x0) useTake(d.x0, d.x1, L.tk); else useTake(d.x1, d.x0, R.tk); } return; }
+      if (d.moved) { useTake(Math.min(d.x0, d.x1), Math.max(d.x0, d.x1), d.id); return; }
+      const p = ps.find(r => d.x0 >= r.start - 1e-6 && d.x0 < regionEnd(r)); if (p && p.tk !== d.id) useTake(p.start, regionEnd(p), d.id); // a click: the whole part under it
+    });
+    $('tk-rows').addEventListener('pointercancel', () => { tkw?.drag?.shade.remove(); if (tkw) tkw.drag = null; });
+    tkDlg.addEventListener('keydown', ev => {
+      if (ev.target.closest?.('select')) return;
+      if (ev.key === ' ' && !ev.repeat) { ev.preventDefault(); tkDlg.focus(); $('tk-play').click(); }
+      else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); tkBack(ev.shiftKey ? redo : undo); }
+    });
+    tkDlg.tabIndex = -1;
+    tkDlg.addEventListener('close', () => { cancelAnimationFrame(tkRaf); if (playing) stop(); setAudition(null); if (tkw) startAt = tkw.start; tkw = null; render(); setTimeout(applyHeld, 50); });
+    window.addEventListener('resize', () => { if (tkDlg.open && tkw) paintTakes(); });
     function editNotes(t, r) {
       if (t.kind !== 'notes') return;
       // where the pattern's beat x first plays in the block (it repeats every loopLen, starting offset beats in)
@@ -2215,8 +2391,9 @@ export function initSong() {
     function schedule(from, to, at0, startedAt, limit = Infinity) { // limit: a loop section's end (in seconds); nothing sounds past it
       const s = spb();
       for (const t of song.tracks) {
-        if (audition ? !t.regions.includes(audition) : !audibleTrack(t)) continue;
-        for (const r of t.regions) {
+        if (audition ? !t.regions.includes(audition) : audTrack ? t.id !== audTrack : !audibleTrack(t)) continue;
+        if (rec?.loop && t === rec.t) continue; // recording takes: the earlier ones keep quiet
+        for (const r of audTake && t.id === audTrack ? [audTake] : t.regions) {
           if (audition && r !== audition) continue; // hearing one block on its own
           if (r.muted && !audition) continue;
           const rs = r.start * s, re = regionEnd(r) * s; if (re <= from || rs >= to) continue;
@@ -2235,7 +2412,7 @@ export function initSong() {
             const buf = bufOf(r); if (!buf) continue;
             const P = buf.duration, hi = Math.min(to, re);
             for (let k = Math.max(0, Math.floor((Math.max(from, rs) - rs + off) / P)); ; k++) {
-              const ks = rs - off + k * P; if (ks >= hi) break;
+              const ks = rs - off + k * P; if (ks >= hi || (k > 0 && r.takes)) break; // (one of several takes never repeats: past its end is silence)
               const seg = Math.max(ks, rs);
               const inWin = seg >= from && seg < to, mid = startedAt != null && seg < from && ks + P > from;
               if (!inWin && !mid) continue;
@@ -2276,11 +2453,11 @@ export function initSong() {
       const c = Engine.ctx(), s = spb();
       from0 = (cycle && !rec && (startAt < cycle.a || startAt >= cycle.b) ? cycle.a : startAt) * s; // a loop section starts at its start
       const lead = withCount ? 4 * s : 0;
-      origin = c.currentTime + 0.12 + lead - from0; cursor = from0; first = true; playing = true;
+      origin = c.currentTime + 0.12 + lead - from0; cursor = from0; first = true; playing = true; lapped = 0;
       setupStrips(origin);
       capStart();
       if (!remoteSong && !editing()) { // in a room: your partner's song plays with yours, on the same beat (and counts in with your take)
-        app.partner?.songGo?.({ zero: Date.now() + (origin - c.currentTime) * 1000, from: from0 / s, cycle: cycle && !rec ? { a: cycle.a, b: cycle.b } : null, bpm: song.bpm });
+        app.partner?.songGo?.({ zero: Date.now() + (origin - c.currentTime) * 1000, from: from0 / s, cycle: cycle && (!rec || rec.loop) ? { a: cycle.a, b: cycle.b } : null, bpm: song.bpm });
         if (rec) app.partner?.songRec?.(Date.now() + (origin + rec.from * s - c.currentTime) * 1000, rec.t.name);
       }
       if (withCount) for (let k = 0; k < 4; k++) clickAt(c.currentTime + 0.12 + k * s, k === 0);
@@ -2288,22 +2465,24 @@ export function initSong() {
       if (!raf) raf = requestAnimationFrame(draw);
       paint(); render(); if (rec) showRecBox();
     }
+    let lapped = 0; // once a loop section has come round: its length (seconds). The next pass is lined up a moment early.
     function tick() {
       const c = Engine.ctx(); if (!c || c.state !== 'running') return;
       let to = c.currentTime + 0.12 - origin; if (to <= cursor) return;
-      const s0 = spb(), cyc = cycle && !rec ? { a: cycle.a * s0, b: cycle.b * s0 } : null;
+      const s0 = spb(), lc = rec ? rec.loop : cycle, cyc = lc ? { a: lc.a * s0, b: lc.b * s0 } : null;
+      const clicks = (f, e) => { if (rec && clickOn) for (let k = Math.ceil(f / s0 - 1e-9); k * s0 < e - 1e-6; k++) clickAt(origin + k * s0, k % 4 === 0); };
       if (cyc && cursor >= cyc.b - 1e-6 && cyc.b > cyc.a) { // past the loop's end (punched out after it, joined late): back into the loop
         const lap = cyc.b - cyc.a, k = Math.floor((cursor - cyc.a) / lap);
         origin += k * lap; cursor -= k * lap; from0 = cursor; first = true; setupStrips(origin); to = c.currentTime + 0.12 - origin;
       }
       // a loop section: play up to its end, cut what's still sounding there, and carry straight on from its start
       for (let guard = 0; cyc && to > cyc.b && cursor < cyc.b && guard < 8; guard++) {
-        schedule(cursor, cyc.b, origin, first ? from0 : null, cyc.b); first = false;
+        schedule(cursor, cyc.b, origin, first ? from0 : null, cyc.b); first = false; clicks(cursor, cyc.b); lapped = cyc.b - cyc.a;
         origin += cyc.b - cyc.a; cursor = cyc.a; from0 = cyc.a; first = true; setupStrips(origin);
         to = c.currentTime + 0.12 - origin;
       }
       schedule(cursor, to, origin, first ? from0 : null, cyc ? cyc.b : Infinity); first = false;
-      if (rec && clickOn) { const s = spb(); for (let k = Math.ceil(cursor / s - 1e-9); k * s < to; k++) if (k * s >= cursor) clickAt(origin + k * s, k % 4 === 0); }
+      clicks(cursor, to);
       cursor = to;
       if (!rec && !cyc && cursor > songBeats() * spb() + 0.3) stop();
     }
@@ -2318,7 +2497,8 @@ export function initSong() {
     }
     function draw() {
       if (!playing) { raf = 0; placeHeads(null); paintRemoteRec(); if (app.looper?.state() === 'stopped') { $('count-in').hidden = true; $('count-in').textContent = ''; } return; }
-      const t = Engine.ctx().currentTime - origin, b = t / spb();
+      let t = Engine.ctx().currentTime - origin; if (lapped && t < from0) t += lapped; // the last moment of the pass before
+      const b = t / spb();
       const ci = $('count-in');
       if (t < from0) {
         const n = String(Math.min(4, Math.ceil((from0 - t) / spb())));
@@ -2327,10 +2507,11 @@ export function initSong() {
       } else {
         if (ci.textContent && app.looper?.state() === 'stopped') { ci.hidden = true; ci.textContent = ''; }
         const ln = (rec?.src === 'audio' || cap) ? liveNote() : '';
-        timeEl.textContent = barBeat(b); pos.textContent = (rec ? '● Recording · ' : '') + posText(b) + (ln ? ' · ♪ ' + ln : '');
+        timeEl.textContent = barBeat(b); pos.textContent = (rec ? (rec.loop ? '● Take ' + (lapNo(rec) + rec.no0) + ' · ' : '● Recording · ') : '') + posText(b) + (ln ? ' · ♪ ' + ln : '');
         placeHeads(b);
         const x = HEAD() + b * ppb; if ((follow || rec) && x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80; // Follow on (and always while recording): the view pages along
         if (rec && b > gridBeats - 16) { render(); showRecBox(); } // a take running past the end: the timeline grows ahead of it, so the view can keep following
+        if (rec?.loop && rec.shown !== lapNo(rec)) { rec.shown = lapNo(rec); if (rec.wave) rec.wave.tiles = []; $('arr-recbox')?.replaceChildren(); } // a new pass: a fresh box
         if (rec) { const box = $('arr-recbox'); if (box) box.style.width = Math.max(2, (b - rec.from) * ppb) + 'px'; paintLive(b); }
         paintRemoteRec();
         capHint();
@@ -2450,9 +2631,11 @@ export function initSong() {
       let t = song.tracks.find(x => x.armed && x.kind === kind);
       const fresh = !t;
       if (!t) { t = newTrack(kind); song.tracks.forEach(x => { x.armed = false; }); t.armed = true; }
-      rec = { src, t, fresh, from: Math.max(0, nowBeat()), events: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
+      // inside a looped section: it keeps looping, and every pass is a take of its own (this one starts partway in)
+      const lp = cycle && nowBeat() < cycle.b ? { a: cycle.a, b: cycle.b } : null;
+      rec = { src, t, fresh, from: lp ? lp.a : Math.max(0, nowBeat()), ...(lp ? { loop: lp, lap0: origin + lp.a * spb(), punchAt: Engine.ctx().currentTime, no0: nextTakeNo(t, lp.a, lp.b) } : {}), events: [], laps: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
       if (src === 'audio') { Input.capture(true); liveWave(rec); }
-      say('● Recording from ' + barBeatFine(rec.from) + ' · Enter or Space finishes the take; the song keeps playing');
+      say(lp ? '● Recording takes: each time the loop comes round is a new one · Enter or Space when you’ve got it' : '● Recording from ' + barBeatFine(rec.from) + ' · Enter or Space finishes the take; the song keeps playing');
       app.partner?.songRec?.(Date.now(), t.name);
       render(); paint(); showRecBox();
     }
@@ -2478,9 +2661,11 @@ export function initSong() {
         let t = song.tracks.find(x => x.armed && x.kind === kind);
         const fresh = !t;
         if (!t) { t = newTrack(kind); song.tracks.forEach(x => { x.armed = false; }); t.armed = true; }
-        rec = { src, t, fresh, from: startAt, events: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
+        const lp = cycle ? { a: cycle.a, b: cycle.b } : null; if (lp) startAt = lp.a; // a looped section: record it over and over, a take each time
+        rec = { src, t, fresh, from: startAt, ...(lp ? { loop: lp, no0: nextTakeNo(t, lp.a, lp.b) } : {}), events: [], laps: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
         if (src === 'audio') { Input.capture(true); liveWave(rec); }
         await start(true);
+        if (lp && rec) { rec.lap0 = origin + lp.a * spb(); say('● Recording takes: each time the loop comes round is a new one · Enter or Space when you’ve got it'); }
       } catch (e) { rec = null; Input.capture(false); say(e.message || 'Recording didn’t start.', true); }
       finally { busy = false; }
     }
@@ -2545,7 +2730,8 @@ export function initSong() {
         const W = r.wave, s0 = r.from * spb(); // where the take starts, in song seconds
         for (let j = 0; j < d.length; j += BK) {
           let a = 0; for (let k = j, z = Math.min(d.length, j + BK); k < z; k++) { const v = d[k] < 0 ? -d[k] : d[k]; if (v > a) a = v; }
-          const sec = t + j / sr - r.lat - origin - s0; if (sec < 0) continue; // the moment this sound belongs to, in the take
+          let sec = t + j / sr - r.lat - (r.loop ? r.lap0 : origin + s0); if (!(sec >= 0)) continue;
+          if (r.loop) { const Ls = (r.loop.b - r.loop.a) * spb(), n = Math.floor(sec / Ls); if (n !== W.lap) { W.lap = n; W.pk = []; W.tiles = []; $('arr-recbox')?.replaceChildren(); } sec -= n * Ls; } // the moment this sound belongs to, in the take
           const i = Math.floor(sec * W.rate); if (i > W.pk.length + W.rate * 5) continue;
           while (W.pk.length <= i) W.pk.push(0);
           if (a > W.pk[i]) W.pk[i] = a; if (a > W.top) W.top = a; // the outline grows louder-proof: drawn at the take's own level, like the finished take
@@ -2571,13 +2757,14 @@ export function initSong() {
     recBtn.addEventListener('click', record);
     let autoKeys = false;
     let heldShared = null; // the room's latest song, held while you record
-    function applyHeld() { if (!heldShared || rec || mixDlg.open || tnDlg.open || $('notes-dialog').open) return; const x = heldShared; heldShared = null; setTimeout(() => app.song?.applyShared(x), 0); }
+    function applyHeld() { if (!heldShared || rec || mixDlg.open || tnDlg.open || $('notes-dialog').open || $('takes-dialog').open) return; const x = heldShared; heldShared = null; setTimeout(() => app.song?.applyShared(x), 0); }
     function finishRec() {
       const r = rec; rec = null; r.waveOff?.();
       app.partner?.songRec?.(null); // your partner's screen: you're not recording any more
       if (autoKeys) { autoKeys = false; keysOpen = false; }
       const c = Engine.ctx(), s = spb(), endT = c.currentTime - origin, fromT = r.from * s;
       const drop = () => { if (r.fresh && !r.t.regions.length) song.tracks = song.tracks.filter(x => x !== r.t); persist(); };
+      if (r.loop) { finishTakes(r, drop); return; }
       if (endT <= fromT + 0.2) { if (r.src === 'audio') Input.capture(false); drop(); say('Nothing recorded: the take was too short.'); return; }
       let region;
       if (r.src === 'audio') {
@@ -2588,27 +2775,104 @@ export function initSong() {
         const aid = newAid(); pcms.set(aid, pcm); AudioStore.put(aid, pcm);
         region = { id: newId(), start: r.from, len: pcm.length / c.sampleRate / s, aid, sr: c.sampleRate, bpm: song.bpm, offset: 0, fin: 0, fout: 0, muted: false, gain: 1 };
       } else {
-        for (const [, h] of r.held) h.e.d = +Math.max(0.05, (endT - h.at) / s).toFixed(4);
+        for (const [, h] of r.held) h.e.d = +Math.max(0.05, (c.currentTime - h.at) / s).toFixed(4);
         if (!r.events.length) { drop(); say('No keys or pads were played' + (Input.connected() ? '. To record your instrument, pick 🎸 My instrument.' : ': nothing recorded.')); return; }
         const len = Math.max(1, Math.ceil((endT - fromT) / s));
         region = { id: newId(), start: r.from, len, loopLen: len, offset: 0, events: r.events, fin: 0, fout: 0, muted: false, gain: 1 };
         if (!r.t.sound) r.t.sound = r.events[0].k;
       }
-      clearSpan([r.t], region.start, region.start + region.len); // like recording over tape: the new take replaces what was under it on this track
-      r.t.regions.push(region); sel = { t: r.t, r: region };
-      hist.push(base); fut = []; base = snapshot(); dirty = true; persist();
+      const no = putTakes(r.t, region, [r.src === 'audio' ? { aid: region.aid, sr: region.sr, bpm: region.bpm } : { events: region.events, loopLen: region.loopLen }]);
+      if (no > 1) { say('Take ' + no + ' on “' + r.t.name + '”. The earlier ' + (no > 2 ? 'takes are' : 'take is') + ' kept: click “Take ' + no + '” on the block to choose the best parts.'); return; }
       say('Recorded onto “' + r.t.name + '” · ' + clock(endT - fromT) + '. Save the song to keep it.');
+    }
+    /* ---- Takes: several tries at the same stretch, kept together on the block ----
+     * r.takes = all of them, r.tk = the one this block plays, r.set = which session they're from. A comp (the best parts
+     * of each) is simply the stretch split into blocks that each play a different take, so moving, trimming, mixing,
+     * tuning, undo, saving and rooms work on it like on anything else. ---- */
+    const offBeats = (t, r) => (t.kind === 'audio' ? (r.offset || 0) / tk(r) : r.offset || 0), baseOf = (t, r) => r.start - offBeats(t, r);
+    const lapNo = r => (r.lap0 ? Math.max(0, Math.floor((Engine.ctx().currentTime - r.lap0) / ((r.loop.b - r.loop.a) * spb()))) : 0);
+    // blocks on this track recorded from the same spot (so their takes line up), under the stretch a to b
+    const sameSpot = (t, a, b) => t.regions.filter(r => r.start < b - 1e-6 && regionEnd(r) > a + 1e-6 && Math.abs(baseOf(t, r) - a) < 0.02
+      && (r.takes || (t.kind === 'audio' ? offBeats(t, r) + r.len <= takeBeats(r) + 0.05 : offBeats(t, r) + r.len <= r.loopLen + 1e-6))).sort((x, y) => x.start - y.start);
+    const nextTakeNo = (t, a, b) => 1 + Math.max(0, ...sameSpot(t, a, b).flatMap(r => (r.takes || [{ no: 1 }]).map(k => k.no)));
+    // put away what the block's take was like (its note edits, its own tempo) / bring another take into the block
+    function leaveTake(t, r) {
+      const k = r.takes?.find(x => x.id === r.tk); if (!k) return;
+      if (t.kind === 'audio') { k.bpm = r.bpm; if (r.play > 0) k.play = r.play; else delete k.play; if (r.edits?.length) k.ed = r.edits.map(e => ({ ...e })); else delete k.ed; }
+      else { k.events = r.events.map(e => ({ ...e })); k.loopLen = r.loopLen; if (r.q > 0) k.q = r.q; else delete k.q; }
+    }
+    function enterTake(t, r, id) { // (recordings: reprocess(r) afterwards, so the block's tuning and tempo apply to this take too)
+      const k = r.takes.find(x => x.id === id); if (!k) return; const off = offBeats(t, r); r.tk = id;
+      if (t.kind === 'audio') { r.src = r.aid = k.aid; r.sr = k.sr; r.bpm = k.bpm; delete r.fit; if (k.play > 0) r.play = k.play; else delete r.play; if (k.ed?.length) r.edits = k.ed.map(e => ({ ...e })); else delete r.edits; r.offset = off * tk(r); }
+      else { r.events = k.events.map(e => ({ ...e })); r.loopLen = Math.max(k.loopLen, off + r.len); if (k.q > 0) r.q = k.q; else delete r.q; }
+    }
+    // New takes onto a track: with what was recorded from the same spot before (kept, with its mix and tuning), or on their
+    // own. The last one plays. Returns its number (1: a first recording, nothing to choose between).
+    function putTakes(t, region, news) {
+      const a = region.start, b = a + region.len, old = sameSpot(t, a, b), takes = [];
+      for (const r of old) {
+        if (r.takes) { leaveTake(t, r); for (const k of r.takes) { const i = takes.findIndex(x => x.id === k.id); if (i < 0) takes.push(JSON.parse(JSON.stringify(k))); else if (k.id === r.tk) takes[i] = JSON.parse(JSON.stringify(k)); } }
+        else if (!takes.some(k => k.aid && k.aid === srcOf(r))) takes.push({ id: newId(), no: 1 + takes.length, ...(t.kind === 'audio' ? { aid: srcOf(r), sr: r.sr, bpm: r.bpm, ...(r.play > 0 ? { play: r.play } : {}), ...(r.edits?.length ? { ed: r.edits } : {}) } : { events: r.events, loopLen: r.loopLen }) });
+      }
+      let no = Math.max(0, ...takes.map(k => k.no)); for (const k of news) takes.push({ id: newId(), no: ++no, ...k });
+      const last = takes[takes.length - 1]; let redo = false;
+      if (takes.length > 1) {
+        const o = old[0]; region.takes = takes; region.set = o?.set || newId(); region.tk = last.id;
+        if (o) { for (const k of ['gain', 'mix', 'semi', 'tune', 'fix', 'amp', 'muted']) if (o[k] !== undefined) region[k] = typeof o[k] === 'object' ? JSON.parse(JSON.stringify(o[k])) : o[k]; region.muted = false; redo = t.kind === 'audio' && Boolean(region.semi || region.tune?.on || region.fix?.on || region.amp?.on); }
+      }
+      clearSpan([t], a, b); // the new take goes in place of what was under it on this track
+      t.regions.push(region); sel = { t, r: region };
+      hist.push(base); fut = []; base = snapshot(); dirty = true; persist();
+      if (redo) reprocess(region).then(() => { peakCache.delete(region.aid); base = snapshot(); persist(); render(); if (playing && !rec) restart(); }); // same tuning and amp as the takes before
+      return no;
+    }
+    // The loop went round while you recorded: cut the recording into its passes, a take each
+    function finishTakes(r, drop) {
+      const c = Engine.ctx(), s = spb(), L = r.loop.b - r.loop.a, Ls = L * s, end = c.currentTime, lap0 = r.lap0 ?? end, t0 = Math.max(lap0, r.punchAt || 0), n = Math.ceil((end - lap0) / Ls - 1e-6);
+      const audio = r.src === 'audio', news = [];
+      if (end <= t0 + 0.2) { if (audio) Input.capture(false); drop(); say('Nothing recorded: the take was too short.'); return; }
+      // a pass you only played a little of (you stopped just after it came round) isn't a take, unless it's all there is
+      const had = i => Math.min(end, lap0 + (i + 1) * Ls) - Math.max(t0, lap0 + i * Ls), whole = i => had(i) >= Ls * 0.35, some = Array.from({ length: n }, (_, i) => i).some(whole);
+      if (audio) {
+        const pcm = Input.take(t0 + r.lat, end + r.lat), sr = c.sampleRate; Input.capture(false);
+        if (!pcm) { drop(); say('No audio came in. Check Input setup (Make → More) and try again.', true); return; }
+        levelTake(pcm, sr); // all of them by the same amount, so they compare fairly
+        const N = Math.round(Ls * sr), F = Math.min(N >> 1, Math.round(sr * 0.004));
+        for (let i = 0; i < n; i++) {
+          if (some && !whole(i)) continue;
+          const out = new Float32Array(N), from = Math.round((lap0 + i * Ls - t0) * sr); let pk = 0;
+          for (let j = 0; j < N; j++) { const v = pcm[from + j]; if (v) { out[j] = v; if (Math.abs(v) > pk) pk = Math.abs(v); } }
+          if (pk < 0.01) continue; // you sat this one out
+          for (let k = 0; k < F; k++) { out[k] *= k / F; out[N - 1 - k] *= k / F; }
+          const aid = newAid(); pcms.set(aid, out); AudioStore.put(aid, out); news.push({ aid, sr, bpm: song.bpm });
+        }
+      } else {
+        for (const [, h] of r.held) h.e.d = +Math.max(0.05, (end - h.at) / s).toFixed(4);
+        for (let i = 0; i < n; i++) {
+          const ev = r.events.filter((e, j) => r.laps[j] === i); if (!ev.length || (some && !whole(i))) continue;
+          for (const e of ev) { e.b = Math.min(e.b, L - 0.01); if (e.d) e.d = Math.min(e.d, L - e.b); }
+          news.push({ events: ev, loopLen: L });
+        }
+        if (news.length && !r.t.sound) r.t.sound = news[0].events[0].k;
+      }
+      if (!news.length) { drop(); say(audio ? 'Those passes were silent, so nothing was kept.' : 'No keys or pads were played: nothing recorded.'); return; }
+      const k = news[news.length - 1];
+      const region = { id: newId(), start: r.loop.a, len: L, offset: 0, fin: 0, fout: 0, muted: false, gain: 1, ...(audio ? { aid: k.aid, sr: k.sr, bpm: k.bpm } : { events: k.events.map(e => ({ ...e })), loopLen: L }) };
+      const no = putTakes(r.t, region, news);
+      say(no > 1 ? news.length + (news.length === 1 ? ' new take' : ' takes') + ' on “' + r.t.name + '”. Click “Take ' + no + '” on the block to choose the best parts.' : 'Recorded onto “' + r.t.name + '”. Save the song to keep it.');
     }
     function noteOn(pad, ev) {
       if (!rec || rec.src !== 'pads' || !playing) return;
-      const t = Engine.ctx().currentTime - origin, fromT = rec.from * spb(); if (t < fromT - 0.05) return;
+      let t = Engine.ctx().currentTime - origin, lap = 0; const fromT = rec.from * spb();
+      if (rec.loop) { const Ls = (rec.loop.b - rec.loop.a) * spb(), x = Engine.ctx().currentTime - rec.lap0; lap = Math.max(0, Math.floor((x + 0.05) / Ls)); t = fromT + x - lap * Ls; }
+      if (t < fromT - 0.05) return;
       const e = { b: +Math.max(0, (t - fromT) / spb()).toFixed(4), r: ev.r, k: ev.k, n: ev.n, ...(ev.v > 0 && ev.v !== 105 ? { v: ev.v } : {}) };
-      rec.events.push(e);
-      if (ev.r === 'synth') rec.held.set(pad, { e, at: t });
+      rec.events.push(e); if (rec.loop) rec.laps.push(lap);
+      if (ev.r === 'synth') rec.held.set(pad, { e, at: Engine.ctx().currentTime });
     }
     function noteOff(pad) {
       if (!rec) return; const h = rec.held.get(pad); if (!h) return;
-      rec.held.delete(pad); h.e.d = +Math.max(0.05, (Engine.ctx().currentTime - origin - h.at) / spb()).toFixed(4);
+      rec.held.delete(pad); h.e.d = +Math.max(0.05, (Engine.ctx().currentTime - h.at) / spb()).toFixed(4);
     }
 
     /* ---- keys on Song: Space, Delete, ⌘D, ⌘Z / ⇧⌘Z, ⌘S ---- */
@@ -2664,8 +2928,8 @@ export function initSong() {
       const name = String(nameIn.value || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Untitled song';
       const now = Date.now(), old = song.id ? await LoopLibrary.get(song.id) : null;
       const audio = new Map(), flat = [];
-      for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const id of [r.aid, r.src]) if (id && pcms.has(id) && !audio.has(id)) {
-        audio.set(id, pcms.get(id)); flat.push({ kind: 'audio', id: r.id + (id === r.src ? '-src' : ''), name: t.name, aid: id, sr: r.sr, len: pcms.get(id).length });
+      for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const id of aidsOf(r)) if (pcms.has(id) && !audio.has(id)) {
+        audio.set(id, pcms.get(id)); flat.push({ kind: 'audio', id: r.id + (id === r.aid ? '' : id === r.src ? '-src' : '-' + id), name: t.name, aid: id, sr: r.sr, len: pcms.get(id).length });
       }
       const x = JSON.parse(snapshot());
       const rec0 = { v: 2, kind: 'song', id: old ? old.id : newId(), name, createdAt: old ? old.createdAt : now, updatedAt: now, bars: 0, bpm: song.bpm, arr: x.tracks, markers: x.markers, pins: x.pins, tracks: flat };
@@ -2735,11 +2999,11 @@ export function initSong() {
       },
       joinSong, remoteStop, remoteRec: remoteRecAt,
       // every take the song uses, for sending to the partner
-      audioList: () => { const out = []; for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of [r.aid, r.src]) if (aid && pcms.has(aid) && !out.some(x => x.aid === aid)) out.push({ aid, pcm: pcms.get(aid), sr: r.sr }); return out; },
+      audioList: () => { const out = []; for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of aidsOf(r)) if (pcms.has(aid) && !out.some(x => x.aid === aid)) out.push({ aid, pcm: pcms.get(aid), sr: r.sr }); return out; },
       applyShared(s) {
         if (!s || !Array.isArray(s.tracks)) return;
         // someone changed the song while you're recording, or have a window open on part of it: it waits until you're done
-        if (rec || editing() || mixDlg.open || tnDlg.open || $('notes-dialog').open) { heldShared = s; return; }
+        if (rec || editing() || mixDlg.open || tnDlg.open || $('notes-dialog').open || $('takes-dialog').open) { heldShared = s; return; }
         applyingRemote = true;
         try {
           const x = cleanSong({ ...s, id: song.id });
@@ -2752,7 +3016,7 @@ export function initSong() {
           for (const { t, r } of newBlocks) { const tt = song.tracks.find(y => y.id === t.id); if (tt) tt.regions.push(r); else { song.tracks.push({ ...t, regions: [r] }); } }
           theirT.forEach(id => knownT.add(id)); theirR.forEach(id => knownR.add(id));
           keepMine = newTracks.length + newBlocks.length > 0;
-          for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of [r.aid, r.src]) if (aid && !pcms.has(aid)) { const p = app.partner?.pcmOf?.(aid); if (p) { pcms.set(aid, p); AudioStore.put(aid, p); } }
+          for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of aidsOf(r)) if (!pcms.has(aid)) { const p = app.partner?.pcmOf?.(aid); if (p) { pcms.set(aid, p); AudioStore.put(aid, p); } }
           if (sel && !song.tracks.includes(sel.t)) sel = null;
           dirty = true; base = snapshot(); hist = []; fut = []; paintHist(); persist(); render(); // (undo can't step back past someone else's change)
         } finally { applyingRemote = false; }
@@ -2760,7 +3024,7 @@ export function initSong() {
         fitAll(true);
       },
       fillAudio(aid, pcm) {
-        const used = song.tracks.some(t => t.regions.some(r => r.aid === aid || r.src === aid));
+        const used = song.tracks.some(t => t.regions.some(r => aidsOf(r).includes(aid)));
         if (!used || pcms.has(aid)) return;
         pcms.set(aid, pcm); AudioStore.put(aid, pcm); peakCache.delete(aid); render();
       },

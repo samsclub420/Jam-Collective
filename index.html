@@ -254,6 +254,7 @@
           <span class="rg-oct" role="group" aria-label="Octave"><span class="rg-oct-l">Octave</span><button type="button" id="rg-oct-down" class="action" title="Move the selected blocks an octave down (recordings keep their speed)">↓</button><button type="button" id="rg-oct-up" class="action" title="Move the selected blocks an octave up (recordings keep their speed)">↑</button></span>
           <button type="button" id="rg-lab" class="action" title="Work on these blocks in Make (tighten, edit, record over them), then ↩ Update song puts them back">→ Make</button>
           <button type="button" id="rg-take-notes" class="action" title="The notes you played in this take: see them, move them, or turn them into a notes track">♪ Notes</button>
+          <button type="button" id="rg-takes" class="action" title="All the takes you recorded here: hear each one and choose the best parts" hidden>Takes</button>
           <button type="button" id="rg-dup" class="action">Duplicate</button>
           <button type="button" id="rg-split" class="action">Split</button>
           <span class="rg-fade"><span class="eyebrow">Fade in</span><select id="rg-fin" class="rg-sel"><option value="0">Off</option><option value="1">1 beat</option><option value="4">1 bar</option><option value="8">2 bars</option></select></span>
@@ -520,6 +521,27 @@
     <div class="form-actions"><button type="button" class="action" id="stk-back">Back</button><button type="button" class="action primary" id="stk-add">Add track</button></div>
   </div>
 </dialog>
+<dialog id="takes-dialog" class="take-notes-dialog takes-dialog nd" aria-labelledby="tk-title">
+  <header class="nd-head">
+    <div class="nd-title"><h2 id="tk-title">Takes</h2></div>
+    <div class="nd-transport">
+      <button type="button" id="tk-play" class="action notes-play">▶ Play</button>
+      <button type="button" id="tk-solo" class="action" aria-pressed="true" title="Hear just this track, or the whole song with it">Just this track</button>
+      <span class="nd-sep"></span>
+      <button type="button" class="action primary" id="tk-done">Done</button>
+    </div>
+  </header>
+  <div class="nd-bar">
+    <span class="note-small" id="tk-help">Drag across the parts you like. The top row is what plays.</span>
+    <span class="nd-grow"></span>
+    <label class="nd-field"><span class="nd-lbl">Cuts land on</span><select id="tk-snap"><option value="0">Anywhere</option><option value="0.25">1/16</option><option value="0.5">1/8</option><option value="1">Beat</option><option value="4">Bar</option></select></label>
+    <button type="button" class="action" id="tk-undo" title="Undo (⌘Z)" aria-label="Undo">↶</button>
+    <button type="button" class="action" id="tk-redo" title="Redo (⇧⌘Z)" aria-label="Redo">↷</button>
+    <button type="button" class="action" id="tk-flat" title="Keep only what’s in the top row and let the other takes go">Keep only the comp</button>
+  </div>
+  <div class="tk-scroll"><div class="tk-rows" id="tk-rows"></div></div>
+  <footer class="nd-foot"><span class="smx-busy" id="tk-busy" role="status"></span><small class="nd-info">Every join is smoothed, so it plays as one performance.</small></footer>
+</dialog>
 <dialog id="take-notes-dialog" class="take-notes-dialog nd" aria-labelledby="tn-title">
   <header class="nd-head">
     <div class="nd-title"><h2 id="tn-title">Take</h2><span class="nd-chip tn-key" id="tn-key" role="status">Finding the notes…</span></div>
@@ -750,7 +772,7 @@
 
 <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title">
   <div class="dialog-title"><h2 id="export-title">Export audio</h2><button type="button" class="close" aria-label="Close">×</button></div>
-  <p class="note-small">Makes a WAV file (44.1 kHz stereo) with your mix, effects and instruments, ready to share, post or open in another app.</p>
+  <p class="note-small">Your mix, effects and instruments in one file, ready to share, post or open in another app.</p>
   <div class="export-row"><span class="eyebrow">What</span>
     <div class="seg-btns" role="group" aria-label="What to export">
       <button class="action" type="button" data-what="loop">This loop</button>
@@ -765,10 +787,16 @@
       <button class="action" type="button" data-reps="8">×8</button>
     </div>
   </div>
+  <div class="export-row"><span class="eyebrow">Format</span>
+    <div class="seg-btns" role="group" aria-label="File format">
+      <button class="action" type="button" data-fmt="wav" title="Full quality, big files: best for mixing, mastering and distributors">WAV (full quality)</button>
+      <button class="action" type="button" data-fmt="mp4" title="AAC audio, 256 kbps: about a fifth of the size, for texting and sharing">MP4 (smaller)</button>
+    </div>
+  </div>
   <div class="export-row" id="export-files-row"><span class="eyebrow">Files</span>
     <div class="seg-btns" role="group" aria-label="One file or stems">
       <button class="action" type="button" data-files="mix">One mix</button>
-      <button class="action" type="button" data-files="stems" title="A separate WAV for every track (a zip), for mixing in another app or sending to a producer">Stems (one per track)</button>
+      <button class="action" type="button" data-files="stems" title="A separate file for every track (a zip), for mixing in another app or sending to a producer">Stems (one per track)</button>
     </div>
   </div>
   <div class="export-row" id="export-master-row"><span class="eyebrow">Mastering</span>

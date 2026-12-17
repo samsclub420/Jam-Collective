@@ -2031,3 +2031,46 @@ button:disabled,.action:disabled,.lv-big:disabled,.song-round:disabled,.notes-hi
 #export-amount{flex:1;max-width:220px}
 #export-amount-n{font:600 13px/1 var(--sans);min-width:40px}
 #export-amount,#tn-drift{accent-color:var(--accent)}
+
+/* takes: the badge on a block, and the window where you pick the best parts */
+.arr-rg-take{position:absolute;top:2px;right:8px;z-index:3;height:17px;padding:0 6px;border:0;border-radius:9px;background:rgba(11,11,12,.78);color:var(--accent);font:600 10px/17px var(--sans);white-space:nowrap;cursor:pointer}
+.arr-rg-take:hover{background:var(--accent);color:var(--accent-ink)}
+.arr-rg-take::after{content:"";position:absolute;inset:-5px -4px}
+.arr-rg.has-takes .arr-rg-name{max-width:calc(100% - 76px);overflow:hidden;text-overflow:ellipsis}
+.takes-dialog .nd-bar .note-small{margin:0;white-space:nowrap}
+.tk-scroll{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#0f0f10}
+.tk-rows{position:relative;user-select:none;-webkit-user-select:none}
+.tk-row{display:grid;grid-template-columns:var(--tk-head,190px) 1fr;border-bottom:1px solid var(--line)}
+.tk-row.comp{position:sticky;top:0;z-index:4;background:#171718;box-shadow:0 6px 14px rgba(0,0,0,.35)}
+.tk-head{display:flex;flex-direction:column;justify-content:center;gap:6px;padding:6px 12px;border-right:1px solid var(--line);min-width:0}
+.tk-head b{font:600 13px/1.1 var(--sans);color:var(--text);display:flex;align-items:center;gap:7px}
+.tk-head small{color:var(--quiet);font-size:12px}
+.tk-dot{width:8px;height:8px;border-radius:50%}
+.tk-btns{display:flex;gap:4px}
+.tk-btns .action{min-height:26px;padding:0 9px;font-size:12px}
+.tk-btns .tk-hear,.tk-btns .tk-x{min-width:28px;padding:0}
+.tk-hear[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.tk-lane{position:relative;overflow:hidden}
+.tk-lane[data-tk]{cursor:text;touch-action:pan-y}
+.tk-lane canvas{display:block;width:100%}
+.tk-shade{position:absolute;top:0;bottom:0;width:0;background:rgba(243,239,230,.2);border:solid var(--text);border-width:0 1px;pointer-events:none}
+.tk-tag{position:absolute;top:4px;min-width:16px;height:16px;border-radius:8px;text-align:center;color:#171310;font:700 10px/16px var(--sans);pointer-events:none}
+.tk-join{position:absolute;top:0;bottom:0;width:14px;margin-left:-7px;cursor:ew-resize;touch-action:none}
+.tk-join::before{content:"";position:absolute;left:6px;top:0;bottom:0;width:2px;background:var(--text)}
+.tk-line{position:absolute;top:0;bottom:0;left:var(--tk-head,190px);width:2px;margin-left:-1px;background:var(--accent);z-index:5;pointer-events:none}
+@media (max-width:899px){ .tk-head{padding:6px 8px} .tk-btns .action{min-height:32px;padding:0 7px} .tk-btns .tk-hear,.tk-btns .tk-x{min-width:30px} .takes-dialog #tk-solo{display:none} }
+/* track header: volume and pan beside the name, so the buttons have the whole bottom row to themselves */
+@media (min-width:900px){
+  .arr-head:not(.add) .arr-head-top{grid-column:1 !important}
+  .arr-head:not(.add) .arr-sliders{grid-row:1 / span 2 !important;gap:4px}
+  .arr-head:not(.add) .arr-hbtns{grid-column:1 / -1 !important}
+  .arr-hbtns .arr-hb{flex:none;min-width:24px}
+}
+/* the block's (or section's) tools get their own line unless the window is very wide: none of them is ever cut off */
+@media (min-width:900px) and (max-width:1900px){
+  .arr-tools{flex-wrap:wrap;overflow:visible}
+  .arr-tools>.arr-region-tools{order:9;flex:1 1 100%;min-height:42px}
+  .arr-tools>.arr-view{margin-left:auto}
+}
+.arr-rg.has-takes.short .arr-rg-name{visibility:hidden}
+.tk-btns .action{white-space:nowrap}
