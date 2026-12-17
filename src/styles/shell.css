@@ -1771,7 +1771,6 @@ body[data-view="song"] .beat-dots{display:none}
 /* Song: selecting and moving blocks and tracks */
 .arr-marquee{position:absolute;z-index:9;border:1px solid rgba(243,239,230,.75);background:rgba(243,239,230,.08);border-radius:4px;pointer-events:none}
 .arr-rg.dragging{z-index:6;box-shadow:0 10px 26px rgba(0,0,0,.45),0 0 0 2px var(--text);opacity:.95;cursor:grabbing}
-.arr-rg.grouped:not(.sel):not(.dragging){box-shadow:inset 0 -2px 0 rgba(255,255,255,.22)} /* a loop's blocks: a faint line along the bottom */
 .arr-grip{flex:none;width:18px;min-height:22px;padding:0;border:0;background:none;color:var(--soft);font:700 11px/1 var(--sans);letter-spacing:-2px;cursor:grab;touch-action:none;opacity:.55}
 .arr-grip:hover{opacity:1;color:var(--text)}
 .arr-head.tdrag,.arr-lane.tdrag{position:relative;z-index:8;box-shadow:0 12px 30px rgba(0,0,0,.5);background:#1d1d1f}

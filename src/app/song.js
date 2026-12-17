@@ -73,7 +73,7 @@ export function initSong() {
         ...(t.kind === 'audio' && t.input && typeof t.input === 'object' ? { input: { id: String(t.input.id || ''), label: String(t.input.label || '').slice(0, 80), chan: ['1', '2', 'mix'].includes(t.input.chan) ? t.input.chan : '1' } } : {}),
         auto: (Array.isArray(t.auto) ? t.auto : []).filter(p => p && Number.isFinite(p.at) && Number.isFinite(p.v)).map(p => ({ at: Math.max(0, p.at), v: Math.max(0, Math.min(1.25, p.v)) })).sort((a, b) => a.at - b.at),
         regions: (Array.isArray(t.regions) ? t.regions : []).filter(r => r && Number.isFinite(r.start) && r.len > 0).map(r => ({
-          id: String(r.id || newId()), ...(typeof r.grp === 'string' && r.grp ? { grp: r.grp } : {}), start: Math.max(0, r.start), len: r.len, fin: +r.fin || 0, fout: +r.fout || 0, muted: r.muted === true, gain: Number.isFinite(r.gain) ? r.gain : 1, offset: +r.offset || 0,
+          id: String(r.id || newId()), start: Math.max(0, r.start), len: r.len, fin: +r.fin || 0, fout: +r.fout || 0, muted: r.muted === true, gain: Number.isFinite(r.gain) ? r.gain : 1, offset: +r.offset || 0,
           ...(r.mix && typeof r.mix === 'object' && Object.keys(r.mix).length ? { mix: { ...r.mix } } : {}),
           ...(Number.isInteger(r.semi) && r.semi ? { semi: Math.max(-24, Math.min(24, r.semi)) } : {}),
           ...(r.tune && r.tune.on ? { tune: { on: true, amount: +r.tune.amount || 0.8, speed: +r.tune.speed || 0, key: r.tune.key | 0, scale: Array.isArray(r.tune.scale) ? r.tune.scale : [0, 2, 4, 5, 7, 9, 11] } } : {}),
@@ -351,7 +351,7 @@ export function initSong() {
       if (autoShown.has(t.id)) requestAnimationFrame(() => drawAuto(lane, t));
       if (range && range.t === t) { const hl = el('div', 'arr-range'); hl.style.left = Math.min(range.a, range.b) * ppb + 'px'; hl.style.width = Math.abs(range.b - range.a) * ppb + 'px'; lane.append(hl); }
       for (const r of t.regions) {
-        const b = el('div', 'arr-rg' + (isPicked(r) ? ' sel' : '') + (r.grp ? ' grouped' : '') + (r.muted ? ' muted' : ''));
+        const b = el('div', 'arr-rg' + (isPicked(r) ? ' sel' : '') + (r.muted ? ' muted' : ''));
         b.dataset.rid = r.id; b.style.left = r.start * ppb + 'px'; b.style.width = Math.max(6, r.len * ppb - 2) + 'px';
         b.style.setProperty('--c', COLORS[kindOf(t)]);
         b.style.setProperty('--fi', Math.min(r.fin || 0, r.len / 2) * ppb + 'px'); b.style.setProperty('--fo', Math.min(r.fout || 0, r.len / 2) * ppb + 'px');
@@ -703,15 +703,14 @@ export function initSong() {
       if (!out.length && sel && song.tracks.includes(sel.t) && sel.t.regions.includes(sel.r)) out.push(sel);
       return out;
     }
-    const grpOf = r => (r.grp ? song.tracks.flatMap(t => t.regions.filter(x => x.grp === r.grp)) : [r]);
+    const grpOf = r => [r]; // every block on its own
     function paintSel() { grid.querySelectorAll('.arr-rg').forEach(b => { const t = song.tracks[+b.closest('.arr-lane')?.dataset.ti], r = t?.regions.find(x => x.id === b.dataset.rid); b.classList.toggle('sel', Boolean(r && isPicked(r))); }); paintRegionTools(); }
     function paintRegionTools() {
       const box = $('arr-region-tools'), g = group(), on = g.length > 0;
       if (!on) { sel = null; picked.clear(); } else if (!sel || !g.some(x => x.r === sel.r)) sel = g[0];
       box.dataset.on = String(Boolean(on) && !playing); if (!on) return;
       const { t, r } = sel, many = g.length > 1;
-      $('arr-sel-name').textContent = many ? g.length + ' blocks selected' + (g.every(x => x.r.grp && x.r.grp === r.grp) ? ' (a loop)' : '') : t.name + ' · bar ' + (Math.floor(r.start / 4) + 1);
-      $('rg-ungroup').hidden = !g.some(x => x.r.grp);
+      $('arr-sel-name').textContent = many ? g.length + ' blocks selected' : t.name + ' · bar ' + (Math.floor(r.start / 4) + 1);
       for (const id of ['rg-edit', 'rg-take-notes', 'rg-split']) $(id).hidden = many;
       $('rg-mute').textContent = g.every(x => x.r.muted) ? 'Unmute' : 'Mute';
       if (many) { $('rg-fin').value = String(r.fin || 0); $('rg-fout').value = String(r.fout || 0); const gv = Math.sqrt(r.gain ?? 1); if (document.activeElement !== $('rg-vol')) $('rg-vol').value = String(gv); $('rg-vol-n').textContent = Math.round(gv * 100) + '%'; return; }
@@ -738,7 +737,6 @@ export function initSong() {
       if (g.length > 1) say('Deleted ' + g.length + ' blocks · ⌘Z brings them back');
     }
     $('rg-mute').addEventListener('click', () => { const g = group(); if (!g.length) return; const on = !g.every(x => x.r.muted); g.forEach(x => { x.r.muted = on; }); commit(); });
-    $('rg-ungroup').addEventListener('click', () => { const g = group(); g.forEach(x => { delete x.r.grp; }); picked = new Set(sel ? [sel.r] : []); commit(); say('Ungrouped: each block moves on its own now. Shift-click (or drag a box) to select several again.'); });
     // cut a block in two at beat p; returns the right-hand piece
     function splitAt(t, r, p) {
       if (!(p > r.start + 1e-6 && p < regionEnd(r) - 1e-6)) return null;
@@ -1154,7 +1152,7 @@ export function initSong() {
         if (picked.has(r) && picked.size > 1) { picked.delete(r); if (sel?.r === r) sel = null; } else { picked.add(r); sel = { t, r }; }
         paintSel(); return;
       }
-      if (!picked.has(r)) picked = new Set(grpOf(r)); // a block of a loop selects the whole loop; an already-selected block keeps the selection
+      if (!picked.has(r)) picked = new Set(grpOf(r)); // a click picks this block (an already-selected one keeps the selection, to drag them together)
       sel = { t, r };
       // grab an end to trim it or pull it longer: the handles (wider on the selected block), or within ~12 px of an end
       const box = rg.getBoundingClientRect(), edge = Math.min(rg.classList.contains('sel') ? 14 : 10, box.width / 3), hEl = ev.target.closest('.arr-rg-edge');
@@ -1356,7 +1354,7 @@ export function initSong() {
     async function addLoop(loopId, at) {
       const rec0 = await LoopLibrary.get(loopId); if (!rec0) return false;
       if (!song.tracks.some(t => t.regions.length)) song.bpm = Math.round(tempoOf(rec0));
-      const L = rec0.bars * 4, ks = keysOf(rec0), off = new Set(loopMuted(rec0)), added = [], grp = newId(); // the loop's blocks stay together
+      const L = rec0.bars * 4, ks = keysOf(rec0), off = new Set(loopMuted(rec0)), added = [];
       let slow = false;
       for (let i = 0; i < rec0.tracks.length; i++) {
         const tr = rec0.tracks[i], name = ks[i]; // unique within the loop, so two layers with the same instrument get two tracks
@@ -1366,11 +1364,11 @@ export function initSong() {
           const pcm = await LoopLibrary.getAudio(rec0.id, tr.aid).catch(() => null); if (!(pcm instanceof Float32Array)) continue;
           const aid = newAid(); pcms.set(aid, pcm); AudioStore.put(aid, pcm);
           if (Math.abs(tempoOf(rec0) - song.bpm) > 0.5) slow = true;
-          r = { id: newId(), grp, start: at, len: T < L ? T : L * 2, aid, sr: tr.sr || 48000, offset: 0, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
+          r = { id: newId(), start: at, len: T < L ? T : L * 2, aid, sr: tr.sr || 48000, offset: 0, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
           if (T < L) for (let o = T; o < L * 2 - 1e-6; o += T) more.push({ ...r, id: newId(), start: at + o }); // one block per repeat
         } else {
           const ev = (tr.events || []).map(copyEv); if (!ev.length) continue;
-          r = { id: newId(), grp, start: at, len: L * 2, loopLen: T, offset: 0, events: ev, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
+          r = { id: newId(), start: at, len: L * 2, loopLen: T, offset: 0, events: ev, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
         }
         const kind = tr.kind === 'audio' ? 'audio' : 'notes', role = kind === 'audio' ? 'synth' : (r.events[0].r === 'drums' ? 'drums' : 'synth');
         let t = song.tracks.find(x => x.name === name && x.kind === kind && (kind === 'audio' || x.role === role) && !added.some(y => y.t === x)); // the same loop added again: back onto its tracks
@@ -1379,8 +1377,8 @@ export function initSong() {
       }
       if (!added.length) { say('That loop has nothing in it to add.', true); return false; }
       if (!song.markers.some(m => Math.abs(m.at - at) < 1e-6)) song.markers.push({ at, name: nextMark() });
-      sel = added[0]; picked = new Set(song.tracks.flatMap(t => t.regions.filter(x => x.grp === grp)));
-      makeRoom([...picked]);
+      sel = added[0]; picked = new Set([added[0].r]);
+      makeRoom(added.flatMap(x => x.t.regions.filter(r => r.start >= at - 1e-6 && r.start < at + L * 2 - 1e-6)));
       commit();
       say('Added “' + rec0.name + '” at bar ' + (at / 4 + 1) + ': each instrument is on its own track. Drag a block’s right edge to make it play longer.' + (slow ? ' Its audio was recorded at ' + Math.round(tempoOf(rec0)) + ' BPM and plays at that speed.' : ''));
       revealBeat(at);
