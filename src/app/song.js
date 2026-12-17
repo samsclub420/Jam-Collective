@@ -1564,14 +1564,28 @@ export function initSong() {
     /* The song's tempo: the one at the top. Every track moves with it, together: notes follow its beat, recordings are
      * stretched to it, and a track with its own tempo (Mix → Speed) keeps the same difference. Recordings re-fit a moment
      * after the last click. */
-    let bpmT = 0;
+    // A click only changes the number and the tempo (playing carries on from the same spot, at the new speed); saving,
+    // redrawing, undo and re-fitting recordings happen once, a moment after the last click.
+    let bpmT = 0, bpmFrom = null;
     const setBpm = v => {
+      if (rec) return;
       const b = Math.max(40, Math.min(240, Math.round(v))); if (b === song.bpm) return;
-      const was = song.bpm; song.bpm = b; commit();
+      if (bpmFrom == null) bpmFrom = song.bpm;
+      const s0 = spb(); song.bpm = b; const s1 = spb();
+      if (playing) { // the same beat, now: the rest is scheduled at the new tempo
+        const now = Engine.ctx().currentTime, beat = (now - origin) / s0;
+        cursor = cursor / s0 * s1; from0 = from0 / s0 * s1; origin = now - beat * s1;
+      }
+      $('arr-bpm').textContent = String(b);
+      clearTimeout(bpmT); bpmT = setTimeout(settleBpm, 350);
+    };
+    function settleBpm() {
+      const was = bpmFrom ?? song.bpm, b = song.bpm; bpmFrom = null; if (was === b) return;
+      hist.push(base); if (hist.length > 80) hist.shift(); fut = []; base = snapshot(); dirty = true; persist(); render();
       const own = song.tracks.flatMap(t => t.regions).filter(r => (r.events ? r.q > 0 && Math.abs(r.q - 1) > 1e-3 : Math.abs((r.play > 0 ? r.play : r.bpm > 0 ? r.bpm : song.bpm) - tbpm(r)) > 0.05)).length; // tracks not in time with it
       say('Song tempo ' + b + ' BPM (' + (b > was ? 'faster' : 'slower') + '): every track moves with it' + (own ? ', and the ' + (own === 1 ? 'one' : own) + ' with ' + (own === 1 ? 'its' : 'their') + ' own tempo keep' + (own === 1 ? 's' : '') + ' the same difference.' : '.'));
-      clearTimeout(bpmT); bpmT = setTimeout(() => fitAll(), 400);
-    };
+      fitAll(); // recordings: re-fitted to the new tempo (and playing picks them up)
+    }
     // Check: listen to every track (keys, pads, bass, recordings) for the tempo it really plays at, say which aren't in
     // time with the song, and offer to fit them all to it at once
     async function checkTracks() {
@@ -1613,8 +1627,15 @@ export function initSong() {
       say('Fitted ' + n + (n === 1 ? ' track' : ' tracks') + ' to ' + song.bpm + ' BPM. If one starts a little early or late, drag its block into place.');
     }
     $('arr-tempo-check').addEventListener('click', checkTracks);
-    $('arr-slower').addEventListener('click', () => setBpm(song.bpm - 1));
-    $('arr-faster').addEventListener('click', () => setBpm(song.bpm + 1));
+    // − / +: a click is 1 BPM; hold to keep going (faster the longer you hold)
+    for (const [id, step] of [['arr-slower', -1], ['arr-faster', 1]]) {
+      const b = $(id); let hold = 0, n = 0;
+      const end = () => { clearTimeout(hold); hold = 0; };
+      const go = () => { setBpm(song.bpm + step * (n > 12 ? 2 : 1)); n++; hold = setTimeout(go, n > 4 ? 60 : 110); };
+      b.addEventListener('pointerdown', ev => { if (ev.button !== 0) return; ev.preventDefault(); n = 0; setBpm(song.bpm + step); hold = setTimeout(go, 380); });
+      for (const t of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(t, end);
+      b.addEventListener('click', ev => { if (ev.detail === 0) setBpm(song.bpm + step); }); // the keyboard (Enter / Space on the button)
+    }
     $('arr-bpm').addEventListener('click', () => askText({ el: $('arr-bpm'), title: 'Tempo (BPM)', value: String(song.bpm), type: 'number', onSave: v => { if (+v > 0) setBpm(+v); } }));
     $('arr-snap').value = String(snap);
     $('arr-snap').addEventListener('change', () => { snap = +$('arr-snap').value; store.set('arrSnap2', snap); });
