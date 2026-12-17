@@ -570,6 +570,16 @@
       <button type="button" class="action" data-speed="0" data-speed-a title="Plays at the song’s tempo">In time</button>
       <button type="button" class="action" id="smx-tempo-find" data-speed-a title="Listen to the recording and work out the tempo you actually played at">Find its tempo</button>
       <p class="note-small" id="smx-tempo-found" data-speed-a></p>
+      <div class="smx-tempo-fix" id="smx-tempo-fix" hidden><span class="note-small">Not right?</span>
+        <button type="button" class="action small" id="smx-tempo-half">Half</button>
+        <button type="button" class="action small" id="smx-tempo-double">Double</button>
+        <button type="button" class="action small" id="smx-tempo-tap" title="Play it and tap along with the beat">Tap the beat</button>
+      </div>
+      <div class="smx-tap" id="smx-tap" hidden>
+        <button type="button" class="smx-tap-pad" id="smx-tap-pad">Tap</button>
+        <p class="note-small" id="smx-tap-say">It’s playing: tap along with the beat (click here, or press Space). 4 taps or more.</p>
+        <div class="smx-tempo-acts"><button type="button" class="action" id="smx-tap-use" disabled>Use it</button><button type="button" class="action" id="smx-tap-cancel">Cancel</button></div>
+      </div>
       <div class="smx-tempo-acts" id="smx-tempo-acts" hidden>
         <button type="button" class="action" id="smx-tempo-fit">Fit it to the song</button>
         <button type="button" class="action" id="smx-tempo-song">Set the song to it</button>

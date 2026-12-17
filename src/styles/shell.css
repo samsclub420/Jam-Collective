@@ -1809,3 +1809,12 @@ body[data-view="song"] .beat-dots{display:none}
 .arr-mark.sel{box-shadow:0 0 0 2px var(--accent);background:rgba(217,188,140,.3)}
 
 .arr-tempo .action.small{padding:5px 10px;font-size:12px;min-height:0}
+
+/* Mix → Speed: correcting the tempo it found, and tapping the beat */
+.smx-tempo-fix{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 6px}
+.smx-tempo-fix .action.small{padding:5px 10px;font-size:12px;min-height:0}
+.smx-tap{display:grid;gap:8px;margin:4px 0 8px}
+.smx-tap-pad{height:72px;border-radius:16px;border:1px solid var(--line-2);background:#232326;color:var(--text);font:600 18px/1 var(--sans);cursor:pointer;touch-action:manipulation;transition:background .12s}
+.smx-tap-pad:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.smx-tap-pad.hit{animation:tapHit .18s ease-out}
+@keyframes tapHit{from{background:rgba(217,188,140,.55)}to{background:#232326}}

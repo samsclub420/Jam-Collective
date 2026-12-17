@@ -4,8 +4,8 @@
  * that tempo, which settles which "octave" of tempo it is (60 or 120?), with a gentle preference for around 110 BPM.
  * Works best on steady rhythmic playing (strumming, drums, picking); free, slow playing is a guess.
  *
- * Returns { bpm, sure (0..1) } or null if there's no rhythm to find. near: prefer the tempo closest to this (the
- * tempo it was recorded at), among the same tempo doubled or halved.
+ * Returns { bpm, sure (0..1) } or null if there's no rhythm to find. near: the tempo it was recorded at, which only
+ * settles a tie (when the in-between notes are as strong as the beat). The beat is where the accents fall.
  */
 export function findTempo(pcm, sr, near = 0) {
   const hop = Math.max(128, Math.round(sr / 100)), win = hop * 2, F = Math.floor((pcm.length - win) / hop);
@@ -21,12 +21,15 @@ export function findTempo(pcm, sr, near = 0) {
     lo[f] = Math.sqrt(el / win); hi[f] = Math.sqrt(eh / win); // loudness (not log: accents on the beat must stand out)
   }
   // onset strength: rises only, both bands, minus a running average (so a steady level doesn't count)
-  const on = new Float32Array(F);
-  for (let f = 1; f < F; f++) on[f] = Math.max(0, lo[f] - lo[f - 1]) + Math.max(0, hi[f] - hi[f - 1]);
-  const avg = new Float32Array(F), W = 16; let acc = 0;
-  for (let f = 0; f < F; f++) { acc += on[f]; if (f >= W) acc -= on[f - W]; avg[f] = acc / Math.min(f + 1, W); }
-  for (let f = 0; f < F; f++) on[f] = Math.max(0, on[f] - avg[f]);
-  return fromOnsets(on, sr / hop, near);
+  const rise = x => { const o = new Float32Array(F); for (let f = 1; f < F; f++) o[f] = Math.max(0, x[f] - x[f - 1]); return o; };
+  const unsteady = o => { // minus a running average, so a steady level doesn't count
+    const avg = new Float32Array(F), W = 16; let acc = 0;
+    for (let f = 0; f < F; f++) { acc += o[f]; if (f >= W) acc -= o[f - W]; avg[f] = acc / Math.min(f + 1, W); }
+    for (let f = 0; f < F; f++) o[f] = Math.max(0, o[f] - avg[f]); return o;
+  };
+  const rl = rise(lo), rh = rise(hi), on = new Float32Array(F);
+  for (let f = 0; f < F; f++) on[f] = rl[f] + rh[f];
+  return fromOnsets(unsteady(on), sr / hop, near, [unsteady(rl), unsteady(rh)]);
 }
 
 /* The same, from notes and hits instead of sound: times (seconds) where each one starts, and how strong (1 = normal;
@@ -40,7 +43,7 @@ export function findTempoFromNotes(hits, near = 0) {
   return fromOnsets(on, fps, near);
 }
 
-function fromOnsets(on, fps, near) {
+function fromOnsets(on, fps, near, bands = null) {
   const F = on.length;
   // how strongly the starts repeat at each spacing
   const minLag = Math.floor(fps * 60 / 240), maxLag = Math.min(F - 1, Math.ceil(fps * 60 / 40) * 2);
@@ -64,10 +67,40 @@ function fromOnsets(on, fps, near) {
   // finer: the peak between whole frames
   const L = best.L, y0 = ac[L - 1] || 0, y1 = ac[L], y2 = ac[L + 1] || 0, d = y0 - 2 * y1 + y2;
   const Lf = L + (d ? 0.5 * (y0 - y2) / d : 0);
-  let bpm = 60 * fps / Lf;
-  if (near > 0) { // the same tempo doubled or halved, whichever is closest to what it was recorded at
-    const opts = [bpm / 2, bpm, bpm * 2].filter(x => x >= 40 && x <= 240);
-    bpm = opts.reduce((p, x) => (Math.abs(Math.log(x / near)) < Math.abs(Math.log(p / near)) ? x : p), bpm);
+  // Which notes are the beat? Slow playing (picking, arpeggios, strumming between chords) repeats fastest at its
+  // in-between notes, which then look like the beat at 2× or 3× the tempo. The real beat is where the accent falls:
+  // if every 2nd (or 3rd) of those "beats" is clearly stronger than the ones between, the beat is that one.
+  let P = Lf;
+  // the strongest phase of a cycle of `per` frames, and how strong each 1/k of it is (in `on`, and in each band)
+  const strengths = (per, k) => {
+    const n = Math.floor((F - per) / per); if (n < 3) return null;
+    const hitAt = (arr, x) => { let m = 0; for (let f = Math.round(x) - 2; f <= Math.round(x) + 2; f++) if (f >= 0 && f < F && arr[f] > m) m = arr[f]; return m; };
+    let bestPh = 0, bestS = -1;
+    for (let ph = 0; ph < per; ph += 1) { let s = 0; for (let i = 0; i < n; i++) s += hitAt(on, ph + i * per); if (s > bestS) { bestS = s; bestPh = ph; } }
+    const sums = arr => { const out = []; for (let j = 0; j < k; j++) { let s = 0; for (let i = 0; i < n; i++) s += hitAt(arr, bestPh + i * per + j * per / k); out.push(s); } return out; };
+    const all = sums(on); all.bands = bands ? bands.map(sums) : []; return all;
+  };
+  // the in-between notes are weaker versions of the same sound (not a different drum, like a snare between kicks)
+  const weaker = st => {
+    if (!(st[0] > 0) || Math.max(...st.slice(1)) / st[0] >= 0.7) return false;
+    const tot = st.reduce((a, x) => a + x, 0);
+    return st.bands.every(b => { const bt = b.reduce((a, x) => a + x, 0); return bt < tot * 0.15 || (b[0] > 0 && Math.max(...b.slice(1)) / b[0] < 0.9); });
+  };
+  for (let step = 0; step < 2; step++) {
+    const bpmNow = 60 * fps / P; let moved = false;
+    for (const k of [3, 2]) {
+      if (bpmNow / k < 40) continue;
+      const st = strengths(P * k, k); if (!st) continue;
+      if (weaker(st)) { P *= k; moved = true; break; }
+    }
+    if (!moved) break;
   }
+  let bpm = 60 * fps / P;
+  // the tempo it was recorded at only settles a real tie: in-between notes as strong as the beat (straight 8ths)
+  if (near > 0 && bpm * 2 <= 240) {
+    const st = strengths(P, 2);
+    if (st && st[0] > 0 && st[1] / st[0] >= 0.85 && Math.abs(Math.log(bpm * 2 / near)) < Math.abs(Math.log(bpm / near))) bpm *= 2;
+  }
+  if (bpm > 240) bpm /= 2;
   return { bpm: Math.round(bpm * 10) / 10, sure: Math.max(0, Math.min(1, ac[L] * 2)) };
 }

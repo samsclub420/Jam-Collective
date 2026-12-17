@@ -632,17 +632,62 @@ export function initSong() {
     $('smx-tempo-find').addEventListener('click', async () => {
       const r = targets()[0]; if (!r) return;
       $('smx-tempo-found').textContent = 'Listening…'; await new Promise(x => setTimeout(x, 30));
-      let bpm = 0, sure = 0;
+      let res = null;
       if (isAudio()) { // heard in the original: its real tempo, then what that plays at now
         const pcm = pcms.get(r.src || r.aid); if (!pcm) return;
-        const res = findTempo(pcm, r.sr, playOf(r));
-        if (res) { r.play = res.bpm; bpm = res.bpm / fitOf(r); sure = res.sure; persist(); }
-      } else { // heard as it plays now (it can't be wrong about notes' own spacing)
-        const res = findTempoFromNotes(notesHits(r), soundsAt(r));
-        if (res) { r.q = +(song.bpm / res.bpm).toFixed(6); if (Math.abs(r.q - 1) < 1e-4) delete r.q; bpm = res.bpm; sure = res.sure; persist(); }
-      }
-      found = { bpm, sure, src: keyOfR(r) }; paintSpeed();
+        res = findTempo(pcm, r.sr, playOf(r)); if (res) res.bpm /= fitOf(r);
+      } else res = findTempoFromNotes(notesHits(r), soundsAt(r)); // heard as it plays now
+      setFound(r, res ? res.bpm : 0, res ? res.sure : 0);
     });
+    // what it was found (or tapped, or corrected) to play at, as it sounds now: remembered as its real tempo
+    function setFound(r, v, sure) {
+      if (v > 0) {
+        if (r.events) { r.q = +(song.bpm / v).toFixed(6); if (Math.abs(r.q - 1) < 1e-4) delete r.q; }
+        else r.play = +(v * fitOf(r)).toFixed(2);
+        persist();
+      }
+      found = { bpm: v, sure, src: keyOfR(r) }; paintSpeed();
+    }
+    $('smx-tempo-half').addEventListener('click', () => { const r = targets()[0]; if (r && found?.bpm) setFound(r, found.bpm / 2, 1); });
+    $('smx-tempo-double').addEventListener('click', () => { const r = targets()[0]; if (r && found?.bpm) setFound(r, found.bpm * 2, 1); });
+    /* Tap the beat: it plays (just this block, looping) and you tap along; the tempo of your taps is the one. If the
+     * finder heard something close to it (or to half, double, a third…), that's used, as it's more exact. */
+    let taps = [], tapping = null, tapV = 0;
+    function tapStart() {
+      const r = targets()[0]; if (!r) return;
+      tapping = r; taps = []; tapV = 0;
+      $('smx-tap').hidden = false; $('smx-tempo-fix').hidden = true; $('smx-tap-use').disabled = true;
+      $('smx-tap-say').textContent = 'It’s playing: tap along with the beat (click Tap, or press Space). 4 taps or more.';
+      if (playing) stop(true);
+      setAudition(r); startAt = r.start; play();
+      $('smx-tap-pad').focus();
+    }
+    function tapEnd() {
+      if (!tapping) return; tapping = null; $('smx-tap').hidden = true;
+      if (playing) stop(true); setAudition(null); paintSpeed();
+    }
+    function tap() {
+      if (!tapping) return;
+      const t = performance.now();
+      if (taps.length && t - taps[taps.length - 1] > 2500) taps = []; // a long pause: start again
+      taps.push(t); if (taps.length > 16) taps.shift();
+      const pad = $('smx-tap-pad'); pad.classList.remove('hit'); void pad.offsetWidth; pad.classList.add('hit');
+      if (taps.length < 4) { $('smx-tap-say').textContent = 'Keep going… (' + taps.length + ')'; return; }
+      const gaps = taps.slice(1).map((x, i) => x - taps[i]).sort((a, b) => a - b), med = gaps[gaps.length >> 1];
+      let v = 60000 / med;
+      const heard = found && found.src === keyOfR(tapping) && found.bpm > 0 ? found.bpm : 0;
+      if (heard) for (const m of [1, 1 / 2, 2, 1 / 3, 3, 2 / 3, 3 / 2]) if (Math.abs(heard * m / v - 1) < 0.04) { v = heard * m; break; }
+      tapV = Math.round(v * 10) / 10;
+      $('smx-tap-say').textContent = 'You’re tapping about ' + Math.round(tapV) + ' BPM (' + taps.length + ' taps). Keep tapping to be surer, or use it.';
+      $('smx-tap-use').disabled = false;
+    }
+    $('smx-tempo-tap').addEventListener('click', tapStart);
+    $('smx-tap-pad').addEventListener('pointerdown', ev => { ev.preventDefault(); tap(); });
+    $('smx-tap-pad').addEventListener('keydown', ev => { if ((ev.key === ' ' || ev.key === 'Enter') && !ev.repeat) { ev.preventDefault(); ev.stopPropagation(); tap(); } });
+    $('smx-tap-pad').addEventListener('click', ev => ev.preventDefault());
+    $('smx-tap-use').addEventListener('click', () => { const r = tapping, v = tapV; tapEnd(); if (r && v > 0) setFound(r, v, 1); });
+    $('smx-tap-cancel').addEventListener('click', tapEnd);
+    mixDlg.addEventListener('close', tapEnd);
     $('smx-tempo-fit').addEventListener('click', () => {
       if (!found) return; const was = Math.round(found.bpm);
       setSoundsAt(() => song.bpm, 'Fitting it to the song…');
@@ -668,7 +713,10 @@ export function initSong() {
       const V = tbpmWant ?? soundsAt(r), inTime = Math.abs(V - song.bpm) < 0.3, f = found && found.src === keyOfR(r) ? found : null;
       $('smx-tbpm').textContent = String(Math.round(V * 10) / 10);
       $('smx-speed-now').textContent = inTime ? 'In time with the song’s ' + song.bpm + ' BPM' : (V > song.bpm ? 'Faster' : 'Slower') + ' than the song (' + song.bpm + ' BPM): ' + Math.round(V / song.bpm * 100) + '%';
-      $('smx-tempo-acts').hidden = !f || !(f.bpm > 0);
+      $('smx-tempo-acts').hidden = !f || !(f.bpm > 0) || Boolean(tapping);
+      $('smx-tempo-fix').hidden = !f || Boolean(tapping); // after Find: Half / Double / Tap the beat (Tap even if it found nothing)
+      $('smx-tempo-half').hidden = !(f?.bpm / 2 >= 25); $('smx-tempo-double').hidden = !(f?.bpm > 0 && f.bpm * 2 <= 320);
+      if (f?.bpm > 0) { $('smx-tempo-half').textContent = 'Half: ' + Math.round(f.bpm / 2); $('smx-tempo-double').textContent = 'Double: ' + Math.round(f.bpm * 2); }
       $('smx-tempo-found').textContent = !f ? '' : !(f.bpm > 0) ? 'No steady beat found in ' + (audio ? 'this take.' : 'these notes.')
         : (Math.abs(f.bpm - song.bpm) / song.bpm < 0.012 ? 'It’s in time: it plays at about ' + Math.round(f.bpm) + ' BPM.' : 'It plays at about ' + Math.round(f.bpm) + ' BPM; the song is ' + song.bpm + '.') + (f.sure < 0.35 ? ' Not a very steady beat, so this is a guess.' : '');
       $('smx-tempo-fit').textContent = 'Fit it to the song (' + song.bpm + ' BPM)';
