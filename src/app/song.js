@@ -216,8 +216,8 @@ export function initSong() {
       $('song-hero').hidden = song.tracks.length > 0 || Boolean(rec);
       scroller.hidden = !song.tracks.length && !rec;
       $('arr-bpm').textContent = String(song.bpm);
-      playBtn.disabled = Boolean(rec) || !song.tracks.some(t => t.regions.length);
-      recBtn.disabled = !rec && playing;
+      playBtn.disabled = !rec && !song.tracks.some(t => t.regions.length);
+      recBtn.disabled = false; // Record works stopped (count-in), playing (records from here) and recording (finishes the take)
       paintRegionTools(); paintRange(); paintInput(); paintSave();
       if (!playing) { timeEl.textContent = barBeat(startAt); pos.textContent = posText(startAt); }
     }
@@ -296,18 +296,40 @@ export function initSong() {
     const blockLabel = (t, r) => t.name + (Math.abs((r.gain ?? 1) - 1) > 0.004 ? ' · ' + Math.round(Math.sqrt(r.gain) * 100) + '%' : '') + (hasMix(r) ? ' · mixed' : '') + (r.semi ? ' · ' + (r.semi > 0 ? '+' : '') + r.semi : '') + (r.tune?.on ? ' · tuned' : '');
     // what's in each block: notes as little bars, audio as a waveform, with the repeats marked
     const peakCache = new Map();
+    // A take's outline: the loudest point of every 64 samples (about 750 a second), so it stays sharp however long the
+    // take is and however far you zoom in. Each pixel then shows the loudest bit under it.
+    const BK = 64;
     function peaks(aid) {
       if (peakCache.has(aid)) return peakCache.get(aid);
       const p = pcms.get(aid); if (!p) return null;
-      const out = new Float32Array(400); for (let i = 0; i < 400; i++) { let pk = 0; for (let j = Math.floor(i * p.length / 400), z = Math.floor((i + 1) * p.length / 400); j < z; j += 8) pk = Math.max(pk, Math.abs(p[j])); out[i] = pk; }
+      const n = Math.ceil(p.length / BK), out = new Float32Array(n);
+      for (let i = 0; i < n; i++) { let pk = 0; for (let j = i * BK, z = Math.min(p.length, j + BK); j < z; j++) { const a = p[j] < 0 ? -p[j] : p[j]; if (a > pk) pk = a; } out[i] = pk; }
       peakCache.set(aid, out); return out;
     }
+    // draw a waveform: x from 0 to w pixels; secAt(x) gives the take's seconds at pixel x; pk/rate: the outline and its points per second
+    function drawWave(g, w, h, top, pk, rate, secAt, gain = 1, xs = 0) {
+      const mid = top + (h - top) / 2, span = h - top - 8, n = pk.length;
+      for (let x = xs; x < w; x++) {
+        let i0 = Math.floor(secAt(x) * rate), i1 = Math.floor(secAt(x + 1) * rate);
+        if (i1 < i0) [i0, i1] = [i1, i0];
+        let a = 0; for (let i = Math.max(0, i0); i <= Math.min(n - 1, Math.max(i0, i1 - 1)); i++) if (pk[i] > a) a = pk[i];
+        const bh = Math.max(1, Math.min(1, a * gain) * span); g.fillRect(x, mid - bh / 2, 1, bh);
+      }
+    }
+    // Each block draws only the part of it that's on screen (and a little either side), redrawn as you scroll: a long
+    // take zoomed far in is far wider than a browser can draw in one go.
     function paintRegions() {
+      const sr = scroller.getBoundingClientRect();
       for (const t of song.tracks) for (const r of t.regions) {
         const box = grid.querySelector('[data-rid="' + r.id + '"]'); if (!box) continue;
         const cv = box.querySelector('canvas'), w = box.clientWidth, h = box.clientHeight; if (!w || !h) continue;
-        const dpr = devicePixelRatio || 1; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
-        const g = cv.getContext('2d'); g.scale(dpr, dpr);
+        const br = box.getBoundingClientRect(), x0 = Math.max(0, Math.floor(sr.left - br.left - 300)), x1 = Math.min(w, Math.ceil(sr.right - br.left + 300));
+        if (x1 <= x0) { cv.width = 0; continue; }
+        if (cv.dataset.x0 === String(x0) && cv.dataset.x1 === String(x1) && cv.dataset.key === r.len + '|' + ppb + '|' + (r.offset || 0) && !cv.dataset.dirty) continue; // already drawn
+        cv.dataset.x0 = String(x0); cv.dataset.x1 = String(x1); cv.dataset.key = r.len + '|' + ppb + '|' + (r.offset || 0);
+        cv.style.left = x0 + 'px'; cv.style.width = (x1 - x0) + 'px'; cv.style.right = 'auto';
+        const dpr = devicePixelRatio || 1; cv.width = Math.round((x1 - x0) * dpr); cv.height = Math.round(h * dpr);
+        const g = cv.getContext('2d'); g.scale(dpr, dpr); g.translate(-x0, 0);
         const col = COLORS[kindOf(t)];
         const P = t.kind === 'notes' ? r.loopLen : takeBeats(r); if (!(P > 0)) continue;
         const off = t.kind === 'notes' ? r.offset || 0 : (r.offset || 0) / spb();
@@ -324,11 +346,13 @@ export function initSong() {
           }
         } else {
           const pk = peaks(r.aid); if (!pk) continue;
-          const mid = 17 + (h - 17) / 2;
-          for (let x = 0; x < w; x++) { const local = ((x / ppb + off) % P + P) % P, a = pk[Math.min(399, Math.floor(local / P * 400))], bh = Math.max(1, a * (h - 24)); g.fillRect(x, mid - bh / 2, 1, bh); }
+          const sp = spb(), rate = r.sr / BK, Psec = P * sp;
+          drawWave(g, x1, h, 17, pk, rate, x => ((((x / ppb + off) * sp) % Psec) + Psec) % Psec, 1, x0); // the take repeats if the block is longer
         }
       }
     }
+
+    { let rq = 0; scroller.addEventListener('scroll', () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; paintRegions(); }); }, { passive: true }); }
 
     /* ---- the volume line: click it to add a point, drag points, double-click one to remove it ---- */
     const autoShown = new Set();
@@ -1123,6 +1147,7 @@ export function initSong() {
       const lead = withCount ? 4 * s : 0;
       origin = c.currentTime + 0.12 + lead - from0; cursor = from0; first = true; playing = true;
       setupStrips(origin);
+      capStart();
       if (withCount) for (let k = 0; k < 4; k++) clickAt(c.currentTime + 0.12 + k * s, k === 0);
       timer = setInterval(tick, 25); tick();
       if (!raf) raf = requestAnimationFrame(draw);
@@ -1157,22 +1182,24 @@ export function initSong() {
         placeHeads(b);
         const x = HEAD() + b * ppb; if ((follow || rec) && x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80; // Follow on (and always while recording): the view pages along
         if (rec && b > gridBeats - 16) { render(); showRecBox(); } // a take running past the end: the timeline grows ahead of it, so the view can keep following
-        if (rec) { const box = $('arr-recbox'); if (box) box.style.width = Math.max(2, (b - rec.from) * ppb) + 'px'; }
+        if (rec) { const box = $('arr-recbox'); if (box) box.style.width = Math.max(2, (b - rec.from) * ppb) + 'px'; paintLive(b); }
+        capHint();
       }
       raf = requestAnimationFrame(draw);
     }
     async function play() { if (busy || playing) return; busy = true; try { await start(false); } finally { busy = false; } }
-    function stop() {
+    function stop(quiet) {
       if (!playing) return;
       const wasRec = Boolean(rec);
       if (rec) finishRec();
+      capEnd(quiet);
       playing = false; clearInterval(timer); timer = 0; Engine.panic('loop');
       paint(); render();
       if (wasRec) revealBeat(startAt); // after a take: back to its start (where the play line is), not left looking at the empty end
     }
     // after an edit while playing: carry on from about where you were, without moving your start marker
-    async function restart() { const b = nowBeat(), keep = startAt; stop(); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
-    playBtn.addEventListener('click', () => (playing ? stop() : play()));
+    async function restart() { const b = nowBeat(), keep = startAt; stop(true); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
+    playBtn.addEventListener('click', () => (rec ? punchOut() : playing ? stop() : play())); // recording: keep the take and play on
     // Follow: off, the view stays where you put it while the song plays; on, it pages along with the play line
     let follow = store.get('songFollow', false) === true;
     const paintFollow = () => { $('arr-follow').setAttribute('aria-pressed', String(follow)); $('arr-follow').textContent = follow ? 'Following' : 'Follow'; };
@@ -1183,7 +1210,7 @@ export function initSong() {
     function paint() {
       const on = playing && !rec;
       playBtn.textContent = on ? '■' : '▶'; playBtn.setAttribute('aria-label', on ? 'Stop' : 'Play the song'); playBtn.setAttribute('aria-pressed', String(on));
-      recBtn.textContent = rec ? '■ Stop recording' : '● Record'; recBtn.setAttribute('aria-pressed', String(Boolean(rec)));
+      recBtn.textContent = rec ? '■ Finish take' : '● Record'; recBtn.setAttribute('aria-pressed', String(Boolean(rec)));
       panel.querySelectorAll('[data-src]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.src === src)); b.disabled = Boolean(rec); });
       document.body.dataset.songKeys = String(src === 'pads' && keysOpen);
       $('song-keys').hidden = src !== 'pads'; $('song-keys').textContent = keysOpen ? 'Hide keys' : 'Show keys';
@@ -1207,9 +1234,33 @@ export function initSong() {
     $('song-keys').addEventListener('click', () => { keysOpen = !keysOpen; paint(); });
     $('song-click').addEventListener('click', () => { clickOn = !clickOn; store.set('songClick', clickOn); paint(); });
     $('hero-rec').addEventListener('click', () => record());
+    /* Enter (● Record) always records: stopped, it counts you in; while the song plays, it starts recording right there
+     * (no stop, no count-in); while recording, it finishes the take and the song plays on. Space while recording does the
+     * same: the take is kept and the song keeps playing, so you hear it straight away. Space again stops. */
+    const counting = () => playing && Engine.ctx() && Engine.ctx().currentTime - origin < from0;
+    function punchOut() {
+      if (!rec) return;
+      if (counting()) { stop(); return; } // still in the count-in: nothing to keep, just stop
+      finishRec(); render(); paint();
+    }
+    async function punchIn() {
+      if (rec || !playing || busy) return;
+      if (src === 'audio' && !Input.connected()) { say('Connect your instrument first (the Connect button beside My instrument), or pick 🎹 Keys & pads.', true); return; }
+      if (src === 'pads' && !keysOpen) { keysOpen = true; autoKeys = true; }
+      capEnd(true); // the safety net steps aside: this is a real take now
+      const kind = src === 'audio' ? 'audio' : 'notes';
+      let t = song.tracks.find(x => x.armed && x.kind === kind);
+      const fresh = !t;
+      if (!t) { t = newTrack(kind); song.tracks.forEach(x => { x.armed = false; }); t.armed = true; }
+      rec = { src, t, fresh, from: Math.max(0, nowBeat()), events: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
+      if (src === 'audio') { Input.capture(true); liveWave(rec); }
+      say('● Recording from ' + barBeatFine(rec.from) + ' · Enter or Space finishes the take; the song keeps playing');
+      render(); paint(); showRecBox();
+    }
     async function record() {
-      if (rec) { stop(); return; }
-      if (busy || playing) return;
+      if (rec) { punchOut(); return; }
+      if (playing) { punchIn(); return; }
+      if (busy) return;
       busy = true; say('');
       try {
         if (src === 'audio' && !Input.connected()) {
@@ -1226,19 +1277,99 @@ export function initSong() {
         const fresh = !t;
         if (!t) { t = newTrack(kind); song.tracks.forEach(x => { x.armed = false; }); t.armed = true; }
         rec = { src, t, fresh, from: startAt, events: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
-        if (src === 'audio') Input.capture(true);
+        if (src === 'audio') { Input.capture(true); liveWave(rec); }
         await start(true);
       } catch (e) { rec = null; Input.capture(false); say(e.message || 'Recording didn’t start.', true); }
       finally { busy = false; }
     }
+    /* ---- the safety net: your instrument is connected and the song plays, but you're not recording (Space plays; Enter
+     * records). It listens anyway, and when you stop, if you played, it offers to keep it as a take. ---- */
+    let cap = null, kept = null, capHeard = 0, capTold = false;
+    function capStart() {
+      kept = null; paintKeep();
+      if (!Input.connected() || rec?.src === 'audio' || cycle) return; // a real take, or a looping section: nothing to catch
+      cap = { pads: Boolean(rec), from: from0 / spb(), origin, lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
+      capHeard = 0; capTold = false;
+      Input.capture(true, 600); // up to the last 10 minutes
+    }
+    function capEnd(quiet) {
+      if (!cap) return; const k = cap; cap = null;
+      const c = Engine.ctx(), endT = c.currentTime - k.origin, fromT = k.from * spb();
+      const pcm = !quiet && endT - fromT > 1 ? Input.take(k.origin + fromT + k.lat, k.origin + endT + k.lat) : null;
+      Input.capture(false);
+      if (!pcm) return;
+      let peak = 0; for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+      if (peak < 0.03) return; // you didn't play (just the room, or hum)
+      // it may be only the end of a long play-through: where it really starts
+      const kept0 = Math.max(0, (endT - pcm.length / c.sampleRate) / spb());
+      const g = Math.min(32, 0.89 / peak); if (g > 1.05 || g < 0.95) for (let i = 0; i < pcm.length; i++) pcm[i] *= g;
+      kept = { pcm, from: Math.max(k.from, kept0), sr: c.sampleRate, secs: pcm.length / c.sampleRate, pads: k.pads };
+      paintKeep();
+    }
+    function paintKeep() {
+      const box = $('song-keep'); box.hidden = !kept;
+      if (kept) $('song-keep-text').textContent = kept.pads
+        ? 'You played your instrument (' + clock(kept.secs) + '), but Record with was set to 🎹 Keys & pads, so it wasn’t recorded. Keep what you played?'
+        : 'You played your instrument (' + clock(kept.secs) + ') while the song only played (Space plays, Enter records). Keep what you played?';
+    }
+    $('song-keep-btn').addEventListener('click', () => {
+      if (!kept) return; const k = kept; kept = null; paintKeep();
+      const t = newTrack('audio'), aid = newAid(); pcms.set(aid, k.pcm); AudioStore.put(aid, k.pcm);
+      const r = { id: newId(), start: k.from, len: k.pcm.length / k.sr / spb(), aid, sr: k.sr, offset: 0, fin: 0, fout: 0, muted: false, gain: 1 };
+      t.regions.push(r); sel = { t, r }; startAt = k.from;
+      say('Kept as a take on “' + t.name + '” · ' + clock(k.secs) + '. Save the song to keep it.');
+      commit(); revealBeat(k.from);
+    });
+    $('song-keep-x').addEventListener('click', () => { kept = null; paintKeep(); });
+    // while it plays: if you're playing your instrument, say once that this isn't recording (and that it's being caught)
+    function capHint() {
+      if (!cap || capTold) return;
+      if (Input.level() > 0.05) capHeard++; else capHeard = Math.max(0, capHeard - 1);
+      if (capHeard > 45) { capTold = true; say(cap.pads ? 'Recording Keys & pads only, not your instrument. Keep going: when you stop, you can keep what you played on it.' : 'Not recording: Space only plays. Keep going: when you stop, you can keep what you played. (Enter records.)'); }
+    }
     function showRecBox() {
       const lane = grid.querySelector('.arr-lane[data-ti="' + song.tracks.indexOf(rec.t) + '"]'); if (!lane) return;
       const b = el('div', 'arr-recbox'); b.id = 'arr-recbox'; b.style.left = rec.from * ppb + 'px'; lane.append(b);
+      if (rec.wave) rec.wave.tiles = []; // a fresh box (after a redraw or zoom): its waveform is drawn again
+    }
+    /* While an audio take records, its waveform draws itself behind the play line, as the sound comes in. It's drawn in
+     * strips 512 px wide, so each frame only the newest strip is redrawn, however long the take gets. */
+    const TILE = 512;
+    function liveWave(r) {
+      const c = Engine.ctx(), sr = c.sampleRate;
+      r.wave = { pk: [], rate: sr / BK, top: 0.05, tiles: [] };
+      const off = Input.onLive(({ t, d }) => {
+        if (rec !== r) { off(); return; }
+        const W = r.wave, s0 = r.from * spb(); // where the take starts, in song seconds
+        for (let j = 0; j < d.length; j += BK) {
+          let a = 0; for (let k = j, z = Math.min(d.length, j + BK); k < z; k++) { const v = d[k] < 0 ? -d[k] : d[k]; if (v > a) a = v; }
+          const sec = t + j / sr - r.lat - origin - s0; if (sec < 0) continue; // the moment this sound belongs to, in the take
+          const i = Math.floor(sec * W.rate); if (i > W.pk.length + W.rate * 5) continue;
+          while (W.pk.length <= i) W.pk.push(0);
+          if (a > W.pk[i]) W.pk[i] = a; if (a > W.top) W.top = a; // the outline grows louder-proof: drawn at the take's own level, like the finished take
+        }
+      });
+      r.waveOff = off;
+    }
+    function paintLive(b) {
+      const r = rec, box = $('arr-recbox'); if (!r || !r.wave || !box) return;
+      const W = r.wave, wPx = Math.max(0, (b - r.from) * ppb), h = box.clientHeight; if (!h) return;
+      const n = Math.ceil(wPx / TILE), sp = spb(), dpr = devicePixelRatio || 1, gain = 0.89 / W.top;
+      for (let i = 0; i < n; i++) {
+        let cv = W.tiles[i];
+        const fresh = !cv;
+        if (!cv) { cv = W.tiles[i] = el('canvas', 'arr-rec-wave'); cv.style.left = i * TILE + 'px'; cv.style.width = TILE + 'px'; cv.width = TILE * dpr; cv.height = Math.round(h * dpr); box.append(cv); }
+        if (!fresh && i < n - 1 && W.tiles[i].dataset.done === String(W.top)) continue; // finished strips stay as they are
+        const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, TILE, h); g.fillStyle = COLORS.audio;
+        const x0 = i * TILE, wDraw = Math.min(TILE, wPx - x0);
+        drawWave(g, wDraw, h, 4, W.pk, W.rate, x => (x0 + x) / ppb * sp, gain);
+        if (i < n - 1) cv.dataset.done = String(W.top);
+      }
     }
     recBtn.addEventListener('click', record);
     let autoKeys = false;
     function finishRec() {
-      const r = rec; rec = null;
+      const r = rec; rec = null; r.waveOff?.();
       if (autoKeys) { autoKeys = false; keysOpen = false; }
       const c = Engine.ctx(), s = spb(), endT = c.currentTime - origin, fromT = r.from * s;
       const drop = () => { if (r.fresh && !r.t.regions.length) song.tracks = song.tracks.filter(x => x !== r.t); persist(); };
@@ -1254,11 +1385,12 @@ export function initSong() {
         region = { id: newId(), start: r.from, len: pcm.length / c.sampleRate / s, aid, sr: c.sampleRate, offset: 0, fin: 0, fout: 0, muted: false, gain: 1 };
       } else {
         for (const [, h] of r.held) h.e.d = +Math.max(0.05, (endT - h.at) / s).toFixed(4);
-        if (!r.events.length) { drop(); say('Nothing recorded: no keys or pads were played.'); return; }
+        if (!r.events.length) { drop(); say('No keys or pads were played' + (Input.connected() ? '. To record your instrument, pick 🎸 My instrument.' : ': nothing recorded.')); return; }
         const len = Math.max(1, Math.ceil((endT - fromT) / s));
         region = { id: newId(), start: r.from, len, loopLen: len, offset: 0, events: r.events, fin: 0, fout: 0, muted: false, gain: 1 };
         if (!r.t.sound) r.t.sound = r.events[0].k;
       }
+      clearSpan([r.t], region.start, region.start + region.len); // like recording over tape: the new take replaces what was under it on this track
       r.t.regions.push(region); sel = { t: r.t, r: region };
       hist.push(base); fut = []; base = snapshot(); dirty = true; persist();
       say('Recorded onto “' + r.t.name + '” · ' + clock(endT - fromT) + '. Save the song to keep it.');
@@ -1302,7 +1434,7 @@ export function initSong() {
       if (mod && k === 'd' && sel) { e.preventDefault(); e.stopImmediatePropagation(); $('rg-dup').click(); return; }
       if (mod && k === 's') { e.preventDefault(); e.stopImmediatePropagation(); if (!saveBtn.disabled) saveBtn.click(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); e.stopImmediatePropagation(); delSel(); return; }
-      if (e.key === ' ' && !mod) { e.preventDefault(); e.stopImmediatePropagation(); document.activeElement?.blur?.(); if (rec) stop(); else playBtn.click(); return; }
+      if (e.key === ' ' && !mod) { e.preventDefault(); e.stopImmediatePropagation(); document.activeElement?.blur?.(); if (rec) punchOut(); else playBtn.click(); return; } // recording: keep the take, keep playing
       if (e.key === 'Enter' && !mod && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); document.activeElement?.blur?.(); if (!recBtn.disabled) recBtn.click(); }
     }, true);
     // some browsers also "press" a focused button when Space comes back up: don't let that undo the Space you just pressed

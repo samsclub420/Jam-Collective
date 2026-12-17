@@ -90,10 +90,10 @@ export const Input = (() => {
       if (!loaded) loaded = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
       await loaded;
       node = new AudioWorkletNode(ctx, 'jam-capture', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
-      node.port.onmessage = e => { if (on) chunks.push(e.data); };
+      node.port.onmessage = e => { if (on) { chunks.push(e.data); for (const f of live) f(e.data); if (keepFor) while (chunks.length > 1 && e.data.t - chunks[0].t > keepFor) chunks.shift(); } };
     } else { // older browsers
       node = ctx.createScriptProcessor(2048, 1, 1);
-      node.onaudioprocess = e => { if (on) chunks.push({ t: ctx.currentTime - 2048 / ctx.sampleRate, d: e.inputBuffer.getChannelData(0).slice(0) }); };
+      node.onaudioprocess = e => { if (on) { const ch = { t: ctx.currentTime - 2048 / ctx.sampleRate, d: e.inputBuffer.getChannelData(0).slice(0) }; chunks.push(ch); for (const f of live) f(ch); } };
     }
     wireTake(); // recorded as 32-bit float, so boosting here can't clip the take
     sink = ctx.createGain(); sink.gain.value = 0; node.connect(sink); sink.connect(ctx.destination); // keeps the capture running
@@ -107,7 +107,11 @@ export const Input = (() => {
     stream = track = src = splitter = pick = boost = node = sink = monitor = analyser = amp = dryG = wetG = sum = tap = null;
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   }
-  function capture(flag) {
+  // keep: only hold on to the last this-many seconds (for listening in the background while a song plays)
+  let keepFor = 0;
+  const live = new Set(); // while capturing: each block of sound as it arrives ({ t: audio clock time, d: samples }), for drawing it live
+  function capture(flag, keep = 0) {
+    keepFor = flag ? keep : 0;
     if (flag) { chunks = []; wireTake(); } else if (on) setTimeout(wireTake, 0);
     on = flag;
     if (node && node.port) node.port.postMessage(flag);
@@ -195,6 +199,7 @@ export const Input = (() => {
   return { connect, disconnect, capture, take, latency, level, setMonitor, devices, setAec, aec: () => aec, setBoost, boost: () => boostDb,
     setChannel, channel: () => channel, channels, wave,
     permission, onPermission: f => permListeners.push(f),
+    onLive: f => { live.add(f); return () => live.delete(f); },
     amp: () => ampOn, setAmp, ampRec: () => ampRec, setAmpRec, ampParams: () => ({ ...ampP }), setAmpParams, ampGate: () => Boolean(amp?.hasGate),
     connected: () => Boolean(stream), monitoring: () => monitorOn, label: () => (track && track.label) || '',
     deviceId: () => track && track.getSettings ? track.getSettings().deviceId : '' };

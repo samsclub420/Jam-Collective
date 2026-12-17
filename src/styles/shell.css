@@ -1721,3 +1721,11 @@ body[data-view="song"] .beat-dots{display:none}
 .arr-grid.pinching .arr-lane,.arr-grid.pinching .arr-ruler,.arr-grid.pinching .arr-marks{will-change:transform}
 .arr-grid.pinching .arr-ph,.arr-grid.pinching .arr-start,.arr-grid.pinching .arr-cursor,.arr-grid.pinching .arr-pin-line{visibility:hidden}
 #notes-grid.pinching{will-change:transform}
+/* Song: keep what you played while it was only playing */
+.song-keep{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 10px;padding:10px 14px;border:1px solid #E2A27E;border-radius:14px;background:rgba(226,162,126,.12);font-size:13.5px;color:var(--text)}
+.song-keep[hidden]{display:none}
+.song-keep span{flex:1 1 260px}
+.song-keep .action{min-height:34px;padding:0 14px}
+/* the take being recorded: its waveform draws itself as you play */
+.arr-recbox{overflow:hidden;background:rgba(226,162,126,.14)}
+.arr-rec-wave{position:absolute;top:0;bottom:0;height:100%;pointer-events:none}
