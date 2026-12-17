@@ -2,6 +2,7 @@ import { $, store } from '../lib/dom.js';
 import { Engine } from '../audio/engine.js';
 import { LoopLibrary } from '../audio/loop-library.js';
 import { app } from './app.js';
+import { stretch } from '../audio/stretch.js';
 
 /* ================= Export: the loop or the song as a WAV file =================
  * Rendered offline (faster than real time) through the same strips, effects and master as playback,
@@ -13,7 +14,7 @@ export function initExport() {
   const dialog = $('export-dialog'), status = $('export-status'), go = $('export-go');
   let what = 'loop', reps = 4, busy = false;
 
-  const tempoOf = l => (l.tracks.some(t => t.kind === 'audio') && l.audioBpm) || l.bpm || 90;
+  const tempoOf = l => l.bpm || l.audioBpm || 90; // the loop's tempo now (recordings are fitted to it, as when it plays)
   // Lay the music out in seconds: [{ start, period, beats, reps, tracks, buffers }]
   function plan(items) {
     const c = Engine.ctx(), out = []; let t = 0.05;
@@ -21,8 +22,11 @@ export function initExport() {
       const rec = it.rec, period = 60 / tempoOf(rec), beats = rec.bars * 4, dur = beats * period * it.reps;
       const buffers = new Map();
       for (const tr of rec.tracks) if (tr.kind === 'audio') {
-        const pcm = it.audio.get(tr.aid);
-        if (pcm instanceof Float32Array && pcm.length) { const b = c.createBuffer(1, pcm.length, tr.sr || c.sampleRate); b.copyToChannel(pcm, 0); buffers.set(tr.aid, b); }
+        let pcm = it.audio.get(tr.aid);
+        if (!(pcm instanceof Float32Array) || !pcm.length) continue;
+        const own = tr.bpm > 0 ? tr.bpm : rec.audioBpm || tempoOf(rec), f = own / tempoOf(rec); // recorded at another tempo: stretched, like playback
+        if (Math.abs(f - 1) >= 0.002) pcm = stretch(pcm, tr.sr || c.sampleRate, f);
+        const b = c.createBuffer(1, pcm.length, tr.sr || c.sampleRate); b.copyToChannel(pcm, 0); buffers.set(tr.aid, b);
       }
       const solo = rec.tracks.some(x => x.solo);
       const pick = rec.tracks.filter(x => !x.muted && (!solo || x.solo));

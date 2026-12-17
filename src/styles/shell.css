@@ -1931,3 +1931,85 @@ body[data-view="song"] .beat-dots{display:none}
 .nv-bar::before{content:"";position:absolute;top:-3px;left:-2px;width:9px;height:9px;border-radius:50%;background:#E9CFA2}
 .nv-bar.sel,.nv-bar.sel::before{background:#F3EFE6;box-shadow:0 0 6px rgba(217,188,140,.6)}
 @media (max-width:899px){ .notes-vel-wrap{height:48px} .notes-dialog.nd[data-role="drums"] .nv-label{width:84px} .nv-label{width:58px} }
+
+/* ===== polish pass ===== */
+/* Song has its own name field: the header's loop name would only confuse there */
+body[data-view="song"] .bar .proj{visibility:hidden}
+.smx-col[hidden]{display:none !important}
+/* Song track header (desktop): name across the top; instrument and the buttons on the left; volume over pan on the right */
+@media (min-width:900px){
+  .arr-head:not(.add){grid-template-columns:minmax(0,1fr) auto !important;grid-template-rows:auto auto auto !important;column-gap:12px;row-gap:4px;padding:7px 12px 7px 14px}
+  .arr-head:not(.add) .arr-head-top{grid-column:1 / -1;grid-row:1}
+  .arr-head:not(.add) .arr-sound{grid-column:1;grid-row:2;max-width:none;padding-left:16px}
+  .arr-head:not(.add) .arr-hbtns{grid-column:1;grid-row:3;gap:4px}
+  .arr-head:not(.add) .arr-sliders{grid-column:2 !important;grid-row:2 / span 2 !important;flex-direction:column;justify-content:center;align-self:center;justify-self:end;gap:6px}
+  .arr-sliders label{justify-content:flex-end;gap:6px}
+  .arr-sliders span{width:26px;text-align:right}
+  .arr-sliders input{width:78px !important}
+  .arr-hb{width:24px;height:24px}
+  .arr-hb.mixb{width:auto;padding:0 7px;font-size:10px}
+}
+/* output meter in the top bar */
+.hdr-meter{display:flex;align-items:center;gap:6px;cursor:pointer;padding:0 4px}
+.hdr-meter small{font:600 9.5px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--quiet)}
+.hm-track{position:relative;width:78px;height:6px;border-radius:3px;background:rgba(243,239,230,.08);overflow:hidden}
+.hm-track i{position:absolute;inset:0;transform-origin:0 50%;transform:scaleX(0);background:linear-gradient(90deg,#6FD1C4 0%,#6FD1C4 70%,#E8C872 84%,#E86A50 96%);background-size:78px 100%}
+.hm-track em{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--text);opacity:.7}
+.hdr-meter b{width:7px;height:7px;border-radius:50%;background:rgba(243,239,230,.12)}
+.hdr-meter b.on{background:#E86A50;box-shadow:0 0 8px #E86A50}
+@media (max-width:899px){ .hdr-meter{display:none} }
+/* ===== polish pass: layout review ===== */
+:root{--ctl-dis:.4}
+/* the Record page's CLIP badge: a solid red pill (another rule with the same class had turned it translucent) */
+#rec-clip.rec-clip{background:var(--rec);border:0;border-radius:999px}
+/* dark ink on record red: white on it was hard to read */
+.song-recbtn,.arr-hb.arm[aria-pressed="true"],.ask-yes-row .danger{color:#1F0C07}
+/* the notes toolbar never re-wraps while you edit (labels change length as you select) */
+#notes-len-label{display:inline-block;min-width:6.5em}
+#notes-del{min-width:92px}
+#ni-tight{min-width:132px}
+#notes-solo{min-width:150px}
+@media (min-width:900px){ .nd-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none} .nd-bar::-webkit-scrollbar{display:none} }
+/* Song toolbar can't push the page sideways */
+.arr-tools{overflow-x:auto;scrollbar-width:none} .arr-tools::-webkit-scrollbar{display:none}
+/* the mouse line and a dragged block stay under the sticky track names */
+.arr-cursor{z-index:5} .arr-rg.dragging{z-index:4}
+.arr-region-tools[hidden]{display:none !important}
+/* readable note names outside the key */
+.notes-dialog.nd .nk{color:#8F8A80}
+/* steady button widths as labels change */
+.studio-bar .studio-save,.song-head .song-savebtn{min-width:78px}
+/* the instrument drawer leaves room for the timeline on short screens */
+@media (min-width:900px){ .drawer{height:clamp(120px,22vh,172px)} }
+.amp-lat{color:var(--quiet)}
+.lv-num{box-shadow:0 0 0 1px rgba(217,188,140,.35)}
+/* focus you can see, everywhere */
+.more-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+summary:focus-visible,[tabindex]:focus-visible,[role="button"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* disabled looks the same everywhere */
+button:disabled,.action:disabled,.lv-big:disabled,.song-round:disabled,.notes-hist:disabled,.arr-hb:disabled{opacity:var(--ctl-dis)}
+/* small close buttons: bigger to hit, same look */
+.nr-x::after,.lv-range-x::after,.arr-cycle-x::after{content:"";position:absolute;inset:-10px}
+@media (pointer:coarse){ .arr-rg-edge{width:16px} }
+/* phones: thumb-sized targets, safe areas, readable labels */
+@media (max-width:899px){
+  :root{--nav-h:calc(67px + env(safe-area-inset-bottom,0px))}
+  .arr-hb{width:30px;height:30px;font-size:11px;min-width:30px}
+  .arr-hb.mixb{width:auto;padding:0 8px}
+  .arr-grip{width:28px;opacity:.85}
+  .close{width:36px;height:36px}
+  .lv-ctrls .action,.lv-ctrls button,.song-round,.song-round.small,.song-src .action,.song-clickbtn,.nd-chip-group .action,.ni-step,.arr-region-tools .action,.rg-fade .action{min-height:34px;min-width:34px}
+  .notes-dialog.nd,.take-notes-dialog.nd{padding:max(calc(env(safe-area-inset-top,0px) + 10px),14px) 10px max(env(safe-area-inset-bottom,0px),10px)}
+  .nd-head{flex-wrap:wrap} .nd-transport{order:-1;width:100%;justify-content:flex-end} .nd-title{flex-wrap:wrap;overflow:visible}
+  .bar{padding-top:max(calc(env(safe-area-inset-top,0px) + 12px),16px)}
+  #loop-status{display:none}
+  #loop-status:not(:empty){display:block;font-size:12px}
+  .arr-sliders span,.looper-view .lv-field>span,.play-bar-label,.nv-label,.nav-btn span{font-size:10.5px}
+  body:has(.sing-live:not([hidden])) .room-saved{bottom:calc(var(--nav-h,64px) + 84px)}
+}
+/* octave: in Mix → Pitch, and in the block tools */
+.smx-octave{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:2px 0 8px}
+.smx-octave .action{min-height:36px;font-weight:600}
+.rg-oct{display:inline-flex;align-items:center;gap:4px;padding:0 4px 0 8px;border-left:1px solid var(--line);margin-left:2px}
+.rg-oct-l{font:600 10.5px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--quiet);margin-right:2px}
+.rg-oct .action{min-width:32px;padding:0 8px}

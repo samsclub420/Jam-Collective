@@ -59,6 +59,7 @@
     <button type="button" id="ro-key" class="readout" title="Change the key and scale"><small>Key</small><b>C minor</b></button>
   </div>
   <div class="bar-tools">
+  <div class="hdr-meter" id="hdr-meter" title="Output level: keep the loudest moments out of the red. The light turns red if it clipped (click to clear)." aria-hidden="true"><small>Out</small><span class="hm-track"><i id="hdr-meter-bar"></i><em id="hdr-meter-peak"></em></span><b id="hdr-clip"></b></div>
   <div class="click-transport">
     <button class="rail-btn" id="metronome" type="button" data-mode="off" aria-haspopup="dialog" aria-label="Metronome, off">
       <svg class="ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l3.5 18h-13zM12 15l5-8M7 15h10"/></svg><span id="click-beat" aria-hidden="true" hidden></span><span id="click-label">Metronome</span>
@@ -250,6 +251,7 @@
           <span class="rg-hint" id="rg-hint">Tap a block to edit it · drag to move · pull an edge to lengthen</span>
           <b id="arr-sel-name"></b>
           <button type="button" id="rg-edit" class="action">Edit notes</button>
+          <span class="rg-oct" role="group" aria-label="Octave"><span class="rg-oct-l">Octave</span><button type="button" id="rg-oct-down" class="action" title="Move the selected blocks an octave down (recordings keep their speed)">↓</button><button type="button" id="rg-oct-up" class="action" title="Move the selected blocks an octave up (recordings keep their speed)">↑</button></span>
           <button type="button" id="rg-lab" class="action" title="Work on these blocks in Make (tighten, edit, record over them), then ↩ Update song puts them back">→ Make</button>
           <button type="button" id="rg-take-notes" class="action" title="The notes you played in this take: see them, move them, or turn them into a notes track">♪ Notes</button>
           <button type="button" id="rg-dup" class="action">Duplicate</button>
@@ -562,6 +564,7 @@
       <button type="button" class="action smx-comp" id="smx-comp" aria-pressed="false">Compressor <small>evens out loud and soft</small></button>
     </div>
     <div class="smx-col smx-pitch"><span class="mx-title">Pitch &amp; voice</span>
+      <div class="smx-octave" role="group" aria-label="Octave"><button type="button" class="action" data-semi="-12" title="The whole thing an octave lower (same speed)">↓ Octave down</button><button type="button" class="action" data-semi="12" title="The whole thing an octave higher (same speed)">Octave up ↑</button></div>
       <div class="smx-row"><span>Pitch<small id="smx-semi-hint">semitones</small></span>
         <div class="smx-steps"><button type="button" class="action" data-semi="-12">−12</button><button type="button" class="action" data-semi="-1">−1</button><b id="smx-semi">0</b><button type="button" class="action" data-semi="1">+1</button><button type="button" class="action" data-semi="12">+12</button></div></div>
       <div id="smx-tune-wrap">

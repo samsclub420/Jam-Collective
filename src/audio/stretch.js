@@ -31,3 +31,20 @@ export function stretch(x, sr, f) {
   for (let i = 0; i < outLen; i++) out[i] = w[i] > 1e-3 ? y[i] / w[i] : 0;
   return out;
 }
+
+/* The same, in the background (a worker), so playback and the screen never wait for it. Short clips (under a second),
+ * or a browser without workers, are done right here. Resolves with the stretched copy; x is left as it was. */
+let worker = null, nextId = 0;
+const waiting = new Map(); // id -> { res, x, sr, f }
+export function stretchAsync(x, sr, f) {
+  if (typeof Worker !== 'function' || x.length < sr) return Promise.resolve(stretch(x, sr, f));
+  if (!worker) {
+    try {
+      worker = new Worker(new URL('./stretch-worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = e => { const w = waiting.get(e.data.id); if (!w) return; waiting.delete(e.data.id); w.res(e.data.out || stretch(w.x, w.sr, w.f)); };
+      worker.onerror = () => { for (const [id, w] of waiting) { waiting.delete(id); w.res(stretch(w.x, w.sr, w.f)); } worker = null; };
+    } catch { worker = null; return Promise.resolve(stretch(x, sr, f)); }
+  }
+  const id = ++nextId;
+  return new Promise(res => { waiting.set(id, { res, x, sr, f }); worker.postMessage({ id, x, sr, f }); });
+}

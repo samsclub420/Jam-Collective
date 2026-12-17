@@ -20,6 +20,11 @@ export function initNotes() {
   const syncKeys = () => { keys.style.transform = 'translateY(' + -scroller.scrollTop + 'px)'; };
   scroller.addEventListener('scroll', syncKeys, { passive: true });
   const title = $('notes-title'), delBtn = $('notes-del'), info = $('notes-info');
+  // Focus stays in this window (on the window itself, not a button): its keys (arrows, D S E, ⌘Z…) keep working, and
+  // a button you clicked isn't pressed again by Space. otherOnTop: another window (the sound picker) is over this one.
+  dialog.tabIndex = -1;
+  const keepFocus = () => { if (dialog.open) dialog.focus({ preventScroll: true }); };
+  const otherOnTop = t => { const d = t?.closest?.('dialog'); return Boolean(d && d !== dialog); };
   let layerId = null, events = [], role = 'synth', sound = '', beats = 8, rows = [], sel = null;
   // Step-by-step undo inside the editor: hist holds earlier versions of the notes, base the version last applied.
   let hist = [], fut = [], base = [];
@@ -385,9 +390,16 @@ export function initNotes() {
   // ext: editing a block of notes in a song instead of a loop track ({ name, events, beats, role, sound, onChange, onClose, toggle, playing, position })
   let ext = null;
   function apply() { if (ext) ext.onChange(copy(events)); else app.looper.setLayerEvents(layerId, copy(events)); paintHist(); }
-  function commit() { hist.push(base); if (hist.length > 80) hist.shift(); fut = []; base = copy(events); apply(); }
-  function undo() { if (!hist.length) return; fut.push(copy(events)); events = hist.pop(); base = copy(events); sel = null; picked.clear(); apply(); syncSound(); render(); }
-  function redo() { if (!fut.length) return; hist.push(copy(events)); events = fut.pop(); base = copy(events); sel = null; picked.clear(); apply(); syncSound(); render(); }
+  // each step remembers the notes and the track's length (so undoing a length change brings the length back too)
+  let baseBeats = 8;
+  function commit() { hist.push({ ev: base, beats: baseBeats }); if (hist.length > 80) hist.shift(); fut = []; base = copy(events); baseBeats = beats; apply(); }
+  function goStep(st) {
+    events = st.ev; base = copy(events); sel = null; picked.clear();
+    if (st.beats !== beats) { beats = st.beats; if (ext) ext.setLength?.(beats); else app.looper.setLayerLength(layerId, beats / 4); measure(); paintTBars(); }
+    baseBeats = beats; apply(); syncSound(); render();
+  }
+  function undo() { if (!hist.length) return; fut.push({ ev: copy(events), beats }); goStep(hist.pop()); }
+  function redo() { if (!fut.length) return; hist.push({ ev: copy(events), beats }); goStep(fut.pop()); }
   function syncSound() { if (events[0] && events[0].k !== sound) { sound = events[0].k; paintInst(); title.textContent = ext ? ext.name : app.looper.layerById(layerId)?.name || soundName(sound); } }
   function paintHist() { $('notes-undo').disabled = !hist.length; $('notes-redo').disabled = !fut.length; }
 
@@ -453,7 +465,8 @@ export function initNotes() {
   window.addEventListener('keydown', ev => {
     if (!dialog.open || !(ev.key === 'Enter' || ev.key === 'Home') || ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat) return;
     const t = ev.target; if (t.closest?.('textarea,select,[contenteditable],input')) return;
-    ev.preventDefault(); ev.stopImmediatePropagation(); document.activeElement?.blur?.(); restartPlay();
+    if (otherOnTop(t)) return; // a window opened over this one (the sound picker…) gets its own keys
+    ev.preventDefault(); ev.stopImmediatePropagation(); keepFocus(); restartPlay();
   }, true);
   dialog.querySelectorAll('.notes-tools button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault())); // clicking doesn't leave focus on a button
   function paintGuidesBtn() { const b = $('notes-guides-btn'); b.hidden = Boolean(ext) && !ext.guides; b.setAttribute('aria-pressed', String(guidesOn)); }
@@ -649,6 +662,7 @@ export function initNotes() {
     end();
   });
   grid.addEventListener('pointercancel', () => { tap = null; end(); }); // the browser took the touch to scroll
+  grid.addEventListener('pointerleave', () => { cursorBeat = null; }); // pasting again lands after the last paste, not on it
   // a new note where you clicked: on the grid, as long as "New notes" says
   function addAt(p) {
     if (!p || p.row < 0) return;
@@ -728,9 +742,9 @@ export function initNotes() {
   window.addEventListener('keydown', ev => {
     if (!dialog.open || ev.key !== ' ' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     const t = ev.target, typing = t.closest?.('textarea,select,[contenteditable]') || (t.matches?.('input') && !/^(range|checkbox|radio|button)$/.test(t.type));
-    if (typing) return;
+    if (typing || otherOnTop(t)) return;
     ev.preventDefault(); ev.stopImmediatePropagation();
-    if (!ev.repeat) { document.activeElement?.blur?.(); $('notes-play').click(); } // and never re-presses the button you clicked last
+    if (!ev.repeat) { keepFocus(); $('notes-play').click(); } // and never re-presses the button you clicked last
   }, true);
   window.addEventListener('keyup', ev => { if (dialog.open && ev.key === ' ' && ev.target.matches?.('button')) ev.preventDefault(); }, true);
   document.addEventListener('keydown', ev => {
@@ -771,7 +785,7 @@ export function initNotes() {
     events = events.filter(e => !copies.some(c => c.n === e.n && Math.abs(c.b - e.b) < 1e-6)); // no doubled notes
     events.push(...copies); events.sort((a, c) => a.b - c.b || a.n - c.n);
     picked = new Set(copies); sel = events.indexOf(copies[0]); // selected, ready to move
-    clip.next = at + clip.span;
+    clip.next = at + clip.span; cursorBeat = null; // ⌘V again: right after this paste (until the mouse moves)
     commit(); render(); reveal(copies[0]);
     info.textContent = 'Pasted ' + copies.length + (copies.length === 1 ? ' note' : ' notes') + ' at bar ' + (Math.floor(at / 4) + 1) + ', beat ' + fmt(at % 4 + 1) + (lost ? ' · ' + lost + ' didn’t fit before the end' : '') + ' · drag them, or ⌘Z';
   }
@@ -859,8 +873,8 @@ export function initNotes() {
     show();
   }
   function show() {
-    hist = []; fut = []; base = copy(events); paintHist(); sel = null; paintInst(); paintTBars();
-    dialog.showModal();
+    hist = []; fut = []; base = copy(events); baseBeats = beats; paintHist(); sel = null; paintInst(); paintTBars();
+    dialog.showModal(); keepFocus();
     zoom = 1; range = null; picked = new Set(); cursorBeat = null; rows = rowsFor(); readGuides(); paintGuidesBtn(); setTool(tool === 'erase' ? 'draw' : tool); measure(); render(); paintPlay();
     if (!raf) raf = requestAnimationFrame(frame);
     // start at the notes: scroll so the lowest-pitched cluster is in view

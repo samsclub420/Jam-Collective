@@ -230,7 +230,9 @@ export function initLibrary() {
       if (lp.busy()) { say('Finish recording first, then save.', true); return; }
       const typed = cleanName(nameIn.value);
       return act(async () => {
-        const s = asNew ? null : lp.saved();
+        // a different name typed for a saved loop: saved as a new loop, and the original is kept (rename it in the Library)
+        const renamed = !asNew && lp.saved() && typed && typed !== lp.saved().name;
+        const s = asNew || renamed ? null : lp.saved();
         const { loop, audio } = await lp.snapshot();
         const now = Date.now();
         const prev = s ? loops.find(x => x.id === s.id) : null;
@@ -244,7 +246,7 @@ export function initLibrary() {
         lp.markSaved(rec);
         nameIn.value = rec.name;
         if (roomName !== null || app.partner?.shared?.()) { roomName = rec.name; $('studio-name').dataset.for = ''; app.partner?.saved?.('loop', rec.name); } // tell your partner
-        say(prev ? 'Saved “' + rec.name + '”.' : 'Saved “' + rec.name + '” to this device.');
+        say(prev ? 'Saved “' + rec.name + '”.' : renamed ? 'Saved as a new loop, “' + rec.name + '”. “' + from.name + '” is kept as it was.' : 'Saved “' + rec.name + '” to this device.');
       });
     }
     // Loading a loop gives its takes new ids in the looper. When a take is the same audio as before, save it under

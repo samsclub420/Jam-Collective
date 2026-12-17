@@ -117,9 +117,10 @@ export function initCompose() {
     const S = STYLES[style];
     const L0 = lp.beats(), prog = pick(PROGRESSIONS[style]), keysId = sound(S.keys), leadId = sound(S.lead);
     lp.batch(() => { // one Generate is one step for Undo
+      const again = added.length > 0; // Generate again: keeps the tempo and length you've set since
       for (const id of added) lp.removeLayerById(id); // Generate again replaces what it wrote last time
       added = [];
-      if (!lp.layers().length) { lp.setBars(4); if (!lp.tempoLocked()) app.metro.set(S.bpm); }
+      if (!lp.layers().length && !again) { lp.setBars(4); if (!lp.tempoLocked()) app.metro.set(S.bpm); }
       const L = lp.layers().length ? L0 : lp.beats(), tracks = [];
       if (parts.drums) tracks.push(drums(style, L, S.kit));
       if (parts.bass) tracks.push(bass(style, L, prog, S.bass));

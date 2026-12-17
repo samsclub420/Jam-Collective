@@ -210,13 +210,16 @@ export function initPads() {
     }
     return null;
   }
+  // the key a pad is on, whatever Shift does to it ('1' stays '1', not '!')
+  const keyOf = e => (/^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : /^Digit\d$/.test(e.code) ? e.code.slice(5) : e.key.toLowerCase());
   document.addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input,select,dialog')) return;
+    if (document.querySelector('dialog[open]')) return; // a window is open (notes, mixer…): its keys are its own
     if (e.target.closest?.('.pad') && (e.key === ' ' || e.key === 'Enter')) return; // a focused pad plays itself
     if (app.role === 'synth' && app.typing?.has(e.code)) { // Keys and Bass: the keyboard is a piano; hold ⇧ for an octave up (− and = move everything)
       e.preventDefault(); if (!e.repeat) { Engine.unlock(); app.typing.on(e.code, e.shiftKey); } return;
     }
-    const k = app.role === 'drums' ? KEYS.indexOf(e.key.toLowerCase()) : -1; // Drums: the 4×4 pads
+    const k = app.role === 'drums' ? KEYS.indexOf(keyOf(e)) : -1; // Drums: the 4×4 pads
     if (k >= 0 && !e.shiftKey) {
       e.preventDefault();
       if (!e.repeat) { Engine.unlock(); press(order[k], 'kb' + k); }
@@ -233,8 +236,9 @@ export function initPads() {
   });
   document.addEventListener('keyup', e => {
     if (app.typing?.has(e.code)) app.typing.off(e.code);
-    const k = KEYS.indexOf(e.key.toLowerCase()); if (k >= 0) release('kb' + k);
+    const k = KEYS.indexOf(keyOf(e)); if (k >= 0) release('kb' + k);
   });
+  window.addEventListener('blur', () => { for (let k = 0; k < KEYS.length; k++) release('kb' + k); }); // ⌘-Tab away: nothing stays held
 
   /* ---- tuning ---- */
   function noteAt(i, oct) {

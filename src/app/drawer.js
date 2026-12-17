@@ -43,7 +43,7 @@ export function initDrawer() {
   function on(id, n, el) {
     const s = app.currentSound(), role = app.role, k = s.id;
     if (role !== 'drums') n = snap(n);
-    const key = 'drawer' + n;
+    const key = 'drawer' + id; // per finger / key: two keys that land on the same note (stay in key) are two notes
     if (held.has(id)) off(id);
     Engine.unlock();
     if (role === 'drums') Engine.drumOn(k, n, 105); else Engine.synthOn(k, n, 105);
@@ -70,7 +70,7 @@ export function initDrawer() {
     held.delete(id); if (!heldHere(h.n) && !noteTimers.has(h.n)) light(h.n, false); // a loop note still sounding keeps it lit
     app.padHold?.(h.role, h.n, false);
     app.looper?.noteOff(h.key); app.song?.noteOff(h.key);
-    if (h.role !== 'drums') { Engine.synthOff(h.n); app.partner?.note('off', h.role, h.k, h.n); }
+    if (h.role !== 'drums' && !heldHere(h.n)) { Engine.synthOff(h.n); app.partner?.note('off', h.role, h.k, h.n); } // still held by another key: keeps sounding
   }
   function bind(el, n) {
     el.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch {} on(e.pointerId, n, el); });

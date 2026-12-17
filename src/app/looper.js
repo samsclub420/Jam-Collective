@@ -4,7 +4,7 @@ import { AudioStore } from '../audio/audio-store.js';
 import { Click } from '../audio/click.js';
 import { Engine } from '../audio/engine.js';
 import { levelTake } from '../audio/level.js';
-import { stretch } from '../audio/stretch.js';
+import { stretch, stretchAsync } from '../audio/stretch.js';
 import { Input } from '../audio/input.js';
 import { toNotes, keyOf } from '../audio/pitch.js';
 import { app } from './app.js';
@@ -81,7 +81,7 @@ export function initLooper() {
     const past = [], future = [];
     let replaying = false;
     const copyLayer = l => ({ ...l, events: l.events.map(e => ({ ...e })), mix: { ...l.mix }, live: null, stripped: false, src: l.src || l });
-    const snap = () => ({ bars, recBars, quant, audioBpm, layers: layers.map(copyLayer) });
+    const snap = () => ({ bars, recBars, quant, audioBpm, saved, layers: layers.map(copyLayer) }); // saved: which library loop this is (undo past an Open must not save over it)
     let batching = 0;
     function remember() {
       if (replaying || batching) return;
@@ -93,6 +93,7 @@ export function initLooper() {
       for (const l of layers) stopAudio(l);
       Engine.panic('loop-notes');
       bars = state.bars; recBars = state.recBars || state.bars; quant = state.quant; audioBpm = state.audioBpm;
+      if ('saved' in state) saved = state.saved;
       layers = state.layers.map(c => {
         const l = copyLayer(c); l.src = c.src; l.buf = null; l.peaks = null;
         if (l.kind === 'audio') {
@@ -195,7 +196,9 @@ export function initLooper() {
         period = p; origin = c.currentTime - pos * period;
         if (syncAt !== null) syncAt = Date.now() + (origin - c.currentTime) * 1000;
         Engine.setDelayTime(period * 0.75); // delay repeats on a dotted eighth
-        for (const l of layers) if (l.kind === 'audio' && l.live) stopAudio(l); // recordings pick up again just below, fitted to the new tempo
+        // recordings: fitted to the new tempo in the background; each keeps playing until its new version is ready,
+        // then picks up from the same spot (so nothing stutters while it's worked out)
+        for (const l of layers) if (l.kind === 'audio' && l.pcm) refit(l);
       }
       const nowBeat = (c.currentTime - origin) / period;
       if (state === 'count' && nowBeat >= 0) { state = firstTake ? 'record' : 'play'; update(); }
@@ -722,7 +725,7 @@ export function initLooper() {
       }
       if (!out.length) {
         const p = document.createElement('p'); p.className = 'lv-empty';
-        p.textContent = 'No tracks yet. Tap ● Record, then play pads or your keyboard, or tap ● Audio to record your guitar. Each take becomes a track here.';
+        p.textContent = 'No tracks yet. Press ● Record (or Enter) and play the pads or your keyboard. To record your guitar or voice, turn on 🎸 My instrument first. Each take becomes a track here.';
         out.push(p);
       }
       box.replaceChildren(...out);
@@ -785,6 +788,19 @@ export function initLooper() {
         l.fit = { tempo, pcm: l.pcm, buf: b };
       }
       return l.fit.buf;
+    }
+    function refit(l) {
+      const c = ctx(), tempo = loopTempo(), own = l.bpm > 0 ? l.bpm : tempo, f = own / tempo;
+      if (Math.abs(f - 1) < 0.002 || (l.fit && l.fit.tempo === tempo && l.fit.pcm === l.pcm)) { if (l.live) stopAudio(l); return; }
+      if (l.fitting === tempo) return; l.fitting = tempo;
+      const pcm = l.pcm, sr = l.sr || c.sampleRate;
+      stretchAsync(pcm, sr, f).then(out => {
+        if (l.fitting === tempo) l.fitting = null;
+        if (loopTempo() !== tempo || l.pcm !== pcm || !layers.includes(l)) return; // the tempo moved on meanwhile
+        const b = c.createBuffer(1, out.length, sr); b.copyToChannel(out, 0);
+        l.fit = { tempo, pcm, buf: b };
+        if (l.live) stopAudio(l); // the scheduler starts it again right away, fitted
+      });
     }
     function startAudio(l, t) {
       const c = ctx(); if (!c || !l.pcm) return null;
@@ -1084,7 +1100,7 @@ export function initLooper() {
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
       else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
     });
-    $('loop-clear').addEventListener('click', async () => { if (!layers.length || await askYes('Clear all ' + layers.length + ' tracks? This can’t be undone.', { yes: 'Clear', danger: true })) clear(); });
+    $('loop-clear').addEventListener('click', async () => { if (!layers.length || await askYes('Clear all ' + layers.length + ' tracks? (⌘Z brings them back.)', { yes: 'Clear', danger: true })) clear(); });
     document.querySelectorAll('[data-pbars]').forEach(b => b.addEventListener('click', () => {
       const n = +b.dataset.pbars; if (!okBars(n) || busy()) return;
       const was = bars; recBars = n; fit(); persist(bars !== was); update(); // only a change to the loop's length is an edit
@@ -1115,8 +1131,13 @@ export function initLooper() {
           const prev = range; range = { a: lo, b: Math.min(len(), hi) }; paintRuler(); range = prev; mkDrag.r = { a: lo, b: Math.min(len(), hi) };
           return;
         }
-        if (ev.pointerType === 'touch' || state !== 'stopped' || ev.target.closest('button,input,select')) return;
-        mkCursor = fine(beatAt(ev.clientX)); drawView();
+        // (hovering no longer moves where Play starts: only a click on the ruler does, and Home goes back to bar 1)
+      });
+      document.addEventListener('keydown', ev => {
+        if (ev.key !== 'Home' || !app.View.is('looper') || document.querySelector('dialog[open]') || ev.target.closest?.('input,select,textarea')) return;
+        ev.preventDefault(); mkCursor = null; if (range) applyRange(null);
+        if (state === 'play' && !overdub && !arec) { halt(); run(false, 0); state = 'play'; update(); }
+        drawView(); paintRuler(); $('room-notice').textContent = 'Back to bar 1';
       });
       rul.addEventListener('pointerdown', ev => {
         if (ev.button !== 0 || busy()) return;
@@ -1153,7 +1174,8 @@ export function initLooper() {
     dialog.querySelectorAll('[data-quant]').forEach(b => b.addEventListener('click', () => { quant = +b.dataset.quant; persist(); update(); }));
     dialog.querySelectorAll('[data-click]').forEach(b => b.addEventListener('click', () => setClick(b.dataset.click === '1')));
     function setClick(on) { clickOn = Boolean(on); persist(false); update(); app.metro?.paint?.(); } // the one click setting (the Metronome button too)
-    document.addEventListener('visibilitychange', () => { if (document.hidden && state !== 'stopped') stop(); });
+    // another tab: playing stops, but a take that's recording carries on (switching to read a chord chart mustn't lose it)
+    document.addEventListener('visibilitychange', () => { if (document.hidden && state !== 'stopped' && !recBusy()) stop(); });
 
     /* ---- saved loops: copy the loop out to the library, and back in ---- */
     const busy = () => state === 'record' || state === 'count' || overdub || odAt !== null || Boolean(arec);
@@ -1272,7 +1294,7 @@ export function initLooper() {
         if (save) persist();
       },
       channelOf: l => chOf(l), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
-      tempoLocked: () => Boolean(arec), // only while an audio take records
+      tempoLocked: () => recBusy(), // while anything records (a take's timing is set when it starts)
       audition(id, only = true) {
         if (audition === id && (id == null || auditionOnly === only)) return;
         const was = new Set(layers.filter(audible).map(l => l.id));

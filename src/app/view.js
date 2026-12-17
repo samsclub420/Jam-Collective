@@ -1,5 +1,6 @@
 import { $ } from '../lib/dom.js';
 import { app } from './app.js';
+import { Engine } from '../audio/engine.js';
 
 export function initView() {
   /* ---- Four places in the navigation: Make (the loop), Song, Play (the instrument), Library ----
@@ -50,6 +51,23 @@ export function initView() {
     // the More menu closes when you click elsewhere
     document.addEventListener('click', e => { const m = $('make-more'); if (m.open && !m.contains(e.target)) m.removeAttribute('open'); });
     $('make-more').addEventListener('click', e => { if (e.target.closest('.more-item')) $('make-more').removeAttribute('open'); });
+    // the output meter in the top bar: level (fast up, slow down), a peak line that holds, and a clip light
+    {
+      const bar = $('hdr-meter-bar'), pk = $('hdr-meter-peak'), clip = $('hdr-clip'); let lv = 0, hold = 0, holdT = 0, clipT = 0;
+      const pos = a => Math.max(0, Math.min(1, (20 * Math.log10(Math.max(a, 1e-5)) + 48) / 48)); // −48 dB … 0 dB
+      $('hdr-meter').addEventListener('click', () => { clipT = 0; clip.classList.remove('on'); });
+      const tick = () => {
+        requestAnimationFrame(tick);
+        if (document.hidden) return;
+        const a = Engine.masterLevel?.() ?? 0, x = pos(a), now = performance.now();
+        lv = x > lv ? x : lv * 0.92 + x * 0.08;
+        if (x >= hold || now - holdT > 1200) { hold = x; holdT = now; }
+        if (a >= 0.98) { clipT = now; clip.classList.add('on'); } else if (clipT && now - clipT > 3000) { clipT = 0; clip.classList.remove('on'); }
+        bar.style.transform = 'scaleX(' + lv.toFixed(3) + ')'; pk.style.left = (hold * 100).toFixed(1) + '%';
+        bar.dataset.hot = lv > 0.94 ? '2' : lv > 0.82 ? '1' : '0';
+      };
+      requestAnimationFrame(tick);
+    }
     return { show, is: v => cur === v, current: () => cur };
   })();
 }

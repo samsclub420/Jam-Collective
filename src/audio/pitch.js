@@ -1,3 +1,4 @@
+import { stretch } from './stretch.js';
 /* ================= Pitch: shifting and auto-tune for recorded audio =================
  * Works on a take's samples (Float32Array, mono) and returns new samples of the same length, so timing never moves.
  *   detect()  — the pitch every few milliseconds (YIN on a 4×-decimated copy: fast enough for minutes of audio)
@@ -96,6 +97,8 @@ function grains(pcm, sr, ratioAt) {
 // edits: [{ a, b (seconds), d (semitones) }]: move single notes of the take up or down
 export function process(pcm, sr, { semi = 0, tune = null, edits = null } = {}) {
   if (!semi && !tune && !(edits && edits.length)) return pcm;
+  if (!tune && !(edits && edits.length)) return transpose(pcm, sr, semi); // a plain shift (octaves, semitones): the clean way
+
   const f0 = detect(pcm, sr), frames = f0.length, corr = new Float32Array(frames);
   if (tune) {
     const pcs = new Set(tune.scale.map(i => (i + tune.key) % 12));
@@ -229,4 +232,23 @@ export function keyOf(notes) {
   let best = null;
   for (let k = 0; k < 12; k++) for (const [mode, p] of [['major', MAJ], ['minor', MIN]]) { const r = corr(p, k); if (!best || r > best.r) best = { key: k, mode, r }; }
   return best;
+}
+
+/* A whole take up or down by semitones (an octave = 12), at the same speed: read it faster or slower (that moves the
+ * pitch, and the length with it), then stretch it back to its own length. Clean even over big jumps, where the
+ * per-note shifter above (made for small corrections) breaks down. Going up, what would go above the top of what a
+ * file can hold is filtered out first, so it doesn't fold back down as a whistle. */
+export function transpose(pcm, sr, semi) {
+  const r = Math.pow(2, semi / 12); if (Math.abs(r - 1) < 1e-4) return pcm;
+  let x = pcm;
+  if (r > 1) { // low-pass below the new top (a few gentle passes)
+    const fc = Math.min(0.45, 0.45 / r) * sr, a = Math.exp(-2 * Math.PI * fc / sr);
+    x = new Float32Array(pcm);
+    for (let pass = 0; pass < 4; pass++) { let y = 0; for (let i = 0; i < x.length; i++) { y = (1 - a) * x[i] + a * y; x[i] = y; } let z = 0; for (let i = x.length - 1; i >= 0; i--) { z = (1 - a) * x[i] + a * z; x[i] = z; } }
+  }
+  const n = Math.max(1, Math.floor(x.length / r)), y = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const p = i * r, i0 = Math.floor(p), fr = p - i0; y[i] = (x[i0] ?? 0) * (1 - fr) + (x[i0 + 1] ?? 0) * fr; }
+  const out = stretch(y, sr, pcm.length / n);
+  if (out.length === pcm.length) return out;
+  const z = new Float32Array(pcm.length); z.set(out.subarray(0, Math.min(out.length, pcm.length))); return z; // exactly its own length
 }
