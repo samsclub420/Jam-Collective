@@ -1790,6 +1790,7 @@ export function initSong() {
     function settleBpm() {
       const was = bpmFrom ?? song.bpm, b = song.bpm; bpmFrom = null; if (was === b) return;
       if (playing) setupStrips(origin); // volume lines and fades follow the new tempo too
+      prune();
       hist.push(base); if (hist.length > 80) hist.shift(); fut = []; base = snapshot(); dirty = true; persist(); render();
       const own = song.tracks.flatMap(t => t.regions).filter(r => (r.events ? r.q > 0 && Math.abs(r.q - 1) > 1e-3 : Math.abs((r.play > 0 ? r.play : r.bpm > 0 ? r.bpm : song.bpm) - tbpm(r)) > 0.05)).length; // tracks not in time with it
       say('Song tempo ' + b + ' BPM (' + (b > was ? 'faster' : 'slower') + '): every track moves with it' + (own ? ', and the ' + (own === 1 ? 'one' : own) + ' with ' + (own === 1 ? 'its' : 'their') + ' own tempo keep' + (own === 1 ? 's' : '') + ' the same difference.' : '.'));
