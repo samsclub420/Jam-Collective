@@ -114,7 +114,7 @@
       <button type="button" id="studio-new" class="action studio-new" title="Start a fresh, empty loop">＋ New loop</button>
       <span class="studio-sum" id="studio-sum"></span>
       <div class="studio-actions">
-        <button type="button" id="add-to-song" class="action add-to-song" title="Save this loop and add it to your song as the next part">＋ Add to song</button>
+        <button type="button" id="add-to-song" class="action add-to-song" title="Copy this loop into your song as the next part (no need to save it)">＋ Add to song</button>
         <button type="button" id="compose-open" class="action compose-btn">✦ Compose</button>
         <details class="more-menu" id="make-more">
           <summary class="action">More ▾</summary>
@@ -233,7 +233,7 @@
         <button type="button" id="arr-range-btn" class="action" aria-pressed="false" title="Drag across a track to pick a stretch of it (or hold Shift and drag)">⬚ Select section</button>
         <button type="button" id="arr-split" class="action" title="Cut blocks in two at the play line (⌘T). ⌘-click a block to cut it right where you click.">✂ Split</button>
         <button type="button" id="arr-paste" class="action" title="Paste at the play line (⌘V)" hidden>Paste</button>
-        <button type="button" id="arr-pin-add" class="action" title="Put a reminder mark at the play line (or press M: at the mouse line). Lines and edits stick to marks; hold Shift to move freely.">⚑ Mark</button>
+        <button type="button" id="arr-pin-add" class="action" title="Drop a mark at the play line (or press M: at the mouse line). Double-click a mark to label it. Lines and edits stick to marks; hold Shift to move freely.">⚑ Mark</button>
         <div class="arr-region-tools arr-range-tools" id="arr-range-tools" data-on="false">
           <b id="arr-range-name"></b>
           <button type="button" id="rs-cut" class="action" title="⌘X">Cut</button>
@@ -650,9 +650,9 @@
     </div>
   </div>
   <p class="note-small notes-help">Click to add a note; drag across empty space to select several (⇧-click adds one, ⌘A all). Drag notes to move them, either end to change length. Fine-tune with the boxes above or the arrow keys: ← → move, ⇧← ⇧→ length, ↑ ↓ pitch. Drag along the strip on top to loop just that part.</p>
-  <div class="notes-scroll" id="notes-scroll">
-    <div class="notes-keys" id="notes-keys"></div>
-    <div class="notes-grid" id="notes-grid"></div>
+  <div class="notes-pane">
+    <div class="notes-keys-wrap"><div class="notes-keys" id="notes-keys"></div></div>
+    <div class="notes-scroll" id="notes-scroll"><div class="notes-grid" id="notes-grid"></div></div>
   </div>
 </dialog>
 
@@ -789,13 +789,14 @@
     <span class="keys-group">Song: editing</span>
     <kbd>⌘ T</kbd><span>Split: cut blocks in two at the play line</span>
     <kbd>⌘ click</kbd><span>Cut a block right where you click</span>
-    <kbd>M</kbd><span>Put a reminder mark at the mouse line (⚑ Mark: at the play line)</span>
+    <kbd>M</kbd><span>Drop a mark at the mouse line (⚑ Mark: at the play line). Double-click a mark to label it</span>
     <kbd>⌘ C  ⌘ X</kbd><span>Copy or cut the selected block, or the marked section</span>
     <kbd>⌘ V</kbd><span>Paste at the mouse line (again: the next copy right after)</span>
     <kbd>Delete</kbd><span>Delete the selected block, or what's in the marked section</span>
     <kbd>⌘ D</kbd><span>Duplicate the selected block</span>
     <kbd>Esc</kbd><span>Stop looping the marked section</span>
     <kbd>Drag the ruler</kbd><span>Mark a section on every track (it loops)</span>
+    <kbd>Double-click Sections</kbd><span>Name a section there (double-click a name: rename or remove it; a click just moves the play line)</span>
     <kbd>Drag empty space</kbd><span>A box: select every block it touches (click empty space: the play line goes there)</span>
     <kbd>⇧ click a block</kbd><span>Add it to the selection, or take it out</span>
     <kbd>⌘ A</kbd><span>Select every block; drag one to move them all</span>

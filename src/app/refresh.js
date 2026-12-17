@@ -1,4 +1,5 @@
 import { $, store } from '../lib/dom.js';
+import { askYes } from '../lib/ask.js';
 import { Engine } from '../audio/engine.js';
 import { app } from './app.js';
 
@@ -7,9 +8,9 @@ import { app } from './app.js';
  * speakers or headphones), and everything you were doing is kept (the loop, the song and settings are saved as you go).
  * The warning: some outputs (Bluetooth headphones and speakers above all) hold the sound back by a large part of a second. */
 export function initRefresh() {
-  function refresh() {
+  async function refresh() {
     const lp = app.looper;
-    if (lp?.busy?.() && !confirm('You’re recording. Refresh anyway? The take in progress will be lost.')) return;
+    if (lp?.busy?.() && !(await askYes('You’re recording. Refresh anyway? The take in progress will be lost.', { yes: 'Refresh' }))) return;
     try { if (lp && lp.state() !== 'stopped') lp.togglePlay(); } catch {}
     location.reload();
   }

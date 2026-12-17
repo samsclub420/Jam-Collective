@@ -1,8 +1,10 @@
 import { $, store } from '../lib/dom.js';
+import { askYes } from '../lib/ask.js';
 import { AudioStore } from '../audio/audio-store.js';
 import { Click } from '../audio/click.js';
 import { Engine } from '../audio/engine.js';
 import { levelTake } from '../audio/level.js';
+import { stretch } from '../audio/stretch.js';
 import { Input } from '../audio/input.js';
 import { toNotes, keyOf } from '../audio/pitch.js';
 import { app } from './app.js';
@@ -41,7 +43,9 @@ export function initLooper() {
     const chOf = l => 'L' + l.id; // the track's channel strip in the engine
     function strip(l) { if (!l.stripped) { Engine.setStrip(chOf(l), l.mix); l.stripped = Boolean(Engine.ctx()); } }
     const volOf = l => Number.isFinite(l.vol) ? Math.max(0, Math.min(1, l.vol)) : 1;
-    let audioBpm = Number.isFinite(stored.audioBpm) && stored.audioBpm > 0 ? stored.audioBpm : null; // audio can't stretch, so it holds the tempo
+    // audioBpm: the tempo of the loop's first recording (kept for older saved loops). Each recording now remembers its own
+    // tempo (l.bpm) and is time-stretched to whatever the loop's tempo is, so the tempo is never locked.
+    let audioBpm = Number.isFinite(stored.audioBpm) && stored.audioBpm > 0 ? stored.audioBpm : null;
     let layers = Array.isArray(stored.layers) ? stored.layers
       .map(l => {
         const x = Array.isArray(l) ? makeLayer(l.filter(okEvent))
@@ -50,6 +54,7 @@ export function initLooper() {
         if (x && l.solo === true) x.solo = true;
         if (x && typeof l.sid === 'string') x.sid = l.sid;
         if (x) x.bars = okBars(l.bars) ? l.bars : bars;
+        if (x && x.kind === 'audio') x.bpm = +l.bpm > 0 ? +l.bpm : audioBpm || 0; // the tempo it was recorded at
         return x;
       })
       .filter(l => l && (l.kind === 'audio' || l.events.length)) : [];
@@ -101,11 +106,11 @@ export function initLooper() {
     const persist = (changed = true) => {
       if (changed) { dirty = true; remember(); }
       store.set('loop', { bars, recBars, quant, click: clickOn, audioBpm, saved, dirty,
-        layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', sid: l.sid, aid: l.aid, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr, mix: l.mix, bars: lenOf(l) / 4 } : { sid: l.sid, muted: l.muted, solo: l.solo, vol: l.vol, events: l.events, mix: l.mix, bars: lenOf(l) / 4 }) });
+        layers: layers.map(l => l.kind === 'audio' ? { kind: 'audio', sid: l.sid, aid: l.aid, bpm: l.bpm || audioBpm || 0, name: l.name, muted: l.muted, solo: l.solo, vol: l.vol, sr: l.sr, mix: l.mix, bars: lenOf(l) / 4 } : { sid: l.sid, muted: l.muted, solo: l.solo, vol: l.vol, events: l.events, mix: l.mix, bars: lenOf(l) / 4 }) });
       app.library?.refresh();
       if (!applyingRemote) app.partner?.loopChanged?.(); // in a room: your partner gets the change
     };
-    const loopTempo = () => audioBpm || app.metro.tempo();
+    const loopTempo = () => app.metro.tempo(); // recordings follow it (stretched), so nothing holds it
     let applyingRemote = false, remoteTransport = false, known = new Set(), keepMine = false; // known: the tracks your partner has seen
     let odAt = null; // an overdub waiting for its count-in: when it starts (audio clock)
     let takeFrom = null, takeTo = null; // the take being recorded over the loop: from its bar 1 to the end of its bars, then it stops by itself
@@ -186,6 +191,7 @@ export function initLooper() {
         period = p; origin = c.currentTime - pos * period;
         if (syncAt !== null) syncAt = Date.now() + (origin - c.currentTime) * 1000;
         Engine.setDelayTime(period * 0.75); // delay repeats on a dotted eighth
+        for (const l of layers) if (l.kind === 'audio' && l.live) stopAudio(l); // recordings pick up again just below, fitted to the new tempo
       }
       const nowBeat = (c.currentTime - origin) / period;
       if (state === 'count' && nowBeat >= 0) { state = firstTake ? 'record' : 'play'; update(); }
@@ -447,7 +453,7 @@ export function initLooper() {
         b.title = 'Record ' + b.dataset.pbars + (b.dataset.pbars === '1' ? ' bar' : ' bars') + (has ? ' next. Your tracks keep their own length.' : '');
       });
       dialog.querySelectorAll('[data-click]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.click === '1') === clickOn)));
-      $('loop-status').textContent = has ? 'Next recording: ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Each track keeps its own length and repeats to fill the ' + bars + '-bar loop.' + (audioBpm ? ' Tempo is locked to your recorded audio.' : '')
+      $('loop-status').textContent = has ? 'Next recording: ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Each track keeps its own length and repeats to fill the ' + bars + '-bar loop.' + (layers.some(l => l.kind === 'audio') ? ' Recordings follow the tempo.' : '')
         : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. Or record your instrument with ● Audio.';
       $('studio-sum').textContent = has ? layers.length + (layers.length === 1 ? ' track' : ' tracks') + ' · ' + bars + (bars === 1 ? ' bar' : ' bars') + ' · ' + loopTempo() + ' BPM' : '';
       const conn = Input.connected(), ab = $('loop-audio'), ir = $('input-rec');
@@ -752,14 +758,24 @@ export function initLooper() {
 
     /* ---- audio layers: record one full loop from the input, then it repeats with the rest ---- */
     // Each audio layer runs as one looping sound locked to the loop's bar 1. It only starts or stops; it never restarts.
+    function bufOfLayer(l) {
+      const c = ctx(), tempo = loopTempo(), own = l.bpm > 0 ? l.bpm : tempo, f = own / tempo;
+      if (!l.buf) { l.buf = c.createBuffer(1, l.pcm.length, l.sr || c.sampleRate); l.buf.copyToChannel(l.pcm, 0); }
+      if (Math.abs(f - 1) < 0.002) return l.buf;
+      if (!l.fit || l.fit.tempo !== tempo || l.fit.pcm !== l.pcm) { // fitted once per tempo, from the original (kept)
+        const out = stretch(l.pcm, l.sr || c.sampleRate, f), b = c.createBuffer(1, out.length, l.sr || c.sampleRate); b.copyToChannel(out, 0);
+        l.fit = { tempo, pcm: l.pcm, buf: b };
+      }
+      return l.fit.buf;
+    }
     function startAudio(l, t) {
       const c = ctx(); if (!c || !l.pcm) return null;
-      if (!l.buf) { l.buf = c.createBuffer(1, l.pcm.length, l.sr || c.sampleRate); l.buf.copyToChannel(l.pcm, 0); }
+      const buf = bufOfLayer(l);
       const T = lenOf(l), pos = loopBeat((t - origin) / period), offset = Math.max(0, (pos % T) * period); // a shorter take repeats
       strip(l);
       const ra = range ? range.a % T : 0, rb = range ? ra + (range.b - range.a) : 0;
-      const v = range && rb <= T + 1e-6 ? Engine.bufferAt(l.buf, t, offset, false, true, volOf(l), chOf(l), ra * period, rb * period)
-        : Engine.bufferAt(l.buf, t, offset, false, true, volOf(l), chOf(l));
+      const v = range && rb <= T + 1e-6 ? Engine.bufferAt(buf, t, offset, false, true, volOf(l), chOf(l), ra * period, rb * period)
+        : Engine.bufferAt(buf, t, offset, false, true, volOf(l), chOf(l));
       cuePartner(l, t, offset);
       return v;
     }
@@ -889,9 +905,10 @@ export function initLooper() {
       levelTake(pcm, Engine.ctx().sampleRate);
       if (!audioBpm) audioBpm = a.bpm;
       const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const takeBpm = a.bpm;
       const kind = app.record?.kind() || 'Audio', same = layers.filter(x => x.kind === 'audio' && x.name.startsWith(kind)).length;
       const l = audioLayer(aid, kind + ' ' + (same + 1), false, ctx().sampleRate, pcm);
-      l.bars = a.bars || recBars;
+      l.bars = a.bars || recBars; l.bpm = takeBpm;
       layers.push(l); fit(); AudioStore.put(aid, pcm); persist();
       app.partner?.audioShare(l); // the scheduler starts it within 25 ms, at the right spot in the loop
       update();
@@ -1041,7 +1058,7 @@ export function initLooper() {
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
       else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
     });
-    $('loop-clear').addEventListener('click', () => { if (!layers.length || confirm('Clear all ' + layers.length + ' tracks? This can’t be undone.')) clear(); });
+    $('loop-clear').addEventListener('click', async () => { if (!layers.length || await askYes('Clear all ' + layers.length + ' tracks? This can’t be undone.', { yes: 'Clear', danger: true })) clear(); });
     document.querySelectorAll('[data-pbars]').forEach(b => b.addEventListener('click', () => {
       const n = +b.dataset.pbars; if (!okBars(n) || busy()) return;
       const was = bars; recBars = n; fit(); persist(bars !== was); update(); // only a change to the loop's length is an edit
@@ -1122,7 +1139,7 @@ export function initLooper() {
           const pcm = l.pcm || await AudioStore.get(l.aid);
           if (!(pcm instanceof Float32Array) || !pcm.length) throw new Error('“' + l.name + '” hasn’t finished loading. Try again in a moment.');
           audio.set(l.aid, pcm);
-          tracks.push({ kind: 'audio', aid: l.aid, name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix }, sr: l.sr || ctx()?.sampleRate || 48000, len: pcm.length, bars: lenOf(l) / 4 });
+          tracks.push({ kind: 'audio', aid: l.aid, bpm: l.bpm || audioBpm || loopTempo(), name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix }, sr: l.sr || ctx()?.sampleRate || 48000, len: pcm.length, bars: lenOf(l) / 4 });
         } else tracks.push({ kind: 'beat', name: l.name, muted: l.muted, solo: Boolean(l.solo), vol: volOf(l), mix: { ...l.mix }, bars: lenOf(l) / 4,
           events: l.events.map(e => { const o = { b: e.b, r: e.r, k: e.k, n: e.n }; if (e.d !== undefined) o.d = e.d; return o; }) });
       }
@@ -1136,7 +1153,7 @@ export function initLooper() {
       bars = [1, 2, 4, 8].includes(loop.bars) ? loop.bars : 2;
       quant = [0, 2, 4].includes(loop.quant) ? loop.quant : quant;
       const hasAudio = loop.tracks.some(t => t && t.kind === 'audio' && audio.get(t.aid));
-      const bpm = Number(hasAudio && loop.audioBpm ? loop.audioBpm : loop.bpm);
+      const bpm = Number(loop.bpm > 0 ? loop.bpm : loop.audioBpm); // the loop's own tempo; its recordings are fitted to it
       if (Number.isFinite(bpm) && bpm > 0) app.metro.set(bpm); // also tells a linked partner the new tempo
       for (const t of loop.tracks) {
         if (!t) continue;
@@ -1147,6 +1164,7 @@ export function initLooper() {
           if (!(pcm instanceof Float32Array) || !pcm.length) continue;
           const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
           l = audioLayer(aid, String(t.name || 'Audio').slice(0, 60), Boolean(t.muted), +t.sr || ctx()?.sampleRate || 48000, pcm, vol, t.mix);
+          l.bpm = +t.bpm > 0 ? +t.bpm : Number(loop.audioBpm) > 0 ? Number(loop.audioBpm) : bpm;
           AudioStore.put(aid, pcm);
         } else if (Array.isArray(t.events)) {
           const events = t.events.filter(okEvent).map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}) }));
@@ -1227,7 +1245,7 @@ export function initLooper() {
         if (save) persist();
       },
       channelOf: l => chOf(l), setLayerVol: (id, v, save) => setVol(id, v, save), audibleLayer: l => audible(l),
-      tempoLocked: () => Boolean(audioBpm || arec),
+      tempoLocked: () => Boolean(arec), // only while an audio take records
       audition(id, only = true) {
         if (audition === id && (id == null || auditionOnly === only)) return;
         const was = new Set(layers.filter(audible).map(l => l.id));
@@ -1253,7 +1271,7 @@ export function initLooper() {
       sharedState() {
         known = new Set(layers.map(l => l.sid)); // your partner has seen these
         return { bars, recBars, quant, bpm: loopTempo(), audioBpm: audioBpm || null, layers: layers.map(l => (l.kind === 'audio'
-          ? { sid: l.sid, kind: 'audio', aid: l.aid, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), sr: l.sr, mix: l.mix, bars: lenOf(l) / 4 }
+          ? { sid: l.sid, kind: 'audio', aid: l.aid, bpm: l.bpm || audioBpm || loopTempo(), name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), sr: l.sr, mix: l.mix, bars: lenOf(l) / 4 }
           : { sid: l.sid, bars: lenOf(l) / 4, name: l.name, muted: Boolean(l.muted), solo: Boolean(l.solo), vol: volOf(l), mix: l.mix, events: l.events.map(e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(e.d !== undefined ? { d: e.d } : {}) })) })) };
       },
       // the partner's version of the loop, applied in place: playback carries on
@@ -1273,6 +1291,7 @@ export function initLooper() {
               if (!l || l.kind !== 'audio' || l.aid !== t.aid) {
                 const pcm = l?.aid === t.aid ? l.pcm : app.partner?.pcmOf?.(t.aid) || null;
                 l = audioLayer(t.aid, 'Audio', false, +t.sr || ctx()?.sampleRate || 48000, pcm, vol, t.mix); l.sid = t.sid;
+                l.bpm = +t.bpm > 0 ? +t.bpm : Number(s.audioBpm) > 0 ? Number(s.audioBpm) : Number(s.bpm) || 0;
                 if (pcm) AudioStore.put(t.aid, pcm);
               }
             } else {
@@ -1293,7 +1312,7 @@ export function initLooper() {
           if (okBars(s.recBars)) recBars = s.recBars;
           fit();
           audioBpm = layers.some(l => l.kind === 'audio') && Number(s.audioBpm) > 0 ? Number(s.audioBpm) : null;
-          if (!audioBpm && Number(s.bpm) > 0 && Math.abs(app.metro.tempo() - s.bpm) > 0.01) app.metro.set(Number(s.bpm));
+          if (Number(s.bpm) > 0 && Math.abs(app.metro.tempo() - s.bpm) > 0.01) app.metro.set(Number(s.bpm));
           dirty = true; persist(false); update();
         } finally { applyingRemote = false; }
         if (keepMine) app.partner?.loopChanged?.();

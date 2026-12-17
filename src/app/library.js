@@ -1,4 +1,5 @@
 import { $ } from '../lib/dom.js';
+import { askYes } from '../lib/ask.js';
 import { LoopLibrary, LOOP_VERSION, newId, encodeLoopFile, decodeLoopFile } from '../audio/loop-library.js';
 import { LoopSync } from '../net/loop-sync.js';
 import { Auth } from '../net/auth.js';
@@ -26,11 +27,11 @@ export function initLibrary() {
       for (let i = 2; ; i++) if (!taken.has((base + ' ' + i).toLowerCase())) return base + ' ' + i;
     }
     // Ask before throwing away a loop that has changes nobody saved.
-    function okToReplace(what) {
+    async function okToReplace(what) {
       const lp = looper();
       if (!lp.dirty()) return true;
       const s = lp.saved();
-      return confirm((s ? 'Your changes to “' + s.name + '” aren’t saved.' : 'The loop you’re working on isn’t saved.') + ' ' + what + ' anyway?');
+      return askYes((s ? 'Your changes to “' + s.name + '” aren’t saved.' : 'The loop you’re working on isn’t saved.') + ' ' + what + ' anyway?', { yes: what });
     }
 
     /* The header line and the name field follow the working loop. Cheap: called on every looper change. */
@@ -109,14 +110,15 @@ export function initLibrary() {
     $('newloop-cancel').addEventListener('click', () => nlDlg.close());
     nlDlg.querySelector('.close').addEventListener('click', () => nlDlg.close());
 
-    // Studio's "Add to song": save the loop (if it has changes), then put it in the song as the next part
+    // Make's "Add to song": a copy of the loop as it is now goes in as the song's next part. Nothing has to be saved first.
     $('add-to-song').addEventListener('click', async () => {
       const lp = looper();
       if (!lp.layers().length) { say('Record something first, then add it to your song.', true); return; }
       if (lp.busy()) return;
-      if (lp.dirty() || !lp.saved()) await quickSave();
-      const s = lp.saved(); if (!s || lp.dirty()) return;
-      if (await app.song.addPart(s.id)) app.View.show('song');
+      try {
+        const snap = await lp.snapshot();
+        if (await app.song.addCopy(snap, cleanName($('studio-name')?.value) || lp.saved()?.name || 'This loop')) app.View.show('song');
+      } catch (e) { say(e.message || 'Adding it to the song didn’t work.', true); }
     });
     $('studio-save').addEventListener('click', quickSave);
     $('studio-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('studio-name').blur(); quickSave(); } if (e.key === 'Escape') { $('studio-name').dataset.for = ''; $('studio-name').blur(); refresh(); } });
@@ -268,10 +270,10 @@ export function initLibrary() {
         }
       }
     }
-    function load(l) {
+    async function load(l) {
       const lp = looper();
       if (lp.busy()) { say('Finish recording first.', true); return; }
-      if (!okToReplace('Load “' + l.name + '”')) return;
+      if (!(await okToReplace('Load “' + l.name + '”'))) return;
       act(async () => {
         const rec = await LoopLibrary.get(l.id);
         if (!rec) throw new Error('That loop is gone. It may have been deleted in another tab.');
@@ -281,10 +283,10 @@ export function initLibrary() {
         app.View.show('looper'); // open it in Make
       });
     }
-    function newLoop() {
+    async function newLoop() {
       const lp = looper();
       if (lp.busy()) { say('Finish recording first.', true); return; }
-      if (!okToReplace('Start a new loop')) return;
+      if (!(await okToReplace('Start a new loop'))) return;
       lp.newLoop();
       say('New loop. Your saved loops are still here.');
     }
@@ -303,9 +305,9 @@ export function initLibrary() {
         if (copy) say('Made “' + copy.name + '”.');
       });
     }
-    function remove(l) {
+    async function remove(l) {
       const u = Auth.user(), synced = LoopSync.status(l) != null;
-      if (!confirm('Delete “' + l.name + '” from this device' + (u && synced ? ' and your other signed-in devices' : '') + '? This can’t be undone.')) return;
+      if (!(await askYes('Delete “' + l.name + '” from this device' + (u && synced ? ' and your other signed-in devices' : '') + '? This can’t be undone.', { yes: 'Delete', danger: true }))) return;
       act(async () => {
         await LoopLibrary.del(l.id, synced ? u.id : null);
         looper().libraryChanged(l.id, null); // the loop on screen stays, as an unsaved loop

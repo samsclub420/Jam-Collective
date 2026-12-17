@@ -26,7 +26,7 @@ export function initMetronome() {
       if (next === tempo) return;
       if (app.looper?.tempoLocked()) {
         bpm.value = String(tempo);
-        $('room-notice').textContent = 'Tempo is locked to the audio in your loop. Remove the audio layers to change it.';
+        $('room-notice').textContent = 'Change the tempo after this take: it’s recording at this tempo.';
         return;
       }
       tempo = next; store.set('bpm', tempo);

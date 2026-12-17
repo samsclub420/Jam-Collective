@@ -1,4 +1,5 @@
 import { $ } from '../lib/dom.js';
+import { askYes } from '../lib/ask.js';
 import { Auth } from '../net/auth.js';
 import { LoopSync } from '../net/loop-sync.js';
 import { app } from './app.js';
@@ -52,7 +53,7 @@ export function initAccount() {
   });
   $('acct-sync').addEventListener('click', () => LoopSync.run());
   $('acct-signout').addEventListener('click', async () => {
-    if (!confirm('Sign out? Your saved loops stay on this device. Changes you make while signed out sync when you sign in again.')) return;
+    if (!(await askYes('Sign out? Your saved loops stay on this device. Changes you make while signed out sync when you sign in again.', { yes: 'Sign out' }))) return;
     await Auth.signOut();
     say('Signed out. Your loops are still on this device.');
   });

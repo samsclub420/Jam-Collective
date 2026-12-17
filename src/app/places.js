@@ -1,4 +1,5 @@
 import { $, store } from '../lib/dom.js';
+import { askYes } from '../lib/ask.js';
 import { Engine } from '../audio/engine.js';
 import { Packs } from '../audio/packs.js';
 import { app } from './app.js';
@@ -33,7 +34,7 @@ export function initPlaces() {
     function removeBtn(p) {
       const b = el('button', 'sound-remove', 'Remove'); b.type = 'button'; b.setAttribute('aria-label', 'Remove ' + p.name);
       b.addEventListener('click', async () => {
-        if (!confirm('Remove “' + p.name + '” from this device? ' + (p.kind === 'user' ? 'You can import it again from the file.' : 'You can get it again any time.'))) return;
+        if (!(await askYes('Remove “' + p.name + '” from this device? ' + (p.kind === 'user' ? 'You can import it again from the file.' : 'You can get it again any time.'), { yes: 'Remove', danger: true }))) return;
         if (app.currentSound().id === 'pack:' + p.id) app.selectSound('synth', app.catalogs.synth[0].id);
         await Packs.remove(p.id); say('Removed “' + p.name + '”.');
       });

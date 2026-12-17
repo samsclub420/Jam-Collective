@@ -16,6 +16,9 @@ const TOP = 26;      // px: the strip along the top where you mark a section to 
 
 export function initNotes() {
   const dialog = $('notes-dialog'), scroller = $('notes-scroll'), keys = $('notes-keys'), grid = $('notes-grid');
+  // the note names follow the grid up and down (they're beside it, not in it)
+  const syncKeys = () => { keys.style.transform = 'translateY(' + -scroller.scrollTop + 'px)'; };
+  scroller.addEventListener('scroll', syncKeys, { passive: true });
   const title = $('notes-title'), delBtn = $('notes-del'), info = $('notes-info');
   let layerId = null, events = [], role = 'synth', sound = '', beats = 8, rows = [], sel = null;
   // Step-by-step undo inside the editor: hist holds earlier versions of the notes, base the version last applied.
@@ -98,7 +101,7 @@ export function initNotes() {
     layout();
     const W = beats * pxBeat, H = rows.length * rowH + TOP;
     grid.style.width = W + 'px'; grid.style.height = H + 'px'; grid.style.setProperty('--top', TOP + 'px');
-    keys.style.paddingTop = TOP + 'px';
+    keys.style.paddingTop = TOP + 'px'; keys.parentElement.style.setProperty('--top', TOP + 'px');
     grid.style.setProperty('--beat', pxBeat + 'px'); grid.style.setProperty('--row', rowH + 'px');
     keys.style.height = H + 'px'; keys.style.boxSizing = 'border-box';
     const names = role === 'drums' ? drumNames() : null;
@@ -148,7 +151,7 @@ export function initNotes() {
     const st = scroller.scrollTop, sl = scroller.scrollLeft; // redrawing must never move what you're looking at
     grid.replaceChildren(bars, shade, ...(band ? [band] : []), ...notes, ph);
     placeHead();
-    scroller.scrollTop = st; scroller.scrollLeft = sl;
+    scroller.scrollTop = st; scroller.scrollLeft = sl; syncKeys();
     $('notes-dup').disabled = !picked.size && !(range && events.some(e => e.b >= range.a && e.b < range.b));
     $('notes-dup').textContent = picked.size > 1 ? 'Duplicate ' + picked.size : picked.size ? 'Duplicate note' : range ? 'Duplicate section' : 'Duplicate';
     delBtn.disabled = false; // always: deletes the selection, or with nothing selected turns Erase on and off
@@ -737,6 +740,7 @@ export function initNotes() {
       const mid = events.reduce((s, e) => s + rowOf(e.n), 0) / events.length;
       scroller.scrollTop = Math.max(0, mid * rowH - scroller.clientHeight / 2);
     } else scroller.scrollTop = 0;
+    syncKeys();
     scroller.scrollLeft = 0;
   }
   new ResizeObserver(() => { if (dialog.open && Math.abs(scroller.clientWidth - measuredW) > 40) { measure(); render(); } }).observe(scroller);

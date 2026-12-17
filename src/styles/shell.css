@@ -431,8 +431,14 @@ body[data-studio="song"] .song-panel{display:flex;flex-direction:column;gap:18px
 .notes-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .notes-tools .action{min-height:36px}
 .notes-help{margin:0}
-.notes-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:64px max-content;border:1px solid var(--line);border-radius:16px;background:#0F0F10;touch-action:none}
-.notes-keys{position:sticky;left:0;z-index:2;background:#121213;border-right:1px solid var(--line)}
+/* The note names sit in their own column beside the scrolling grid (not "sticky" inside it: Safari can leave a sticky
+   column stranded mid-grid after the grid scrolls), and follow it up and down */
+.notes-pane{flex:1;min-height:0;display:flex;border:1px solid var(--line);border-radius:16px;background:#0F0F10;overflow:hidden}
+.notes-keys-wrap{flex:none;width:64px;overflow:hidden;position:relative;z-index:2;background:#121213;border-right:1px solid var(--line)}
+.notes-scroll{flex:1;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:none}
+.notes-grid{width:max-content}
+.notes-keys{position:relative;will-change:transform}
+.notes-keys-wrap::before{content:"";position:absolute;top:0;left:0;right:0;height:var(--top,26px);background:#161617;border-bottom:1px solid var(--line);z-index:3}
 .nk{display:flex;align-items:center;padding:0 8px;font:500 10.5px/1 var(--sans);color:var(--quiet);border-bottom:1px solid rgba(243,239,230,.04);white-space:nowrap;overflow:hidden}
 .nk.black{background:#0D0D0E}
 .nk.c{color:var(--soft);font-weight:600}
@@ -450,7 +456,7 @@ body[data-studio="song"] .song-panel{display:flex;flex-direction:column;gap:18px
   .notes-tools{gap:6px}
   .notes-tools .seg-btns .action{padding:0 10px}
   .notes-help{display:none}
-  .notes-scroll{grid-template-columns:52px max-content}
+  .notes-keys-wrap{width:52px}
   .nn-edge{width:14px}
 }
 .lv-ctrls .lv-e{width:auto;padding:0 9px;font-size:11px;color:var(--accent);border-color:rgba(217,188,140,.45)}
@@ -1778,3 +1784,16 @@ body[data-view="song"] .beat-dots{display:none}
 .tn-transport{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:2px 0 6px}
 .tn-transport .action{min-height:34px;padding:0 14px}
 #tn-solo[aria-pressed="true"]{border-color:rgba(217,188,140,.6);color:var(--accent)}
+/* typing a name in place (no browser pop-ups: they end full screen) */
+.ask-text{position:fixed;z-index:120;display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:calc(100vw - 16px);padding:10px 12px;border:1px solid var(--line-2);border-radius:14px;background:#1b1b1d;box-shadow:0 14px 40px rgba(0,0,0,.55)}
+.ask-text .ask-title{font:600 12px/1.2 var(--sans);color:var(--soft);white-space:nowrap}
+.ask-text input{min-width:180px;flex:1;height:34px;padding:0 10px;border:1px solid var(--line-2);border-radius:10px;background:#111;color:var(--text);font:500 14px/1 var(--sans)}
+.ask-text input[type="number"]{min-width:90px;max-width:110px}
+.ask-text .action{min-height:34px;padding:0 12px}
+/* a yes/no question on the page (the browser's own pop-up would end full screen) */
+.ask-yes{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(0,0,0,.45);padding:16px}
+.ask-yes-box{max-width:420px;width:100%;padding:18px 20px;border:1px solid var(--line-2);border-radius:18px;background:#1b1b1d;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.ask-yes-box p{margin:0 0 14px;font:500 15px/1.45 var(--sans);color:var(--text)}
+.ask-yes-row{display:flex;justify-content:flex-end;gap:8px}
+.ask-yes-row .action{min-height:38px;padding:0 16px}
+.ask-yes-row .action.danger{background:#E86A50;border-color:#E86A50;color:#fff}

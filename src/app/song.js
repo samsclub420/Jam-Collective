@@ -1,4 +1,5 @@
 import { LoopSync } from '../net/loop-sync.js';
+import { askYes } from '../lib/ask.js';
 import { $, store } from '../lib/dom.js';
 import { Engine } from '../audio/engine.js';
 import { Input } from '../audio/input.js';
@@ -7,6 +8,7 @@ import { LoopLibrary, newId } from '../audio/loop-library.js';
 import { process as pitchProcess } from '../audio/pitch.js';
 import { makeAmp, AMP_PRESETS, AMP_KNOBS } from '../audio/amp.js';
 import { levelTake } from '../audio/level.js';
+import { stretch } from '../audio/stretch.js';
 import { detect as hzOf } from './record.js';
 import { app } from './app.js';
 
@@ -18,7 +20,8 @@ import { app } from './app.js';
  *     audio: + { aid, sr, offset }                                 the take repeats every take-length seconds
  *     both:  + { fin, fout } (beats), muted, gain
  *   marker = { at (beats), name }                     section names along the top
- * Notes follow the song's tempo; recorded audio plays at its own speed (it can't stretch).
+ * Everything follows the song's tempo. A recording remembers the tempo it was recorded at (r.bpm); played at another
+ * tempo it's time-stretched (same pitch), from the original, which is kept. Its offset stays in the take's own seconds.
  * Saved in the library as { kind: 'song', v: 2, bpm, arr: tracks, markers, tracks: [the audio takes] }:
  * the flat `tracks` list is what saving and cloud sync read to keep each take's audio.
  */
@@ -33,7 +36,7 @@ export function initSong() {
     const fad = v => v * v;
     const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
     const say = (m, err) => { status.textContent = m || ''; status.dataset.err = err ? '1' : '0'; };
-    const tempoOf = l => (l.tracks.some(t => t.kind === 'audio') && l.audioBpm) || l.bpm || 90;
+    const tempoOf = l => l.bpm || l.audioBpm || 90; // a loop's tempo (its recordings are fitted to it)
     const copyEv = e => ({ b: e.b, r: e.r, k: e.k, n: e.n, ...(Number.isFinite(e.d) ? { d: e.d } : {}) });
 
     /* ---- state ---- */
@@ -81,7 +84,7 @@ export function initSong() {
           ...(r.amp && r.amp.on ? { amp: cleanAmp(r.amp) } : {}),
           ...(Array.isArray(r.edits) && r.edits.length ? { edits: r.edits.filter(e => e && Number.isFinite(e.a) && Number.isFinite(e.b) && Number.isFinite(e.d) && e.d).map(e => ({ a: +e.a, b: +e.b, d: Math.max(-24, Math.min(24, Math.round(e.d))) })) } : {}),
           ...(t.kind === 'notes' ? { loopLen: r.loopLen > 0 ? r.loopLen : r.len, events: (r.events || []).filter(e => e && Number.isFinite(e.b) && Number.isInteger(e.n)).map(copyEv) }
-            : { aid: String(r.aid || ''), sr: +r.sr || 48000 }) })) }));
+            : { aid: String(r.aid || ''), sr: +r.sr || 48000, bpm: +r.bpm > 0 ? +r.bpm : s.bpm, ...(+r.fit > 0 ? { fit: +r.fit } : {}) }) })) }));
       return s;
     }
     const snapshot = () => JSON.stringify({ bpm: song.bpm, tracks: song.tracks, markers: song.markers, pins: song.pins });
@@ -104,7 +107,10 @@ export function initSong() {
 
     /* ---- the shape of the song ---- */
     const spb = () => 60 / song.bpm;
-    function takeBeats(r) { const p = pcms.get(r.aid); return p ? p.length / r.sr / spb() : 0; } // one pass of an audio take, in beats at this tempo
+    const tbpm = r => (r.bpm > 0 ? r.bpm : song.bpm);        // the tempo a take was recorded at
+    const tk = r => 60 / tbpm(r);                            // seconds per beat in the take itself
+    const fitOf = r => tbpm(r) / song.bpm;                   // how long it plays now, against its own length (stretched)
+    function takeBeats(r) { const p = pcms.get(r.src || r.aid); return p ? p.length / r.sr / tk(r) : 0; } // one pass of a take, in beats (the same at any tempo)
     const regionEnd = r => r.start + r.len;
     const songBeats = () => Math.max(0, ...song.tracks.flatMap(t => t.regions.map(regionEnd)));
     const kindOf = t => (t.kind === 'audio' ? 'audio' : t.role === 'drums' ? 'drums' : app.catalogs?.synth.find(s => s.id === t.sound)?.family === 'bass' ? 'bass' : 'synth');
@@ -177,7 +183,7 @@ export function initSong() {
       }
       await loadAudio();
       base = snapshot(); persist(); render();
-      tidyOnLoad();
+      tidyOnLoad(); fitAll(true);
     }
     /* Songs from before blocks stopped stacking can have blocks on top of each other on one track. Once, as a song loads:
      * the block on top (the one you see) stays, and the parts of others hidden under it are cut away. ⌘Z puts them back. */
@@ -233,12 +239,11 @@ export function initSong() {
       for (let bar = 0; bar * 4 < beatsLen; bar += every) { const m = el('span', null, String(bar + 1)); m.style.left = bar * 4 * ppb + 'px'; ruler.append(m); }
       // section names you can put anywhere
       const mcorner = el('div', 'arr-corner small'); mcorner.append(el('span', 'eyebrow', 'Sections'));
-      const marks = el('div', 'arr-marks'); marks.id = 'arr-marks'; marks.title = 'Click to name a section here';
-      for (const m of song.markers) {
-        const b = el('button', 'arr-mark', m.name); b.type = 'button'; b.style.left = m.at * ppb + 'px';
-        b.addEventListener('click', ev => { ev.stopPropagation(); editMarker(m); });
-        marks.append(b);
-      }
+      const marks = el('div', 'arr-marks'); marks.id = 'arr-marks'; marks.title = 'Click: move the play line here · double-click: name a section here';
+      song.markers.forEach((m, i) => {
+        const b = el('button', 'arr-mark', m.name); b.type = 'button'; b.style.left = m.at * ppb + 'px'; b.dataset.mi = String(i);
+        b.title = m.name + ' · click: go there · double-click: rename or remove'; marks.append(b);
+      });
       const pinLines = [];
       for (const m of song.pins) { // reminder marks: a flag on the Sections row and a thin line down through every track
         const f = el('button', 'arr-pin', '⚑' + (m.text ? ' ' + m.text : '')); f.type = 'button'; f.style.left = m.at * ppb + 'px'; f.dataset.pid = m.id;
@@ -295,7 +300,7 @@ export function initSong() {
       h.style.setProperty('--c', COLORS[kindOf(t)]);
       const top = el('div', 'arr-head-top');
       const nm = el('button', 'arr-tname', t.name); nm.type = 'button'; nm.title = 'Rename this track';
-      nm.addEventListener('click', () => { const n = prompt('Track name', t.name); if (n && n.trim()) { t.name = n.trim().slice(0, 40); commit(); } });
+      nm.addEventListener('click', () => askText({ el: nm, title: 'Track name', value: t.name, max: 40, onSave: n => { if (n.trim()) { t.name = n.trim().slice(0, 40); commit(); } } }));
       const grip = el('button', 'arr-grip', '⋮⋮'); grip.type = 'button'; grip.title = 'Drag to move this track up or down'; grip.setAttribute('aria-label', 'Move ' + t.name + ' up or down');
       grip.addEventListener('pointerdown', ev => trackDragStart(ev, ti));
       top.append(grip, el('span', 'arr-dot'), nm);
@@ -309,7 +314,7 @@ export function initSong() {
       tb('Mix', 'Mix this whole track: tone, compressor, reverb, delay', false, () => openMix(t, null), 'mixb' + (Object.keys(t.mix || {}).some(k => k !== 'pan' && t.mix[k]) ? ' has' : ''));
       tb('M', 'Mute this track', t.muted, () => { t.muted = !t.muted; commit(); });
       tb('S', 'Solo this track', t.solo, () => { t.solo = !t.solo; commit(); });
-      tb('', 'Delete this track', false, () => { if (!t.regions.length || confirm('Delete the track “' + t.name + '” and all its blocks? ⌘Z brings it back.')) { song.tracks.splice(ti, 1); sel = null; picked.clear(); commit(); } }, 'del');
+      tb('', 'Delete this track', false, async () => { if (!t.regions.length || await askYes('Delete the track “' + t.name + '” and all its blocks? ⌘Z brings it back.', { yes: 'Delete', danger: true })) { song.tracks.splice(song.tracks.indexOf(t), 1); sel = null; picked.clear(); commit(); } }, 'del');
       btns.lastChild.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
       const vol = el('input', 'arr-vol'); vol.type = 'range'; vol.min = '0'; vol.max = '1.25'; vol.step = '0.01'; vol.value = String(Math.sqrt(t.vol)); vol.setAttribute('aria-label', 'Volume of ' + t.name); vol.title = 'Volume';
       vol.addEventListener('input', () => { t.vol = fad(+vol.value); if (playing) Engine.automate(ch(t), trackPts(t, origin)); });
@@ -433,7 +438,7 @@ export function initSong() {
         const g = cv.getContext('2d'); g.scale(dpr, dpr); g.translate(-x0, 0);
         const col = COLORS[kindOf(t)];
         const P = t.kind === 'notes' ? r.loopLen : takeBeats(r); if (!(P > 0)) continue;
-        const off = t.kind === 'notes' ? r.offset || 0 : (r.offset || 0) / spb();
+        const off = t.kind === 'notes' ? r.offset || 0 : (r.offset || 0) / tk(r);
         g.fillStyle = col + '66';
         for (let k = Math.ceil(off / P); (k * P - off) < r.len; k++) { const x = (k * P - off) * ppb; if (x > 2) g.fillRect(Math.round(x), 0, 1, h); }
         g.fillStyle = col;
@@ -455,7 +460,7 @@ export function initSong() {
             g.font = '600 9px ui-sans-serif, system-ui, sans-serif'; g.textBaseline = 'alphabetic';
             let last = -1e9;
             for (let k = Math.floor(off / P); (k * P - off) < r.len; k++) for (const nt of ni.notes) {
-              const x = (k * P + nt.t / sp - off) * ppb; if (x < x0 - 30 || x > x1 || x < 0 || x > w - 12 || x - last < 24) continue;
+              const x = (k * P + nt.t / tk(r) - off) * ppb; if (x < x0 - 30 || x > x1 || x < 0 || x > w - 12 || x - last < 24) continue;
               const d = moveOf(r, nt); last = x;
               g.fillStyle = d ? '#6FD1C4' : 'rgba(255,255,255,.82)'; g.fillRect(x, h - 14, 1, 10);
               g.fillText(noteName(nt.n + (r.semi || 0) + d), x + 3, h - 5);
@@ -617,13 +622,30 @@ export function initSong() {
       const src = pcms.get(r.src); if (!src) return;
       const tune = r.tune?.on ? { key: r.tune.key, scale: r.tune.scale, amount: r.tune.amount, speed: r.tune.speed } : null;
       const edits = (r.edits || []).filter(e => e.d), amp = r.amp?.on ? cleanAmp(r.amp) : null;
-      if (!r.semi && !tune && !edits.length && !amp) { r.aid = r.src; return; }
-      const key = r.src + '|' + (r.semi || 0) + '|' + JSON.stringify(tune) + '|' + JSON.stringify(edits) + '|' + JSON.stringify(amp);
+      const f = +fitOf(r).toFixed(4), fit = Math.abs(f - 1) > 0.002;
+      if (fit) r.fit = song.bpm; else delete r.fit; // the tempo the playing version is fitted to
+      if (!r.semi && !tune && !edits.length && !amp && !fit) { r.aid = r.src; return; }
+      const key = r.src + '|' + (r.semi || 0) + '|' + JSON.stringify(tune) + '|' + JSON.stringify(edits) + '|' + JSON.stringify(amp) + '|' + (fit ? f : 1);
       if (tuneCache.has(key) && pcms.has(tuneCache.get(key))) { r.aid = tuneCache.get(key); return; }
       let out = r.semi || tune || edits.length ? pitchProcess(src, r.sr, { semi: r.semi || 0, tune, edits }) : src;
       if (amp) out = await ampRender(out, r.sr, amp);
+      if (fit) out = stretch(out, r.sr, f); // played at the song's tempo, same pitch
       const aid = newAid(); pcms.set(aid, out); AudioStore.put(aid, out); tuneCache.set(key, aid); peakCache.delete(aid);
       r.aid = aid;
+    }
+    /* Recordings follow the song's tempo: any take not yet fitted to it is stretched (from its original) to match.
+     * Runs after a tempo change, and when a song opens at a tempo its takes weren't fitted to. */
+    const fittedTo = r => (r.fit > 0 ? r.fit : tbpm(r));
+    let fitting = 0;
+    async function fitAll(quiet) {
+      const job = ++fitting;
+      const todo = song.tracks.filter(t => t.kind === 'audio').flatMap(t => t.regions).filter(r => pcms.has(r.src || r.aid) && Math.abs(fittedTo(r) - song.bpm) > 0.01);
+      if (!todo.length) return;
+      if (!quiet) say('Fitting ' + todo.length + (todo.length === 1 ? ' recording' : ' recordings') + ' to ' + song.bpm + ' BPM…');
+      for (const r of todo) { if (job !== fitting) return; await new Promise(x => setTimeout(x, 0)); await reprocess(r); peakCache.delete(r.aid); }
+      if (job !== fitting) return;
+      persist(); render(); if (playing && !rec) restart();
+      if (!quiet) say('Recordings now play at ' + song.bpm + ' BPM.');
     }
     // Re-amping: the take goes through the same amp as the live one, at about the level a guitar comes in at
     async function ampRender(pcm, sr, a) {
@@ -743,7 +765,7 @@ export function initSong() {
       const right = JSON.parse(JSON.stringify(r)); right.id = newId(); // (split halves stay in the block's group)
       const cut = p - r.start;
       right.start = p; right.len = r.len - cut; right.fin = 0;
-      right.offset = (r.offset || 0) + (t.kind === 'notes' ? cut : cut * spb());
+      right.offset = (r.offset || 0) + (t.kind === 'notes' ? cut : cut * tk(r));
       r.len = cut; r.fout = 0;
       t.regions.push(right); return right;
     }
@@ -789,7 +811,7 @@ export function initSong() {
     function pieceOf(t, r, a, b) {
       const s0 = Math.max(r.start, a), e0 = Math.min(regionEnd(r), b); if (e0 - s0 < 1e-6) return null;
       const c = JSON.parse(JSON.stringify(r)), cut = s0 - r.start;
-      c.id = newId(); c.start = s0; c.len = e0 - s0; c.offset = (r.offset || 0) + (t.kind === 'notes' ? cut : cut * spb());
+      c.id = newId(); c.start = s0; c.len = e0 - s0; c.offset = (r.offset || 0) + (t.kind === 'notes' ? cut : cut * tk(r));
       if (cut > 1e-6) c.fin = 0; if (e0 < regionEnd(r) - 1e-6) c.fout = 0;
       return c;
     }
@@ -955,7 +977,7 @@ export function initSong() {
       grid.style.width = W + 'px'; grid.style.height = H + 'px'; keys.style.height = H + 'px';
       keys.replaceChildren(...Array.from({ length: hi - lo + 1 }, (_, i) => { const n = hi - i, k = el('div', 'tn-k' + ([1, 3, 6, 8, 10].includes(((n % 12) + 12) % 12) ? ' black' : '') + (n % 12 === 0 ? ' c' : ''), noteName(n)); k.style.height = TN_ROW + 'px'; return k; }));
       // the part of the take that's in the block (trimmed off parts are dimmed)
-      const a0 = (r.offset || 0), a1 = a0 + r.len * spb();
+      const a0 = (r.offset || 0), a1 = a0 + r.len * tk(r);
       const shade = el('div', 'tn-out'); shade.style.left = '0px'; shade.style.width = Math.max(0, a0 * tn.pxs) + 'px';
       const shade2 = el('div', 'tn-out'); shade2.style.left = a1 * tn.pxs + 'px'; shade2.style.width = Math.max(0, W - a1 * tn.pxs) + 'px';
       const rows = el('div', 'tn-rows'); for (let i = 0; i <= hi - lo; i++) { const n = hi - i; if ([1, 3, 6, 8, 10].includes(((n % 12) + 12) % 12)) { const b = el('i'); b.style.top = i * TN_ROW + 'px'; b.style.height = TN_ROW + 'px'; rows.append(b); } }
@@ -1003,7 +1025,7 @@ export function initSong() {
     }
     // → Notes track: what you played (as it sounds now) as notes, on a new track with the instrument you pick
     $('tn-to-notes').addEventListener('click', () => {
-      if (!tn?.info?.notes.length) return; const { t, r, info } = tn, sp = spb(), a0 = r.offset || 0, a1 = a0 + r.len * sp, semi = r.semi || 0;
+      if (!tn?.info?.notes.length) return; const { t, r, info } = tn, sp = tk(r), a0 = r.offset || 0, a1 = a0 + r.len * sp, semi = r.semi || 0;
       const evs = info.notes.filter(nt => nt.t >= a0 - 0.01 && nt.t < a1).map(nt => ({ b: +((nt.t - a0) / sp).toFixed(3), n: Math.max(24, Math.min(108, nt.n + semi + tnMove(nt))), d: +Math.max(0.1, nt.len / sp).toFixed(3) }));
       if (!evs.length) { $('tn-busy').textContent = 'No notes in the part of the take this block plays.'; return; }
       tnDlg.close();
@@ -1142,7 +1164,11 @@ export function initSong() {
         try { grid.setPointerCapture(ev.pointerId); } catch {}
         return;
       }
-      if (ev.target.closest('#arr-marks')) { if (!ev.target.closest('.arr-mark')) addMarker(snapTo(beatAt(ev))); return; }
+      if (ev.target.closest('#arr-marks')) { // a click here only moves the play line (to a section name, or where you clicked)
+        const mk = ev.target.closest('.arr-mark'), b = mk ? song.markers[+mk.dataset.mi]?.at ?? 0 : snapTo(beatAt(ev));
+        if (playing && !rec) { stop(); startAt = b; play(); } else { startAt = b; render(); }
+        return;
+      }
       if (!rg) return;
       const ti = +lane.dataset.ti, t = song.tracks[ti], r = t?.regions.find(x => x.id === rg.dataset.rid); if (!r) return;
       ev.preventDefault();
@@ -1241,10 +1267,10 @@ export function initSong() {
         r.len = Math.max(minLen(), snapTo(o.start + o.len + db) - o.start);
         say('Ends at ' + barBeatFine(r.start + r.len) + (r.len > o.len ? ' · longer' : r.len < o.len ? ' · shorter: the end is cut off' : '') + ' · hold Shift to move freely');
       } else { // the front: the end stays put
-        const minStart = t.kind === 'audio' ? o.start - o.offset / spb() : 0;
+        const minStart = t.kind === 'audio' ? o.start - o.offset / tk(r) : 0;
         const ns = Math.max(Math.max(0, minStart), Math.min(o.start + o.len - minLen(), snapTo(o.start + db)));
         const d = ns - o.start;
-        r.start = ns; r.len = o.len - d; r.offset = o.offset + (t.kind === 'notes' ? d : d * spb());
+        r.start = ns; r.len = o.len - d; r.offset = o.offset + (t.kind === 'notes' ? d : d * tk(r));
         say('Starts at ' + barBeatFine(r.start) + (d > 0 ? ' · the start is cut off' : d < 0 ? ' · pulled earlier' : '') + ' · hold Shift to move freely');
       }
       renderSoon(); // at most once a frame
@@ -1289,6 +1315,11 @@ export function initSong() {
     grid.addEventListener('pointerup', endDrag);
     grid.addEventListener('pointercancel', endDrag);
     grid.addEventListener('dblclick', ev => {
+      if (ev.target.closest('#arr-marks') && !ev.target.closest('.arr-pin')) { // name a section (or rename the one you double-clicked)
+        const mk = ev.target.closest('.arr-mark');
+        if (mk) { const m = song.markers[+mk.dataset.mi]; if (m) editMarker(m); } else addMarker(snapTo(beatAt(ev)));
+        return;
+      }
       const pinEl = ev.target.closest('.arr-pin');
       if (pinEl) { const pin = song.pins.find(m => m.id === pinEl.dataset.pid); if (pin) editPin(pin); return; }
       const rg = ev.target.closest('.arr-rg'), lane = ev.target.closest('.arr-lane'); if (!rg || !lane) return;
@@ -1304,21 +1335,44 @@ export function initSong() {
     }
     function revealBeat(b) { const x = HEAD() + b * ppb; if (x < scroller.scrollLeft + HEAD() || x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = Math.max(0, x - HEAD() - 80); }
 
+    /* ---- typing a name or a number in place: a small box on the page, never a browser pop-up (those end full screen).
+     * Enter saves, Esc or a click elsewhere cancels. at: { el } to sit under, or { beat } under the ruler there. ---- */
+    function askText({ el: anchor, beat, title, value = '', placeholder = '', max = 40, type = 'text', onSave, onRemove }) {
+      document.getElementById('ask-text')?.remove();
+      const box = el('div', 'ask-text'); box.id = 'ask-text'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', title);
+      const inp = el('input'); inp.type = type; inp.value = value; inp.placeholder = placeholder; if (type === 'text') inp.maxLength = max;
+      const ok = el('button', 'action primary', 'Save'), no = el('button', 'action', 'Cancel'), rm = onRemove ? el('button', 'action del-btn', 'Remove') : null;
+      [ok, no, rm].forEach(b => { if (b) b.type = 'button'; });
+      box.append(el('span', 'ask-title', title), inp, ok, ...(rm ? [rm] : []), no);
+      document.body.append(box);
+      let r;
+      if (anchor) r = anchor.getBoundingClientRect();
+      else { const gr = grid.getBoundingClientRect(), mr = ($('arr-marks') || grid).getBoundingClientRect(), x = gr.left + HEAD() + (beat || 0) * ppb; r = { left: x, bottom: mr.bottom }; }
+      box.style.left = Math.max(8, Math.min(innerWidth - box.offsetWidth - 8, r.left)) + 'px';
+      box.style.top = Math.max(8, Math.min(innerHeight - box.offsetHeight - 8, r.bottom + 6)) + 'px';
+      const outside = e => { if (!box.contains(e.target)) close(); };
+      const close = () => { box.remove(); document.removeEventListener('pointerdown', outside, true); };
+      const save = () => { const v = inp.value; close(); onSave(v); };
+      ok.addEventListener('click', save); no.addEventListener('click', close);
+      if (rm) rm.addEventListener('click', () => { close(); onRemove(); });
+      inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.preventDefault(); close(); } });
+      setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
+      inp.focus(); inp.select();
+    }
+
     /* ---- marks: reminders anywhere in the song (⚑ Mark, or M at the mouse line) ---- */
     function addPin(at) {
       at = Math.max(0, at);
       if (song.pins.some(m => Math.abs(m.at - at) < 1e-6)) { say('There’s already a mark there.'); return; }
-      const text = prompt('A reminder for this mark (optional), like “guitar comes in” or “fix timing”', '');
-      if (text == null) return;
-      song.pins.push({ id: newId(), at, text: text.trim().slice(0, 80) });
-      say('Mark added at ' + barBeatFine(at) + '. Lines and edits stick to it; hold Shift to move freely past it.');
+      // straight in, no questions: double-click it later to give it a label (or not)
+      song.pins.push({ id: newId(), at, text: '' });
+      say('Mark added at ' + barBeatFine(at) + '. Double-click it to label it. Lines and edits stick to it; hold Shift to move freely past it.');
       commit();
     }
     function editPin(m) {
-      const n = prompt('Change the reminder. To remove the mark, type: delete', m.text);
-      if (n == null) return;
-      if (n.trim().toLowerCase() === 'delete') { song.pins = song.pins.filter(x => x !== m); say('Mark removed · ⌘Z brings it back'); } else m.text = n.trim().slice(0, 80);
-      commit();
+      askText({ beat: m.at, title: 'Mark', value: m.text, placeholder: 'a reminder (optional)', max: 80,
+        onSave: n => { m.text = n.trim().slice(0, 80); commit(); },
+        onRemove: () => { song.pins = song.pins.filter(x => x !== m); say('Mark removed · ⌘Z brings it back'); commit(); } });
     }
     $('arr-pin-add').addEventListener('mousedown', e => e.preventDefault());
     $('arr-pin-add').addEventListener('click', () => addPin(startAt));
@@ -1326,13 +1380,15 @@ export function initSong() {
     /* ---- section names ---- */
     const nextMark = () => ORDER[Math.min(song.markers.length, ORDER.length - 1)];
     function addMarker(at) {
-      const n = prompt('Name this section (Intro, Verse, Chorus…)', nextMark()); if (!n || !n.trim()) return;
-      song.markers = song.markers.filter(m => Math.abs(m.at - at) > 1e-6); song.markers.push({ at, name: n.trim().slice(0, 30) }); commit();
+      askText({ beat: at, title: 'Section name', value: nextMark(), placeholder: 'Intro, Verse, Chorus…', max: 30, onSave: n => {
+        if (!n.trim()) return;
+        song.markers = song.markers.filter(m => Math.abs(m.at - at) > 1e-6); song.markers.push({ at, name: n.trim().slice(0, 30) }); commit();
+      } });
     }
     function editMarker(m) {
-      const n = prompt('Rename this section, or clear the name to remove it', m.name); if (n == null) return;
-      if (!n.trim()) song.markers = song.markers.filter(x => x !== m); else m.name = n.trim().slice(0, 30);
-      commit();
+      askText({ beat: m.at, title: 'Section name', value: m.name, max: 30,
+        onSave: n => { if (!n.trim()) song.markers = song.markers.filter(x => x !== m); else m.name = n.trim().slice(0, 30); commit(); },
+        onRemove: () => { song.markers = song.markers.filter(x => x !== m); commit(); } });
     }
 
     /* ---- adding loops: each instrument gets its own track ---- */
@@ -1353,6 +1409,10 @@ export function initSong() {
     $('song-pick-new').addEventListener('click', () => { pickDlg.close(); app.View.show('looper'); });
     async function addLoop(loopId, at) {
       const rec0 = await LoopLibrary.get(loopId); if (!rec0) return false;
+      return addLoopRec(rec0, at, tr => LoopLibrary.getAudio(rec0.id, tr.aid));
+    }
+    // a loop straight from Make, as it is right now (not saved): its recordings come along as copies
+    async function addLoopRec(rec0, at, audioOf) {
       if (!song.tracks.some(t => t.regions.length)) song.bpm = Math.round(tempoOf(rec0));
       const L = rec0.bars * 4, ks = keysOf(rec0), off = new Set(loopMuted(rec0)), added = [];
       let slow = false;
@@ -1361,10 +1421,10 @@ export function initSong() {
         const T = [1, 2, 4, 8].includes(tr.bars) && tr.bars * 4 < L ? tr.bars * 4 : L; // a track shorter than its loop repeats
         let r, more = [];
         if (tr.kind === 'audio') {
-          const pcm = await LoopLibrary.getAudio(rec0.id, tr.aid).catch(() => null); if (!(pcm instanceof Float32Array)) continue;
+          const pcm = await Promise.resolve(audioOf(tr)).catch(() => null); if (!(pcm instanceof Float32Array)) continue;
           const aid = newAid(); pcms.set(aid, pcm); AudioStore.put(aid, pcm);
-          if (Math.abs(tempoOf(rec0) - song.bpm) > 0.5) slow = true;
-          r = { id: newId(), start: at, len: T < L ? T : L * 2, aid, sr: tr.sr || 48000, offset: 0, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
+          if (Math.abs((+tr.bpm > 0 ? +tr.bpm : rec0.audioBpm || tempoOf(rec0)) - song.bpm) > 0.5) slow = true; // fitted to the song's tempo below
+          r = { id: newId(), start: at, len: T < L ? T : L * 2, aid, sr: tr.sr || 48000, bpm: +tr.bpm > 0 ? +tr.bpm : rec0.audioBpm || tempoOf(rec0), offset: 0, fin: 0, fout: 0, muted: off.has(ks[i]), gain: 1 };
           if (T < L) for (let o = T; o < L * 2 - 1e-6; o += T) more.push({ ...r, id: newId(), start: at + o }); // one block per repeat
         } else {
           const ev = (tr.events || []).map(copyEv); if (!ev.length) continue;
@@ -1380,16 +1440,17 @@ export function initSong() {
       sel = added[0]; picked = new Set([added[0].r]);
       makeRoom(added.flatMap(x => x.t.regions.filter(r => r.start >= at - 1e-6 && r.start < at + L * 2 - 1e-6)));
       commit();
-      say('Added “' + rec0.name + '” at bar ' + (at / 4 + 1) + ': each instrument is on its own track. Drag a block’s right edge to make it play longer.' + (slow ? ' Its audio was recorded at ' + Math.round(tempoOf(rec0)) + ' BPM and plays at that speed.' : ''));
+      say('Added “' + rec0.name + '” at bar ' + (at / 4 + 1) + ': each instrument is on its own track. Drag a block’s right edge to make it play longer.' + (slow ? ' Its recordings are being fitted to the song’s ' + song.bpm + ' BPM.' : ''));
+      if (slow) fitAll();
       revealBeat(at);
       return true;
     }
 
     /* ---- tempo, snap, zoom, tracks ---- */
-    const setBpm = v => { song.bpm = Math.max(40, Math.min(240, Math.round(v))); commit(); };
+    const setBpm = v => { song.bpm = Math.max(40, Math.min(240, Math.round(v))); commit(); fitAll(); }; // and the recordings follow
     $('arr-slower').addEventListener('click', () => setBpm(song.bpm - 1));
     $('arr-faster').addEventListener('click', () => setBpm(song.bpm + 1));
-    $('arr-bpm').addEventListener('click', () => { const v = prompt('Song tempo (BPM)', String(song.bpm)); if (v && +v > 0) setBpm(+v); });
+    $('arr-bpm').addEventListener('click', () => askText({ el: $('arr-bpm'), title: 'Tempo (BPM)', value: String(song.bpm), type: 'number', onSave: v => { if (+v > 0) setBpm(+v); } }));
     $('arr-snap').value = String(snap);
     $('arr-snap').addEventListener('change', () => { snap = +$('arr-snap').value; store.set('arrSnap2', snap); });
     /* ---- zoom: − / + buttons, ⌘= ⌘− ⌘0 (fit the song), and a two-finger pinch on the trackpad, centred on the pointer.
@@ -1619,7 +1680,7 @@ export function initSong() {
           if (audition && r !== audition) continue; // hearing one block on its own
           if (r.muted && !audition) continue;
           const rs = r.start * s, re = regionEnd(r) * s; if (re <= from || rs >= to) continue;
-          const g = r.gain ?? 1, off = r.offset || 0;
+          const g = r.gain ?? 1, off = t.kind === 'audio' ? (r.offset || 0) * fitOf(r) : r.offset || 0; // audio: where in the stretched take
           if (t.kind === 'notes') {
             const P = r.loopLen; if (!(P > 0)) continue;
             const lf = Math.max(from, rs) / s - r.start + off, lt = Math.min(to, re) / s - r.start + off;
@@ -1905,7 +1966,7 @@ export function initSong() {
     $('song-keep-btn').addEventListener('click', () => {
       if (!kept) return; const k = kept; kept = null; paintKeep();
       const t = newTrack('audio'), aid = newAid(); pcms.set(aid, k.pcm); AudioStore.put(aid, k.pcm);
-      const r = { id: newId(), start: k.from, len: k.pcm.length / k.sr / spb(), aid, sr: k.sr, offset: 0, fin: 0, fout: 0, muted: false, gain: 1 };
+      const r = { id: newId(), start: k.from, len: k.pcm.length / k.sr / spb(), aid, sr: k.sr, bpm: song.bpm, offset: 0, fin: 0, fout: 0, muted: false, gain: 1 };
       t.regions.push(r); sel = { t, r }; startAt = k.from;
       say('Kept as a take on “' + t.name + '” · ' + clock(k.secs) + '. Save the song to keep it.');
       commit(); revealBeat(k.from);
@@ -1972,7 +2033,7 @@ export function initSong() {
         if (!pcm) { drop(); say('No audio came in. Check Input setup (Make → More) and try again.', true); return; }
         levelTake(pcm, c.sampleRate); // by how loud it sounds (not its sharpest peak), so it sits with the keys and drums
         const aid = newAid(); pcms.set(aid, pcm); AudioStore.put(aid, pcm);
-        region = { id: newId(), start: r.from, len: pcm.length / c.sampleRate / s, aid, sr: c.sampleRate, offset: 0, fin: 0, fout: 0, muted: false, gain: 1 };
+        region = { id: newId(), start: r.from, len: pcm.length / c.sampleRate / s, aid, sr: c.sampleRate, bpm: song.bpm, offset: 0, fin: 0, fout: 0, muted: false, gain: 1 };
       } else {
         for (const [, h] of r.held) h.e.d = +Math.max(0.05, (endT - h.at) / s).toFixed(4);
         if (!r.events.length) { drop(); say('No keys or pads were played' + (Input.connected() ? '. To record your instrument, pick 🎸 My instrument.' : ': nothing recorded.')); return; }
@@ -2059,20 +2120,20 @@ export function initSong() {
     saveBtn.addEventListener('click', () => save().catch(e => say(e.message || 'Saving the song didn’t work.', true)));
     nameIn.addEventListener('input', () => { song.name = nameIn.value; dirty = true; persist(); });
     nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); nameIn.blur(); if (!saveBtn.disabled) saveBtn.click(); } });
-    function newSong(force) {
-      if (!force && dirty && song.tracks.length && !confirm('Your changes to “' + song.name + '” aren’t saved. Start a new song anyway?')) return;
+    async function newSong(force) {
+      if (!force && dirty && song.tracks.length && !(await askYes('Your changes to “' + song.name + '” aren’t saved. Start a new song anyway?', { yes: 'New song' }))) return;
       stop(); song = blank(); dirty = false; startAt = 0; sel = null; picked.clear(); hist = []; fut = []; base = snapshot(); persist(); render();
     }
     $('song-new').addEventListener('click', () => newSong(false));
     async function open(id) {
       const r = await LoopLibrary.get(id); if (!r || r.kind !== 'song') return;
-      if (dirty && song.tracks.length && song.id !== id && !confirm('Your changes to “' + song.name + '” aren’t saved. Open “' + r.name + '” anyway?')) return;
+      if (dirty && song.tracks.length && song.id !== id && !(await askYes('Your changes to “' + song.name + '” aren’t saved. Open “' + r.name + '” anyway?', { yes: 'Open it' }))) return;
       stop();
       const audio = await LoopLibrary.audioOf(r).catch(() => new Map());
       for (const [aid, p] of audio) if (p instanceof Float32Array) { pcms.set(aid, p); AudioStore.put(aid, p); }
       if (r.arr) { song = cleanSong({ ...r, tracks: r.arr }); dirty = false; }
       else { song = await convertOld(r, aid => audio.get(aid) || AudioStore.get(aid)); song.id = r.id; dirty = true; say('This song now uses tracks and blocks. Save it to keep it that way.'); }
-      startAt = 0; sel = null; picked.clear(); hist = []; fut = []; base = snapshot(); persist(); render(); tidyOnLoad();
+      startAt = 0; sel = null; picked.clear(); hist = []; fut = []; base = snapshot(); persist(); render(); tidyOnLoad(); fitAll(true);
       app.View.show('song');
     }
 
@@ -2135,6 +2196,7 @@ export function initSong() {
           dirty = true; base = snapshot(); persist(); render();
         } finally { applyingRemote = false; }
         if (keepMine) { keepMine = false; app.partner?.songChanged?.(); } // and on to your partner
+        fitAll(true);
       },
       fillAudio(aid, pcm) {
         const used = song.tracks.some(t => t.regions.some(r => r.aid === aid || r.src === aid));
@@ -2144,6 +2206,12 @@ export function initSong() {
       refresh: () => render(),
       // from Make: add a saved loop at the end of the song
       addPart: async loopId => { const at = Math.ceil(songBeats() / 4) * 4; const ok = await addLoop(loopId, at); if (ok) { startAt = at; render(); } return ok; },
+      // Make's ＋ Add to song: a copy of the loop on screen goes in after the end of the song (nothing saved to the library)
+      addCopy: async (snap, name) => {
+        const at = Math.ceil(songBeats() / 4) * 4;
+        const ok = await addLoopRec({ ...snap.loop, id: null, name: name || 'This loop' }, at, tr => snap.audio.get(tr.aid));
+        if (ok) { startAt = at; render(); } return ok;
+      },
       // Export: the whole song into the current (offline) audio context, starting at at0
       prepare, empty: () => !song.tracks.some(t => t.regions.length),
       length: () => songBeats() * spb(),
