@@ -47,7 +47,8 @@ export function initSong() {
     let freeNow = false;
     let startAt = 0; // beats: where Play and Record start
     let sel = null; // { t, r } the selected block (the one the block tools show)
-    let picked = new Set(); // every selected block (a box, Shift-click, ⌘A, or a whole loop's group)
+    let picked = new Set();
+    const knownT = new Set(), knownR = new Set(); let keepMine = false; // tracks and blocks your partner has seen // every selected block (a box, Shift-click, ⌘A, or a whole loop's group)
     let src = store.get('songSrc', Input.connected() ? 'audio' : 'pads') === 'pads' ? 'pads' : 'audio';
     let clickOn = store.get('songClick', true) !== false, keysOpen = false;
     let hist = [], fut = [], base = '';
@@ -1561,6 +1562,10 @@ export function initSong() {
       origin = c.currentTime + 0.12 + lead - from0; cursor = from0; first = true; playing = true;
       setupStrips(origin);
       capStart();
+      if (!remoteSong) { // in a room: your partner's song plays with yours, on the same beat (and counts in with your take)
+        app.partner?.songGo?.({ zero: Date.now() + (origin - c.currentTime) * 1000, from: from0 / s, cycle: cycle && !rec ? { a: cycle.a, b: cycle.b } : null, bpm: song.bpm });
+        if (rec) app.partner?.songRec?.(Date.now() + (origin + rec.from * s - c.currentTime) * 1000, rec.t.name);
+      }
       if (withCount) for (let k = 0; k < 4; k++) clickAt(c.currentTime + 0.12 + k * s, k === 0);
       timer = setInterval(tick, 25); tick();
       if (!raf) raf = requestAnimationFrame(draw);
@@ -1591,7 +1596,7 @@ export function initSong() {
       return (hzName = hz ? noteName(Math.round(69 + 12 * Math.log2(hz / 440))) : '');
     }
     function draw() {
-      if (!playing) { raf = 0; placeHeads(null); if (app.looper?.state() === 'stopped') { $('count-in').hidden = true; $('count-in').textContent = ''; } return; }
+      if (!playing) { raf = 0; placeHeads(null); paintRemoteRec(); if (app.looper?.state() === 'stopped') { $('count-in').hidden = true; $('count-in').textContent = ''; } return; }
       const t = Engine.ctx().currentTime - origin, b = t / spb();
       const ci = $('count-in');
       if (t < from0) {
@@ -1606,6 +1611,7 @@ export function initSong() {
         const x = HEAD() + b * ppb; if ((follow || rec) && x > scroller.scrollLeft + scroller.clientWidth - 60) scroller.scrollLeft = x - HEAD() - 80; // Follow on (and always while recording): the view pages along
         if (rec && b > gridBeats - 16) { render(); showRecBox(); } // a take running past the end: the timeline grows ahead of it, so the view can keep following
         if (rec) { const box = $('arr-recbox'); if (box) box.style.width = Math.max(2, (b - rec.from) * ppb) + 'px'; paintLive(b); }
+        paintRemoteRec();
         capHint();
       }
       raf = requestAnimationFrame(draw);
@@ -1613,6 +1619,7 @@ export function initSong() {
     async function play() { if (busy || playing) return; busy = true; try { await start(false); } finally { busy = false; } }
     function stop(quiet) {
       if (!playing) return;
+      if (!remoteSong && !quiet) app.partner?.songStop?.();
       const wasRec = Boolean(rec);
       if (rec) finishRec();
       capEnd(quiet);
@@ -1621,7 +1628,45 @@ export function initSong() {
       if (wasRec) revealBeat(startAt); // after a take: back to its start (where the play line is), not left looking at the empty end
     }
     // after an edit while playing: carry on from about where you were, without moving your start marker
-    async function restart() { const b = nowBeat(), keep = startAt; stop(true); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
+    /* ---- Song together (Partner Jam): play and stop are shared, your partner's take counts in on your screen too, and
+     * every take (yours and theirs) ends up as its own block on both devices. ---- */
+    let remoteSong = false, remoteRec = null; // remoteRec: your partner's take, { at (ms, our clock), name }
+    async function joinSong(d) {
+      if (rec || busy) return;
+      remoteSong = true;
+      try {
+        if (playing) stop(true);
+        await Engine.unlock(); if (app.looper?.state() !== 'stopped') app.looper.togglePlay();
+        await prepare();
+        const c = Engine.ctx(); if (!c || c.state !== 'running') return;
+        if (d.bpm && Math.abs(d.bpm - song.bpm) > 0.01) song.bpm = d.bpm;
+        cycle = d.cycle && d.cycle.b - d.cycle.a > 0 ? { a: d.cycle.a, b: d.cycle.b } : null;
+        const s = spb(); startAt = d.from;
+        origin = c.currentTime + (d.zero - Date.now()) / 1000; // their song's 0, on our clock
+        from0 = Math.max(d.from * s, c.currentTime + 0.05 - origin); cursor = from0; first = true; playing = true; // joined late: from where they are now
+        setupStrips(origin);
+        timer = setInterval(tick, 25); tick();
+        if (!raf) raf = requestAnimationFrame(draw);
+        paint(); render();
+      } finally { remoteSong = false; }
+    }
+    function remoteStop() { remoteRec = null; if (!playing || rec) return; remoteSong = true; try { stop(); } finally { remoteSong = false; } }
+    function remoteRecAt(at, name) { remoteRec = at == null ? null : { at, name }; if (!remoteRec) $('partner-rec').hidden = true; }
+    function paintRemoteRec() { // in draw(): their count-in, then "your partner is recording"
+      const box = $('partner-rec'), ci = $('count-in');
+      if (!remoteRec || !playing) { if (!box.hidden && !app.looper?.partnerBusy?.()) box.hidden = true; return; }
+      const left = (remoteRec.at - Date.now()) / 1000 / spb();
+      box.hidden = false;
+      if (left > 0 && left <= 4.05) {
+        const n = String(Math.max(1, Math.ceil(left)));
+        box.textContent = 'Your partner records in ' + n + '…';
+        if (!rec && ci.textContent !== n) { ci.hidden = false; ci.dataset.rec = '1'; ci.dataset.partner = '1'; ci.textContent = n; ci.classList.remove('beat'); void ci.offsetWidth; ci.classList.add('beat'); }
+      } else {
+        box.textContent = '● Your partner is recording' + (remoteRec.name ? ' “' + remoteRec.name + '”' : '');
+        if (!rec && ci.dataset.partner === '1' && ci.textContent) { ci.hidden = true; ci.textContent = ''; ci.dataset.partner = '0'; }
+      }
+    }
+    async function restart() { const b = nowBeat(), keep = startAt; app.partner?.songStop?.(); stop(true); startAt = Math.max(0, Math.floor(b)); await play(); startAt = keep; placeHeads(playing ? nowBeat() : null); }
     playBtn.addEventListener('click', () => (rec ? punchOut() : playing ? stop() : play())); // recording: keep the take and play on
     // Follow: off, the view stays where you put it while the song plays; on, it pages along with the play line
     let follow = store.get('songFollow', false) === true;
@@ -1680,6 +1725,7 @@ export function initSong() {
       rec = { src, t, fresh, from: Math.max(0, nowBeat()), events: [], held: new Map(), lat: Input.latency() + (+store.get('inputNudge', 0) || 0) / 1000 };
       if (src === 'audio') { Input.capture(true); liveWave(rec); }
       say('● Recording from ' + barBeatFine(rec.from) + ' · Enter or Space finishes the take; the song keeps playing');
+      app.partner?.songRec?.(Date.now(), t.name);
       render(); paint(); showRecBox();
     }
     async function record() {
@@ -1797,6 +1843,7 @@ export function initSong() {
     let autoKeys = false;
     function finishRec() {
       const r = rec; rec = null; r.waveOff?.();
+      app.partner?.songRec?.(null); // your partner's screen: you're not recording any more
       if (autoKeys) { autoKeys = false; keysOpen = false; }
       const c = Engine.ctx(), s = spb(), endT = c.currentTime - origin, fromT = r.from * s;
       const drop = () => { if (r.fresh && !r.t.regions.length) song.tracks = song.tracks.filter(x => x !== r.t); persist(); };
@@ -1945,7 +1992,11 @@ export function initSong() {
       hasContent: () => song.tracks.length > 0,
       saveNow: () => save(),
       clear: () => newSong(true),
-      sharedState: () => ({ ...JSON.parse(snapshot()), name: song.name }),
+      sharedState: () => { // what your partner has now seen
+        for (const t of song.tracks) { knownT.add(t.id); for (const r of t.regions) knownR.add(r.id); }
+        return { ...JSON.parse(snapshot()), name: song.name };
+      },
+      joinSong, remoteStop, remoteRec: remoteRecAt,
       // every take the song uses, for sending to the partner
       audioList: () => { const out = []; for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of [r.aid, r.src]) if (aid && pcms.has(aid) && !out.some(x => x.aid === aid)) out.push({ aid, pcm: pcms.get(aid), sr: r.sr }); return out; },
       applyShared(s) {
@@ -1953,11 +2004,20 @@ export function initSong() {
         applyingRemote = true;
         try {
           const x = cleanSong({ ...s, id: song.id });
+          // Blocks and tracks made here that your partner hasn't seen yet (you both recorded at once): keep them
+          const theirT = new Set(x.tracks.map(t => t.id)), theirR = new Set(x.tracks.flatMap(t => t.regions.map(r => r.id)));
+          const newTracks = song.tracks.filter(t => !theirT.has(t.id) && !knownT.has(t.id));
+          const newBlocks = song.tracks.filter(t => !newTracks.includes(t)).flatMap(t => t.regions.filter(r => !theirR.has(r.id) && !knownR.has(r.id)).map(r => ({ t, r })));
           song.bpm = x.bpm; song.tracks = x.tracks; song.markers = x.markers; song.pins = x.pins; if (s.name) song.name = String(s.name).slice(0, 60);
+          for (const t of newTracks) song.tracks.push(t);
+          for (const { t, r } of newBlocks) { const tt = song.tracks.find(y => y.id === t.id); if (tt) tt.regions.push(r); else { song.tracks.push({ ...t, regions: [r] }); } }
+          theirT.forEach(id => knownT.add(id)); theirR.forEach(id => knownR.add(id));
+          keepMine = newTracks.length + newBlocks.length > 0;
           for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of [r.aid, r.src]) if (aid && !pcms.has(aid)) { const p = app.partner?.pcmOf?.(aid); if (p) { pcms.set(aid, p); AudioStore.put(aid, p); } }
           if (sel && !song.tracks.includes(sel.t)) sel = null;
           dirty = true; base = snapshot(); persist(); render();
         } finally { applyingRemote = false; }
+        if (keepMine) { keepMine = false; app.partner?.songChanged?.(); } // and on to your partner
       },
       fillAudio(aid, pcm) {
         const used = song.tracks.some(t => t.regions.some(r => r.aid === aid || r.src === aid));

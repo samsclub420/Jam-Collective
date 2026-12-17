@@ -372,6 +372,11 @@ export function initPartner() {
       }
       else if (d.kind === 'saved' && typeof d.name === 'string' && (d.what === 'loop' || d.what === 'song')) offerSave(d.what, d.name.slice(0, 60));
       else if (d.kind === 'song-state' && d.s) app.song?.applyShared(d.s);
+      else if (d.kind === 'song-go' && Number.isFinite(d.zero) && Number.isFinite(d.from)) // they pressed play (or record) in Song: play with them, on the same beat
+        app.song?.joinSong({ zero: theirToOurs(d.zero), from: Math.max(0, d.from), bpm: Number.isFinite(d.bpm) && d.bpm >= 40 && d.bpm <= 240 ? d.bpm : null,
+          cycle: d.cycle && Number.isFinite(d.cycle.a) && Number.isFinite(d.cycle.b) ? { a: d.cycle.a, b: d.cycle.b } : null });
+      else if (d.kind === 'song-stop') app.song?.remoteStop();
+      else if (d.kind === 'song-rec') app.song?.remoteRec(Number.isFinite(d.at) ? theirToOurs(d.at) : null, String(d.name || '').slice(0, 40));
       else if (d.kind === 'loop-go' && Number.isFinite(d.at)) app.looper.joinAt(theirToOurs(d.at)); // their beat 1, on our clock
       else if (d.kind === 'ping' && Number.isFinite(d.p0)) send({ kind: 'pong', p0: d.p0, p1: Date.now() });
       else if (d.kind === 'pong' && Number.isFinite(d.p0) && Number.isFinite(d.p1)) {
@@ -501,6 +506,9 @@ export function initPartner() {
       songChanged() { if (!paired()) return; clearTimeout(songTimer); songTimer = setTimeout(sendSong, 300); },
       loopGo(at) { if (paired()) send({ kind: 'loop-go', at }); },
       loopStop() { if (paired()) send({ kind: 'loop-stop' }); },
+      songGo(d) { if (paired()) send({ kind: 'song-go', ...d }); },
+      songStop() { if (paired()) send({ kind: 'song-stop' }); },
+      songRec(at, name) { if (paired()) send({ kind: 'song-rec', at, name }); },
       recCount(at, dur) { if (paired()) send({ kind: 'rec-count', at, dur: Math.round(dur) }); }, // a take's count-in: their screen counts in too
       pcmOf: aid => remoteAudio.get(aid)?.pcm || null,
       note(action, instrument, bank, note, fromLoop) {
