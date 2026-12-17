@@ -619,6 +619,9 @@ export const Engine = (() => {
     const src = ctx.createBufferSource(); src.buffer = buffer;
     if (loop) { src.loop = true; src.loopStart = ls; src.loopEnd = le > ls ? Math.min(le, buffer.duration) : buffer.duration; } // ls/le: loop just a section
     attach(v, src, [], at, loop ? 86400 : buffer.duration - offset, offset);
+    if (offset > 0.002) { // starting partway in (a split, a trimmed start): eased in over 5 ms, so a cut never clicks
+      const g0 = v.gate.gain.value, t0 = Math.max(at, ctx.currentTime); v.gate.gain.setValueAtTime(0, t0); v.gate.gain.linearRampToValueAtTime(g0, t0 + 0.005);
+    }
     v.t0 = at; v.off = offset; v.dur = buffer.duration;
     return v;
   }

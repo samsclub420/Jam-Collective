@@ -415,7 +415,7 @@ export function initLooper() {
       abs = Math.max(0, abs);
       const L = takeLen();
       if (firstTake && abs > L) return;
-      const e = { b: +(((abs % L) + L) % L).toFixed(4), r: ev.r, k: ev.k, n: ev.n, at: abs };
+      const e = { b: +(((abs % L) + L) % L).toFixed(4), r: ev.r, k: ev.k, n: ev.n, ...(ev.v > 0 && ev.v !== 105 ? { v: ev.v } : {}), at: abs };
       (who === 'partner' ? ptake : take).push(e);
       if (ev.r === 'synth') held.set(pad, { e, t });
     }
@@ -528,6 +528,21 @@ export function initLooper() {
       l.vol = Math.max(0, Math.min(1, v));
       if (l.live) Engine.setGain(l.live, l.vol);
       if (save) persist();
+    }
+    // Duplicate a track: an exact copy right under it (its own audio, so deleting one never touches the other)
+    function dupLayer(id) {
+      const l = layers.find(x => x.id === id); if (!l || busy()) return;
+      let c;
+      if (l.kind === 'audio') {
+        if (!l.pcm) { $('room-notice').textContent = 'That recording is still loading. Try again in a moment.'; return; }
+        const aid = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        c = audioLayer(aid, l.name + ' copy', l.muted, l.sr, l.pcm, l.vol, l.mix); c.bpm = l.bpm; AudioStore.put(aid, l.pcm);
+      } else { c = makeLayer(l.events.map(e => ({ ...e })), l.muted, l.vol, l.mix); c.name = l.name + ' copy'; }
+      c.bars = l.bars;
+      layers.splice(layers.indexOf(l) + 1, 0, c);
+      persist(); update();
+      if (c.kind === 'audio') app.partner?.audioShare(c);
+      $('room-notice').textContent = 'Duplicated “' + l.name + '” · ⌘Z undoes it.';
     }
     function removeLayer(id) {
       const gone = layers.find(x => x.id === id);
@@ -672,7 +687,7 @@ export function initLooper() {
       layers.forEach((l, i) => {
         const kind = l.kind || l.events[0]?.r || 'synth', head = document.createElement('div'); head.className = 'lv-head';
         head.innerHTML = '<b></b><div class="lv-id"><span class="lv-name"></span><small class="lv-meta"></small></div><div class="lv-ctrls"><button type="button" class="lv-m">M</button><button type="button" class="lv-s">S</button>'
-          + (kind === 'audio' ? '<button type="button" class="lv-e">Edit</button>' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-x">×</button></div>';
+          + (kind === 'audio' ? '<button type="button" class="lv-e">Edit</button>' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-d" title="Duplicate this track">⧉</button><button type="button" class="lv-x">×</button></div>';
         const num = head.querySelector('b');
         num.textContent = i + 1; num.className = 'lv-num'; num.tabIndex = 0; num.setAttribute('role', 'button');
         num.setAttribute('aria-label', 'Open the channel for track ' + (i + 1) + ', ' + l.name); num.title = 'Volume and mix';
@@ -688,6 +703,7 @@ export function initLooper() {
         m.setAttribute('aria-pressed', String(l.muted)); m.setAttribute('aria-label', 'Mute ' + l.name); m.onclick = () => setMuted(l.id, !l.muted);
         so.setAttribute('aria-pressed', String(Boolean(l.solo))); so.setAttribute('aria-label', 'Solo ' + l.name); so.onclick = () => setSolo(l.id);
         x.setAttribute('aria-label', 'Delete ' + l.name); x.onclick = () => removeLayer(l.id);
+        const du = head.querySelector('.lv-d'); du.setAttribute('aria-label', 'Duplicate ' + l.name); du.onclick = () => dupLayer(l.id);
         const ed = head.querySelector('.lv-e');
         const openEditor = () => (kind === 'audio' ? app.takeEditor?.open(l.id) : app.notesEditor?.open(l.id));
         if (ed) { ed.setAttribute('aria-label', (kind === 'audio' ? 'Edit the audio of ' : 'Edit the notes of ') + l.name); ed.onclick = openEditor; }
@@ -1257,7 +1273,7 @@ export function initLooper() {
         if (state !== 'stopped') { const ch = chOf(l); Engine.hush(c => c === ch, true); refill(l); } // the rest of the loop plays on untouched
         persist(); update();
       },
-      removeLayerById: id => removeLayer(id),
+      removeLayerById: id => removeLayer(id), duplicateLayer: id => dupLayer(id),
       // From the take editor: swap a take's audio (it gets a new id, so sync uploads the new version), or add a new take.
       replaceAudio(id, pcm) {
         const l = layers.find(x => x.id === id); if (!l || l.kind !== 'audio') return;

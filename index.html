@@ -507,6 +507,7 @@
   <div class="stk-choices" id="stk-choices">
     <button type="button" class="stk-choice" data-new="pads"><b>🎹 Keys &amp; pads</b><small>Pick any instrument (drums, bass, keys), then play it on the keys and pads or your computer keyboard.</small></button>
     <button type="button" class="stk-choice" data-new="audio"><b>🎸 My instrument</b><small>Guitar, bass, voice: from your audio interface or mic. A quick input check first, and the track keeps that input.</small></button>
+    <button type="button" class="stk-choice" data-new="file"><b>⬇ Audio file</b><small>A beat, sample, stem or old recording (WAV, MP3, M4A, FLAC). You can also drag files straight onto the song.</small></button>
     <button type="button" class="stk-choice" data-new="loop"><b>⟳ A loop</b><small>One you made in Make: each of its instruments gets its own track.</small></button>
   </div>
   <div class="stk-input" id="stk-input" hidden>
@@ -531,8 +532,11 @@
     </div>
   </header>
   <div class="nd-bar">
-    <span class="nd-lbl">The notes you played</span>
-    <span class="note-small" id="tn-help">Drag a note up or down (or pick it and press ↑ ↓) to change it in your recording. Single notes work best: chords can’t be pulled apart.</span>
+    <span class="tn-sel" id="tn-sel">Click a note</span>
+    <button type="button" class="action" id="tn-center" title="Move the note (or the selected notes, or all of them) exactly onto its pitch. Double-click a note does the same">◎ Center pitch</button>
+    <label class="tn-dr" title="Steadies the wobble inside the selected notes (keep it low to keep vibrato)"><span class="nd-lbl">Drift</span><input type="range" id="tn-drift" min="0" max="1" step="0.05" value="0"><b id="tn-drift-n">0%</b></label>
+    <button type="button" class="action" id="tn-fix-all" title="Center every note you sang (like Correct pitch at 100%), keeping slides and vibrato">Correct all</button>
+    <span class="note-small" id="tn-help">Drag a note to move it (hold ⌥ for fine) · ⇧-click to pick several · ↑ ↓ semitones</span>
     <span class="nd-grow"></span>
     <button type="button" class="action" id="tn-reset">Put notes back</button>
     <button type="button" class="action" id="tn-to-notes" title="A new track that plays these notes with any instrument">→ Notes track</button>
@@ -746,7 +750,7 @@
 
 <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title">
   <div class="dialog-title"><h2 id="export-title">Export audio</h2><button type="button" class="close" aria-label="Close">×</button></div>
-  <p class="note-small">Makes a WAV file (CD quality, 44.1 kHz stereo) with your mix, effects and instruments, ready to share, post or open in another app.</p>
+  <p class="note-small">Makes a WAV file (44.1 kHz stereo) with your mix, effects and instruments, ready to share, post or open in another app.</p>
   <div class="export-row"><span class="eyebrow">What</span>
     <div class="seg-btns" role="group" aria-label="What to export">
       <button class="action" type="button" data-what="loop">This loop</button>
@@ -761,6 +765,17 @@
       <button class="action" type="button" data-reps="8">×8</button>
     </div>
   </div>
+  <div class="export-row" id="export-files-row"><span class="eyebrow">Files</span>
+    <div class="seg-btns" role="group" aria-label="One file or stems">
+      <button class="action" type="button" data-files="mix">One mix</button>
+      <button class="action" type="button" data-files="stems" title="A separate WAV for every track (a zip), for mixing in another app or sending to a producer">Stems (one per track)</button>
+    </div>
+  </div>
+  <div class="export-row" id="export-master-row"><span class="eyebrow">Mastering</span>
+    <div class="seg-btns export-masters" role="group" aria-label="Mastering" id="export-masters"></div>
+  </div>
+  <div class="export-row" id="export-amount-row"><span class="eyebrow">How strong</span><input type="range" id="export-amount" min="0.2" max="1" step="0.1" aria-label="How strong the mastering is"><b id="export-amount-n"></b></div>
+  <p class="note-small" id="export-master-note"></p>
   <p id="export-status" class="lib-status" role="status"></p>
   <div class="form-actions"><button type="button" id="export-go" class="action primary">Export loop</button></div>
 </dialog>

@@ -2016,3 +2016,18 @@ button:disabled,.action:disabled,.lv-big:disabled,.song-round:disabled,.notes-hi
 .smx-fix-wrap{display:grid;gap:6px;margin:4px 0 10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .smx-fix-row[hidden]{display:none}
 .smx-fix-row .seg-btns .action{min-height:28px;padding:0 10px;font-size:12px}
+.arr-hb.dup{font-size:12px}
+.lv-ctrls .lv-d{font-size:13px}
+/* the vocal note editor (the recording's notes window): your real pitch line through each note */
+.tn-curve{position:absolute;left:0;top:0;z-index:3;pointer-events:none;overflow:visible}
+.tn-curve path{fill:none;stroke:#FFF3DE;stroke-width:1.6;stroke-linejoin:round;opacity:.9}
+.tn-note{overflow:hidden;white-space:nowrap;display:flex;align-items:flex-end}
+.tn-sel{font:600 13px/1 var(--sans);color:var(--text);min-width:150px;white-space:nowrap}
+.tn-dr{display:inline-flex;align-items:center;gap:6px}
+.tn-dr input{width:90px}
+.tn-dr b{font:600 12px/1 var(--sans);color:var(--soft);min-width:34px}
+.song-view.dropping,#view-song.dropping{outline:2px dashed var(--accent);outline-offset:-6px;border-radius:18px}
+.export-masters{flex-wrap:wrap}
+#export-amount{flex:1;max-width:220px}
+#export-amount-n{font:600 13px/1 var(--sans);min-width:40px}
+#export-amount,#tn-drift{accent-color:var(--accent)}

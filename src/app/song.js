@@ -5,7 +5,7 @@ import { Engine } from '../audio/engine.js';
 import { Input } from '../audio/input.js';
 import { AudioStore } from '../audio/audio-store.js';
 import { LoopLibrary, newId } from '../audio/loop-library.js';
-import { process as pitchProcess } from '../audio/pitch.js';
+import { process as pitchProcess, detect as pitchDetect, PITCH_HOP } from '../audio/pitch.js';
 import { makeAmp, AMP_PRESETS, AMP_KNOBS } from '../audio/amp.js';
 import { levelTake } from '../audio/level.js';
 import { stretch, stretchAsync } from '../audio/stretch.js';
@@ -84,7 +84,7 @@ export function initSong() {
           ...(r.tune && r.tune.on ? { tune: { on: true, amount: +r.tune.amount || 0.8, speed: +r.tune.speed || 0, key: r.tune.key | 0, scale: Array.isArray(r.tune.scale) ? r.tune.scale : [0, 2, 4, 5, 7, 9, 11] } } : {}),
           ...(typeof r.src === 'string' && r.src ? { src: r.src } : {}),
           ...(r.amp && r.amp.on ? { amp: cleanAmp(r.amp) } : {}),
-          ...(Array.isArray(r.edits) && r.edits.length ? { edits: r.edits.filter(e => e && Number.isFinite(e.a) && Number.isFinite(e.b) && Number.isFinite(e.d) && e.d).map(e => ({ a: +e.a, b: +e.b, d: Math.max(-24, Math.min(24, Math.round(e.d))) })) } : {}),
+          ...(Array.isArray(r.edits) && r.edits.length ? { edits: r.edits.filter(e => e && Number.isFinite(e.a) && Number.isFinite(e.b) && ((Number.isFinite(e.d) && e.d) || e.dr > 0)).map(e => ({ a: +e.a, b: +e.b, d: Math.max(-24, Math.min(24, Math.round((+e.d || 0) * 100) / 100)), ...(e.dr > 0 ? { dr: Math.min(1, +e.dr) } : {}) })) } : {}),
           ...(t.kind === 'notes' ? { loopLen: r.loopLen > 0 ? r.loopLen : r.len, events: (r.events || []).filter(e => e && Number.isFinite(e.b) && Number.isInteger(e.n)).map(copyEv), ...(+r.q > 0 && Math.abs(r.q - 1) > 1e-4 ? { q: +r.q } : {}) }
             : { aid: String(r.aid || ''), sr: +r.sr || 48000, bpm: +r.bpm > 0 ? +r.bpm : s.bpm, ...(+r.fit > 0 ? { fit: +r.fit } : {}), ...(+r.speed > 0 && Math.abs(r.speed - 1) > 1e-3 ? { speed: +r.speed } : {}), ...(+r.play > 0 ? { play: +r.play } : {}) }) })) }));
       return s;
@@ -123,7 +123,8 @@ export function initSong() {
     const regionEnd = r => r.start + r.len;
     const songBeats = () => Math.max(0, ...song.tracks.flatMap(t => t.regions.map(regionEnd)));
     const kindOf = t => (t.kind === 'audio' ? 'audio' : t.role === 'drums' ? 'drums' : app.catalogs?.synth.find(s => s.id === t.sound)?.family === 'bass' ? 'bass' : 'synth');
-    const audibleTrack = t => { const solo = song.tracks.some(x => x.solo); return !t.muted && (!solo || t.solo); };
+    let stemOnly = null; // while exporting stems: the one track being rendered
+    const audibleTrack = t => { if (stemOnly) return t === stemOnly; const solo = song.tracks.some(x => x.solo); return !t.muted && (!solo || t.solo); };
     const ch = t => 'A' + t.id;
     const hasMix = r => Boolean(r.mix && Object.keys(r.mix).length);
     const chOf = (t, r) => (hasMix(r) ? 'A' + t.id + '.' + r.id : ch(t)); // a block with its own mix gets its own channel
@@ -322,6 +323,7 @@ export function initSong() {
       tb('●', 'Record onto this track', t.armed, () => { const on = !t.armed; song.tracks.forEach(x => { x.armed = false; }); t.armed = on; if (on) armed(t); persist(); render(); paint(); }, 'arm');
       tb('〰', 'Volume line: shape this track’s volume over time', autoShown.has(t.id), () => { if (autoShown.has(t.id)) autoShown.delete(t.id); else autoShown.add(t.id); render(); }, 'auto' + (t.auto?.length ? ' has' : ''));
       tb('Mix', 'Mix this whole track: tone, compressor, reverb, delay', false, () => openMix(t, null), 'mixb' + (Object.keys(t.mix || {}).some(k => k !== 'pan' && t.mix[k]) ? ' has' : ''));
+      tb('⧉', 'Duplicate this track (right under it, with all its blocks)', false, () => dupTrack(t), 'dup');
       tb('M', 'Mute this track', t.muted, () => { t.muted = !t.muted; commit(); });
       tb('S', 'Solo this track', t.solo, () => { t.solo = !t.solo; commit(); });
       tb('', 'Delete this track', false, async () => { if (!t.regions.length || await askYes('Delete the track “' + t.name + '” and all its blocks? ⌘Z brings it back.', { yes: 'Delete', danger: true })) { const i = song.tracks.findIndex(x => x.id === t.id); if (i < 0 || rec) return; song.tracks.splice(i, 1); sel = null; picked.clear(); commit(); } }, 'del');
@@ -796,7 +798,7 @@ export function initSong() {
       const tune = r.tune?.on ? { key: r.tune.key, scale: r.tune.scale, amount: r.tune.amount, speed: r.tune.speed } : null;
       // Correct pitch (note by note): the song's key when snapping to it, else the nearest note
       const fix = r.fix?.on ? { center: r.fix.center ?? 0.8, drift: r.fix.drift ?? 0.15, ...(r.fix.snap === 'key' ? { key: app.key, scale: app.scales.get(app.scale)?.[1] || null } : {}) } : null;
-      const edits = (r.edits || []).filter(e => e.d), amp = r.amp?.on ? cleanAmp(r.amp) : null;
+      const edits = (r.edits || []).filter(e => e.d || e.dr), amp = r.amp?.on ? cleanAmp(r.amp) : null;
       const f = +fitOf(r).toFixed(4), fit = Math.abs(f - 1) > 0.002;
       if (fit) r.fit = song.bpm; else delete r.fit; // the song tempo the playing version was made for
       if (!r.semi && !tune && !fix && !edits.length && !amp && !fit) { r.aid = r.src; return; }
@@ -1141,18 +1143,42 @@ export function initSong() {
     const tnDlg = $('take-notes-dialog'); let TN_ROW = 18; // rows and pixels per second fit the window (see paintTake)
     let tn = null; // { t, r, info, edits: [{ a, b, d }], pick, pxs }
     function openTakeNotes(t, r) {
-      tn = { t, r, info: null, edits: (r.edits || []).map(e => ({ ...e })), pick: null, pxs: 90 };
+      tn = { t, r, info: null, edits: (r.edits || []).map(e => ({ ...e })), pick: null, picks: new Set(), pxs: 90, m: null };
       $('tn-title').textContent = t.name + ' · ' + barsText(r.start, regionEnd(r));
       $('tn-key').textContent = 'Finding the notes…'; $('tn-grid').replaceChildren(); $('tn-keys').replaceChildren(); $('tn-busy').textContent = '';
       tnDlg.showModal(); paintTn(); clearInterval(tnTimer); tnTimer = setInterval(paintTn, 300);
-      analyze(srcOf(r), r.sr, info => { if (!tn || tn.r !== r) return; tn.info = info; paintTake(); });
+      analyze(srcOf(r), r.sr, info => {
+        if (!tn || tn.r !== r) return; tn.info = info;
+        // the pitch you actually sang, frame by frame (the line through each note), and each note's true average
+        const p = pcms.get(srcOf(r));
+        if (p && info.notes.length) {
+          const f0 = pitchDetect(p, r.sr), m = new Float32Array(f0.length).fill(NaN), fs = PITCH_HOP / r.sr;
+          for (let f = 0; f < f0.length; f++) if (f0[f] > 0) m[f] = 69 + 12 * Math.log2(f0[f] / 440);
+          tn.m = m; tn.fs = fs;
+          for (const nt of info.notes) {
+            // the middle 70% of the note: slides in and out would pull its average off
+            const v = []; for (let f = Math.floor((nt.t + nt.len * 0.15) / fs); f <= Math.ceil((nt.t + nt.len * 0.85) / fs) && f < m.length; f++) if (!isNaN(m[f]) && Math.abs(m[f] - nt.n) < 1) v.push(m[f]);
+            v.sort((x, y) => x - y); nt.m = v.length ? v[v.length >> 1] : nt.n;
+          }
+        }
+        paintTake();
+      });
     }
-    const tnMove = nt => tn.edits.find(e => Math.abs(e.a - nt.t) < 0.02)?.d || 0;
-    function tnSetMove(nt, d) {
-      tn.edits = tn.edits.filter(e => Math.abs(e.a - nt.t) >= 0.02);
-      if (d) tn.edits.push({ a: nt.t, b: nt.t + nt.len, d });
+    // Each note's edit: d = how far it moves (semitones, fractions allowed), dr = how much its wobble is steadied (0–1)
+    const tnEdit = nt => tn.edits.find(e => Math.abs(e.a - nt.t) < 0.02) || null;
+    const tnMove = nt => tnEdit(nt)?.d || 0;
+    const tnMid = nt => (nt.m ?? nt.n) + (tn.r.semi || 0); // where you sang it (with the block's own transposition)
+    function tnSet(nt, patch) {
+      const old = tnEdit(nt) || { a: nt.t, b: nt.t + nt.len, d: 0 }, e = { ...old, ...patch };
+      e.d = Math.round((e.d || 0) * 100) / 100; if (!(e.dr > 0.001)) delete e.dr;
+      tn.edits = tn.edits.filter(x => Math.abs(x.a - nt.t) >= 0.02);
+      if (e.d || e.dr) tn.edits.push(e);
       tnLive();
     }
+    const tnSetMove = (nt, d) => tnSet(nt, { d });
+    const tnPicked = () => (tn.picks.size ? [...tn.picks] : tn.pick != null ? [tn.pick] : []).map(i => tn.info.notes[i]).filter(Boolean);
+    const centerOf = nt => Math.round(tnMid(nt) + tnMove(nt)) - tnMid(nt); // how far from where it was sung to the note it's nearest now (the whole move, not added to the one it has)
+    const centsName = x => { const n = Math.round(x), c = Math.round((x - n) * 100); return noteName(n) + (Math.abs(c) >= 3 ? ' ' + (c > 0 ? '+' : '−') + Math.abs(c) + '¢' : ''); };
     /* ---- playing it while you edit: just this take (looping) or the song from here; a change is put into the recording
      * a moment after you make it, and you hear it on the next pass ---- */
     let tnSolo = store.get('notesSolo', true) !== false, tnApplyT = 0, tnTimer = 0;
@@ -1180,10 +1206,10 @@ export function initSong() {
       const { info, r } = tn, notes = info.notes, semi = r.semi || 0;
       if (!notes.length) { $('tn-key').textContent = 'No clear notes found in this take. It works best on single notes (a melody, a solo, a bass line), not chords or drums.'; $('tn-to-notes').disabled = true; return; }
       $('tn-to-notes').disabled = false;
-      const counts = new Map(); for (const nt of notes) { const nm = NN[(((nt.n + semi + tnMove(nt)) % 12) + 12) % 12]; counts.set(nm, (counts.get(nm) || 0) + 1); }
+      const counts = new Map(); for (const nt of notes) { const nm = NN[(((Math.round(tnMid(nt) + tnMove(nt))) % 12) + 12) % 12]; counts.set(nm, (counts.get(nm) || 0) + 1); }
       const most = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]).join(' ');
       $('tn-key').textContent = (info.key != null ? 'Sounds like ' + keyName(info.key + semi, info.mode) + ' · ' : '') + notes.length + ' notes · mostly ' + most;
-      const ps = notes.map(nt => nt.n + semi + tnMove(nt)), lo = Math.min(...ps) - 2, hi = Math.max(...ps) + 2, secs = (pcms.get(srcOf(r))?.length || 0) / r.sr;
+      const ps = notes.map(nt => tnMid(nt) + tnMove(nt)), lo = Math.floor(Math.min(...ps)) - 2, hi = Math.ceil(Math.max(...ps)) + 2, secs = (pcms.get(srcOf(r))?.length || 0) / r.sr;
       const box = $('tn-scroll'); // the take fills the window: rows as tall as fit (18–30 px), and its length across the width
       TN_ROW = Math.max(18, Math.min(30, Math.floor((box.clientHeight - 4) / (hi - lo + 1))));
       if (!tn.zoomed) tn.pxs = Math.max(60, (box.clientWidth - 60) / Math.max(1, secs));
@@ -1195,36 +1221,89 @@ export function initSong() {
       const shade = el('div', 'tn-out'); shade.style.left = '0px'; shade.style.width = Math.max(0, a0 * tn.pxs) + 'px';
       const shade2 = el('div', 'tn-out'); shade2.style.left = a1 * tn.pxs + 'px'; shade2.style.width = Math.max(0, W - a1 * tn.pxs) + 'px';
       const rows = el('div', 'tn-rows'); for (let i = 0; i <= hi - lo; i++) { const n = hi - i; if ([1, 3, 6, 8, 10].includes(((n % 12) + 12) % 12)) { const b = el('i'); b.style.top = i * TN_ROW + 'px'; b.style.height = TN_ROW + 'px'; rows.append(b); } }
+      // the pitch line: what you sang (moved and steadied as edited), through every note
+      const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'tn-curve'); svg.setAttribute('width', W); svg.setAttribute('height', H);
+      if (tn.m) {
+        const fs = tn.fs, editAt = new Map(); // frame -> { d, dr, mid }
+        for (const nt of notes) { const e = tnEdit(nt); if (!e) continue; for (let f = Math.floor(nt.t / fs); f <= Math.ceil((nt.t + nt.len) / fs); f++) editAt.set(f, { d: e.d || 0, dr: e.dr || 0, mid: nt.m ?? nt.n }); }
+        let dpath = '';
+        for (let f = 0, open = false; f < tn.m.length; f++) {
+          const v = tn.m[f]; if (isNaN(v)) { open = false; continue; }
+          const ed = editAt.get(f), y0 = v + (ed ? (ed.mid - v) * ed.dr + ed.d : 0) + semi;
+          const x = (f * fs * tn.pxs).toFixed(1), y = ((hi - y0 + 0.5) * TN_ROW).toFixed(1);
+          dpath += (open ? 'L' : 'M') + x + ' ' + y; open = true;
+        }
+        const path = document.createElementNS(NS, 'path'); path.setAttribute('d', dpath); svg.append(path);
+      }
+      const picks = new Set(tn.picks.size ? tn.picks : tn.pick != null ? [tn.pick] : []);
       grid.replaceChildren(rows, shade, shade2, ...notes.map((nt, i) => {
-        const d = tnMove(nt), n = nt.n + semi + d, b = el('div', 'tn-note' + (d ? ' moved' : '') + (tn.pick === i ? ' pick' : ''), noteName(n));
-        b.style.left = nt.t * tn.pxs + 'px'; b.style.width = Math.max(14, nt.len * tn.pxs - 2) + 'px'; b.style.top = (hi - n) * TN_ROW + 1 + 'px'; b.style.height = TN_ROW - 2 + 'px';
-        b.dataset.i = String(i); b.title = noteName(nt.n + semi) + (d ? ' → ' + noteName(n) : '') + ' · drag up or down to change it';
-        if (d) { const g = el('div', 'tn-ghost'); g.style.left = b.style.left; g.style.width = b.style.width; g.style.top = (hi - (nt.n + semi)) * TN_ROW + 1 + 'px'; g.style.height = b.style.height; return [g, b]; }
+        const d = tnMove(nt), dr = tnEdit(nt)?.dr || 0, at = tnMid(nt) + d, b = el('div', 'tn-note' + (Math.abs(d) >= 0.03 || dr ? ' moved' : '') + (picks.has(i) ? ' pick' : ''), centsName(at));
+        b.style.left = nt.t * tn.pxs + 'px'; b.style.width = Math.max(14, nt.len * tn.pxs - 2) + 'px'; b.style.top = (hi - at) * TN_ROW + 1 + 'px'; b.style.height = TN_ROW - 2 + 'px';
+        b.dataset.i = String(i); b.title = 'Sung: ' + centsName(tnMid(nt)) + (Math.abs(d) >= 0.03 ? ' → ' + centsName(at) : '') + (dr ? ' · steadied ' + Math.round(dr * 100) + '%' : '') + ' · drag to move (⌥: fine) · double-click: center it';
+        if (Math.abs(d) >= 0.03) { const g = el('div', 'tn-ghost'); g.style.left = b.style.left; g.style.width = b.style.width; g.style.top = (hi - tnMid(nt)) * TN_ROW + 1 + 'px'; g.style.height = b.style.height; return [g, b]; }
         return b;
-      }).flat());
+      }).flat(), svg);
       tn.lo = lo; tn.hi = hi;
+      paintTnSel();
     }
     let tnDrag = null;
     $('tn-grid').addEventListener('pointerdown', ev => {
-      const b = ev.target.closest('.tn-note'); if (!b || !tn) return;
-      ev.preventDefault(); const i = +b.dataset.i, nt = tn.info.notes[i];
-      tn.pick = i; tnDrag = { i, y0: ev.clientY, d0: tnMove(nt) };
+      if (!tn?.info) return;
+      const b = ev.target.closest('.tn-note');
+      if (!b) { tn.pick = null; tn.picks.clear(); paintTake(); return; } // a click on empty space lets go
+      ev.preventDefault(); const i = +b.dataset.i;
+      if (ev.shiftKey) { if (tn.picks.has(i)) tn.picks.delete(i); else { if (tn.pick != null) tn.picks.add(tn.pick); tn.picks.add(i); } tn.pick = i; paintTake(); return; }
+      if (!tn.picks.has(i)) tn.picks.clear(); tn.pick = i;
+      const list = tn.picks.size ? [...tn.picks] : [i];
+      tnDrag = { y0: ev.clientY, moved: false, from: list.map(k => ({ nt: tn.info.notes[k], d0: tnMove(tn.info.notes[k]) })) };
       try { $('tn-grid').setPointerCapture(ev.pointerId); } catch {}
       paintTake();
     });
     $('tn-grid').addEventListener('pointermove', ev => {
-      if (!tnDrag) return; const nt = tn.info.notes[tnDrag.i];
-      const d = Math.max(-12, Math.min(12, tnDrag.d0 + Math.round((tnDrag.y0 - ev.clientY) / TN_ROW)));
-      if (d !== tnMove(nt)) { tnSetMove(nt, d); paintTake(); }
+      if (!tnDrag) return;
+      const dy = (tnDrag.y0 - ev.clientY) / TN_ROW; if (!tnDrag.moved && Math.abs(dy) < 0.15) return; tnDrag.moved = true;
+      for (const { nt, d0 } of tnDrag.from) {
+        let d = d0 + dy;
+        if (!ev.altKey) d = Math.round(tnMid(nt) + d) - tnMid(nt); // lands exactly on a note (⌥: anywhere, for fine tuning)
+        d = Math.max(-12, Math.min(12, d));
+        if (Math.abs(d - tnMove(nt)) > 0.004) tnSet(nt, { d });
+      }
+      paintTake();
     });
+    $('tn-grid').addEventListener('dblclick', ev => { // center a note exactly on its pitch
+      const b = ev.target.closest('.tn-note'); if (!b || !tn?.info) return;
+      const nt = tn.info.notes[+b.dataset.i]; tnSet(nt, { d: centerOf(nt) }); paintTake();
+    });
+    // the picked notes' readout, and the Drift slider showing theirs
+    function paintTnSel() {
+      const list = tnPicked();
+      $('tn-sel').textContent = !list.length ? 'Click a note' : list.length > 1 ? list.length + ' notes' : 'Sung ' + centsName(tnMid(list[0])) + (Math.abs(tnMove(list[0])) >= 0.03 ? ' → ' + centsName(tnMid(list[0]) + tnMove(list[0])) : '');
+      $('tn-center').textContent = list.length ? '◎ Center ' + (list.length > 1 ? 'these' : 'it') : '◎ Center all';
+      const dr = list.length ? Math.max(...list.map(nt => tnEdit(nt)?.dr || 0)) : 0;
+      if (document.activeElement !== $('tn-drift')) $('tn-drift').value = String(dr);
+      $('tn-drift').disabled = !list.length; $('tn-drift-n').textContent = Math.round(dr * 100) + '%';
+    }
+    $('tn-center').addEventListener('click', () => {
+      if (!tn?.info) return; const list = tnPicked().length ? tnPicked() : tn.info.notes;
+      for (const nt of list) tnSet(nt, { d: centerOf(nt) });
+      paintTake(); $('tn-busy').textContent = list.length > 1 ? list.length + ' notes centered' : 'Centered';
+    });
+    $('tn-fix-all').addEventListener('click', () => { // every note centered, with a light steadying: the quick "make it in tune"
+      if (!tn?.info) return;
+      for (const nt of tn.info.notes) tnSet(nt, { d: centerOf(nt), dr: Math.max(tnEdit(nt)?.dr || 0, 0.2) });
+      paintTake(); $('tn-busy').textContent = 'Every note centered';
+    });
+    $('tn-drift').addEventListener('input', () => { $('tn-drift-n').textContent = Math.round(+$('tn-drift').value * 100) + '%'; });
+    $('tn-drift').addEventListener('change', () => { for (const nt of tnPicked()) tnSet(nt, { dr: +$('tn-drift').value }); paintTake(); });
     const tnUp = () => { tnDrag = null; };
     $('tn-grid').addEventListener('pointerup', tnUp); $('tn-grid').addEventListener('pointercancel', tnUp);
     tnDlg.addEventListener('keydown', ev => {
       if (ev.key === ' ' && !ev.repeat && !ev.target.closest?.('input,select,textarea')) { ev.preventDefault(); document.activeElement?.blur?.(); $('tn-play').click(); return; } // Space plays or stops here too
-      if (!tn?.info || tn.pick == null || !['ArrowUp', 'ArrowDown'].includes(ev.key)) return;
-      ev.preventDefault(); const nt = tn.info.notes[tn.pick]; tnSetMove(nt, Math.max(-12, Math.min(12, tnMove(nt) + (ev.key === 'ArrowUp' ? 1 : -1)) * 1)); paintTake();
+      if (!tn?.info || !tnPicked().length || !['ArrowUp', 'ArrowDown'].includes(ev.key)) return;
+      ev.preventDefault(); const step = (ev.key === 'ArrowUp' ? 1 : -1) * (ev.altKey ? 0.05 : 1); // ⌥: 5 cents
+      for (const nt of tnPicked()) tnSetMove(nt, Math.max(-12, Math.min(12, tnMove(nt) + step))); paintTake();
     });
-    $('tn-reset').addEventListener('click', () => { if (!tn) return; tn.edits = []; tn.pick = null; if (tn.info) paintTake(); tnLive(); });
+    $('tn-reset').addEventListener('click', () => { if (!tn) return; tn.edits = []; tn.pick = null; tn.picks.clear(); if (tn.info) paintTake(); tnLive(); });
     $('tn-done').addEventListener('click', () => tnDlg.close());
     // closing (Done, ×, Esc): what you changed is kept, as one undo step
     async function tnFinish(x) {
@@ -1234,13 +1313,13 @@ export function initSong() {
       if (changed) { if (x.edits.length) x.r.edits = x.edits; else delete x.r.edits; await reprocess(x.r); peakCache.delete(x.r.aid); }
       if (changed || x.applied) {
         commit();
-        say(x.edits.length ? 'Moved ' + x.edits.length + (x.edits.length === 1 ? ' note' : ' notes') + ' in “' + x.t.name + '” · ⌘Z undoes' : 'Notes put back as you played them.');
+        say(x.edits.length ? 'Edited ' + x.edits.length + (x.edits.length === 1 ? ' note' : ' notes') + ' in “' + x.t.name + '” · ⌘Z undoes' : 'Notes put back as you sang them.');
       }
     }
     // → Notes track: what you played (as it sounds now) as notes, on a new track with the instrument you pick
     $('tn-to-notes').addEventListener('click', () => {
       if (!tn?.info?.notes.length) return; const { t, r, info } = tn, sp = tk(r), a0 = r.offset || 0, a1 = a0 + r.len * sp, semi = r.semi || 0;
-      const evs = info.notes.filter(nt => nt.t >= a0 - 0.01 && nt.t < a1).map(nt => ({ b: +((nt.t - a0) / sp).toFixed(3), n: Math.max(24, Math.min(108, nt.n + semi + tnMove(nt))), d: +Math.max(0.1, nt.len / sp).toFixed(3) }));
+      const evs = info.notes.filter(nt => nt.t >= a0 - 0.01 && nt.t < a1).map(nt => ({ b: +((nt.t - a0) / sp).toFixed(3), n: Math.max(24, Math.min(108, Math.round(tnMid(nt) + tnMove(nt)))), d: +Math.max(0.1, nt.len / sp).toFixed(3) }));
       if (!evs.length) { $('tn-busy').textContent = 'No notes in the part of the take this block plays.'; return; }
       tnDlg.close();
       app.pickSound('synth', app.catalogs.synth.find(x => x.family !== 'bass')?.id, (role, id) => {
@@ -1737,6 +1816,15 @@ export function initSong() {
       $('room-notice').textContent = 'In Make: tighten, edit and record over it. ↩ Update song puts it back in place of bars ' + (Math.floor(a / 4) + 1) + '–' + Math.ceil(end / 4) + '.';
     }
     $('rg-lab').addEventListener('click', toLab);
+    // Duplicate a track: a copy right under it, every block and setting included (great for doubling or trying an idea)
+    function dupTrack(t) {
+      if (rec) return;
+      const c = JSON.parse(JSON.stringify(t)); c.id = newId(); c.name = t.name + ' copy'; c.armed = false; c.solo = false;
+      c.regions.forEach(r => { r.id = newId(); });
+      song.tracks.splice(song.tracks.indexOf(t) + 1, 0, c);
+      sel = c.regions[0] ? { t: c, r: c.regions[0] } : null; picked = new Set(c.regions);
+      commit(); say('Duplicated “' + t.name + '” · ⌘Z undoes it.');
+    }
     // Octave up or down for the selected blocks: notes move, recordings are pitch-shifted at the same speed
     async function octave(d) {
       const g = group().filter(x => !(x.t.kind === 'notes' && x.t.role === 'drums')); if (!g.length || rec) return;
@@ -1932,6 +2020,41 @@ export function initSong() {
      * or a loop. Arming a track (●) switches to its sound or input, so each track records with what it was made for. ---- */
     const KINDS = ['Electric guitar', 'Acoustic guitar', 'Bass', 'Vocal', 'Keys', 'Other'];
     const trackDlg = $('song-track-dialog');
+    /* ---- Import audio: files dropped on the song (onto a recording's track, or anywhere for a new track), or picked
+     * from ＋ New track. With a clear beat it's fitted to the song's tempo (or an empty song takes its tempo). ---- */
+    const filePick = el('input'); filePick.type = 'file'; filePick.accept = 'audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.aif,.aiff'; filePick.multiple = true; filePick.hidden = true; document.body.append(filePick);
+    filePick.addEventListener('change', () => { const f = [...filePick.files]; filePick.value = ''; importFiles(f, startAt); });
+    async function importFiles(files, at = 0, onto = null) {
+      files = files.filter(f => /^audio\//.test(f.type) || /\.(wav|mp3|m4a|aac|flac|ogg|aiff?)$/i.test(f.name)); if (!files.length) { say('Drop an audio file (WAV, MP3, M4A, FLAC…).', true); return; }
+      if (rec) { say('Finish recording first.', true); return; }
+      await Engine.unlock(); const c = Engine.ctx(); let made = 0, note = '';
+      for (const f of files) {
+        say('Bringing in “' + f.name + '”…');
+        let buf; try { buf = await c.decodeAudioData(await f.arrayBuffer()); } catch { say('“' + f.name + '” can’t be read here. Try a WAV or MP3.', true); continue; }
+        const pcm = new Float32Array(buf.length); for (let ch = 0; ch < buf.numberOfChannels; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < d.length; i++) pcm[i] += d[i] / buf.numberOfChannels; }
+        const aid = newAid(); pcms.set(aid, pcm); AudioStore.put(aid, pcm);
+        const beat = findTempo(pcm, buf.sampleRate, song.bpm), sure = beat && beat.sure >= 0.45, empty = !song.tracks.some(t => t.regions.length);
+        let bpm = song.bpm;
+        if (sure && empty && !made) { song.bpm = Math.round(beat.bpm); bpm = song.bpm; note = ' The song is now ' + song.bpm + ' BPM, the file’s tempo.'; }
+        else if (sure && Math.abs(beat.bpm - song.bpm) > 0.7) { bpm = beat.bpm; note = ' Fitted from ' + Math.round(beat.bpm) + ' to the song’s ' + song.bpm + ' BPM (Mix → Speed to change it).'; }
+        const r = { id: newId(), start: Math.max(0, Math.round(at)), len: buf.duration * bpm / 60, aid, sr: buf.sampleRate, bpm, ...(sure ? { play: beat.bpm } : {}), offset: 0, fin: 0, fout: 0, muted: false, gain: 1 };
+        let t = onto && onto.kind === 'audio' ? onto : null;
+        if (!t) { t = { id: newId(), name: f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Audio', kind: 'audio', role: 'synth', sound: '', vol: 1, pan: 0, muted: false, solo: false, armed: false, mix: {}, regions: [] }; song.tracks.push(t); }
+        t.regions.push(r); makeRoom([r]); sel = { t, r }; picked = new Set([r]); made++; onto = null;
+      }
+      if (!made) return;
+      commit(); fitAll(); say('Added ' + (made === 1 ? '“' + sel.t.name + '”' : made + ' files') + '.' + note);
+    }
+    const dropView = $('view-song');
+    dropView.addEventListener('dragover', ev => { if (![...(ev.dataTransfer?.types || [])].includes('Files')) return; ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; dropView.classList.add('dropping'); });
+    dropView.addEventListener('dragleave', ev => { if (!dropView.contains(ev.relatedTarget)) dropView.classList.remove('dropping'); });
+    dropView.addEventListener('drop', ev => {
+      dropView.classList.remove('dropping'); if (!ev.dataTransfer?.files?.length) return; ev.preventDefault();
+      const lane = ev.target.closest?.('.arr-lane'), t = lane ? song.tracks[+lane.dataset.ti] : null;
+      importFiles([...ev.dataTransfer.files], lane ? snapTo(beatAt(ev)) : startAt, t);
+    });
+    // a file dropped anywhere else mustn't replace the page
+    for (const ty of ['dragover', 'drop']) window.addEventListener(ty, ev => { if ([...(ev.dataTransfer?.types || [])].includes('Files') && !dropView.contains(ev.target)) ev.preventDefault(); });
     let checking = null, stkKind = store.get('recKind', 'Electric guitar'), stkRaf = 0, heardFor = 0;
     const chanName = c => (c === 'mix' ? 'inputs 1+2' : 'input ' + c);
     function inputText(t) {
@@ -1966,6 +2089,7 @@ export function initSong() {
     trackDlg.querySelectorAll('[data-new]').forEach(b => b.addEventListener('click', () => {
       const what = b.dataset.new;
       if (what === 'loop') { trackDlg.close(); openPick(); return; }
+      if (what === 'file') { trackDlg.close(); filePick.click(); return; }
       if (what === 'pads') {
         trackDlg.close();
         app.pickSound(null, app.currentSound()?.id, (role, id) => {
@@ -2478,7 +2602,7 @@ export function initSong() {
     function noteOn(pad, ev) {
       if (!rec || rec.src !== 'pads' || !playing) return;
       const t = Engine.ctx().currentTime - origin, fromT = rec.from * spb(); if (t < fromT - 0.05) return;
-      const e = { b: +Math.max(0, (t - fromT) / spb()).toFixed(4), r: ev.r, k: ev.k, n: ev.n };
+      const e = { b: +Math.max(0, (t - fromT) / spb()).toFixed(4), r: ev.r, k: ev.k, n: ev.n, ...(ev.v > 0 && ev.v !== 105 ? { v: ev.v } : {}) };
       rec.events.push(e);
       if (ev.r === 'synth') rec.held.set(pad, { e, at: t });
     }
@@ -2659,6 +2783,8 @@ export function initSong() {
       prepare, empty: () => !song.tracks.some(t => t.regions.length),
       length: () => songBeats() * spb(),
       renderAll(at0) { setupStrips(at0); schedule(0, songBeats() * spb() + 0.01, at0, null); },
+      stems: () => song.tracks.filter(t => audibleTrack(t) && t.regions.some(r => !r.muted)).map(t => ({ name: t.name, render(at0) { stemOnly = t; try { setupStrips(at0); schedule(0, songBeats() * spb() + 0.01, at0, null); } finally { stemOnly = null; } } })),
+      title: () => song.name,
     };
   })();
 }

@@ -117,17 +117,25 @@ export function process(pcm, sr, { semi = 0, tune = null, edits = null, fix = nu
     }
   }
   if (fix) correctNotes(f0, corr, fix);
-  if (edits && edits.length) { // each moved note, with a 15 ms glide in and out so its edges don't click
-    const ramp = 0.015;
+  if (edits && edits.length) { // each edited note, with a 15 ms glide in and out so its edges don't click
+    const ramp = 0.015, midi = f => (f0[f] > 0 ? 69 + 12 * Math.log2(f0[f] / 440) : NaN);
     for (const e of edits) {
-      if (!e.d) continue;
+      if (!e.d && !e.dr) continue;
       const fa = Math.max(0, Math.floor((e.a - ramp) * sr / HOP)), fb = Math.min(frames - 1, Math.ceil((e.b + ramp) * sr / HOP));
-      for (let f = fa; f <= fb; f++) { const t = f * HOP / sr, w = t < e.a ? Math.max(0, 1 - (e.a - t) / ramp) : t > e.b ? Math.max(0, 1 - (t - e.b) / ramp) : 1; corr[f] += e.d * w; }
+      // dr (0–1): this note's wandering steadied towards its own average (the per-note Pitch drift)
+      let mid = NaN;
+      if (e.dr) { const v = []; for (let f = fa; f <= fb; f++) { const x = midi(f); if (!isNaN(x)) v.push(x); } v.sort((p, q) => p - q); mid = v.length ? v[v.length >> 1] : NaN; }
+      for (let f = fa; f <= fb; f++) {
+        const t = f * HOP / sr, w = t < e.a ? Math.max(0, 1 - (e.a - t) / ramp) : t > e.b ? Math.max(0, 1 - (t - e.b) / ramp) : 1;
+        corr[f] += (e.d || 0) * w;
+        if (e.dr && !isNaN(mid)) { const x = midi(f); if (!isNaN(x)) corr[f] += (mid - x) * e.dr * w; }
+      }
     }
   }
   return shift(pcm, sr, f0, f => Math.pow(2, (semi + corr[f]) / 12));
 }
 export const _test = { detect, HOP };
+export const PITCH_HOP = HOP;
 
 /* ================= Voice to notes: sing a line, get it back as notes (pitch, start and length), not audio =================
  * spb: seconds per beat. grid: the beat grid starts and lengths land on (0.25 = sixteenths, 0 = as sung).

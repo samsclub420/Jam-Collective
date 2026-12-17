@@ -40,18 +40,19 @@ export function initDrawer() {
   }
   $('stay-in-key').checked = stay;
   $('stay-in-key').addEventListener('change', () => { stay = $('stay-in-key').checked; store.set('stayInKey', stay); shownFor = ''; playFor = ''; render(); renderPlay(); });
-  function on(id, n, el) {
+  function on(id, n, el, vel = 105) {
     const s = app.currentSound(), role = app.role, k = s.id;
     if (role !== 'drums') n = snap(n);
     const key = 'drawer' + id; // per finger / key: two keys that land on the same note (stay in key) are two notes
     if (held.has(id)) off(id);
     Engine.unlock();
-    if (role === 'drums') Engine.drumOn(k, n, 105); else Engine.synthOn(k, n, 105);
-    const ev = { r: role, k, n };
+    if (role === 'drums') Engine.drumOn(k, n, vel); else Engine.synthOn(k, n, vel);
+    const ev = { r: role, k, n, v: vel };
     app.looper?.noteOn(key, ev); app.song?.noteOn(key, ev);
     app.partner?.note('on', role, k, role === 'drums' ? 36 + n : n);
     held.set(id, { key, n, role, k, el }); light(n, true); hit(n); app.padHold?.(role, n, true); // its pad stays lit while held
   }
+  app.extNote = (down, id, n, vel) => { if (down) on(id, n, null, vel); else off(id); }; // a MIDI keyboard plays through here too
   // a key lights on both pianos (Make's panel and Play's big one); drum pads by their number
   function light(n, on) { document.querySelectorAll('.pk[data-n="' + n + '"],.dpad[data-n="' + n + '"]').forEach(x => x.classList.toggle('down', on)); }
   // a quick bright blink at the start of every note, even on a key that's already lit

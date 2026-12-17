@@ -3,6 +3,7 @@ import { Engine } from '../audio/engine.js';
 import { LoopLibrary } from '../audio/loop-library.js';
 import { app } from './app.js';
 import { stretch } from '../audio/stretch.js';
+import { master, MASTER_PRESETS } from '../audio/master.js';
 
 /* ================= Export: the loop or the song as a WAV file =================
  * Rendered offline (faster than real time) through the same strips, effects and master as playback,
@@ -12,7 +13,8 @@ const TAIL = 2.5; // seconds after the last bar, so reverb and delay ring out
 
 export function initExport() {
   const dialog = $('export-dialog'), status = $('export-status'), go = $('export-go');
-  let what = 'loop', reps = 4, busy = false;
+  let what = 'loop', reps = 4, busy = false, files = store.get('exportFiles', 'mix') === 'stems' ? 'stems' : 'mix';
+  let preset = MASTER_PRESETS[store.get('exportMaster', 'stream')] ? store.get('exportMaster', 'stream') : 'stream', amount = +store.get('exportAmount', 1) || 1;
 
   const tempoOf = l => l.bpm || l.audioBpm || 90; // the loop's tempo now (recordings are fitted to it, as when it plays)
   // Lay the music out in seconds: [{ start, period, beats, reps, tracks, buffers }]
@@ -79,8 +81,24 @@ export function initExport() {
     for (let i = 0; i < n; i++) for (let c = 0; c < 2; c++) { const x = Math.max(-1, Math.min(1, ch[c][i])); out.setInt16(o, x < 0 ? x * 32768 : x * 32767, true); o += 2; }
     return new Blob([out.buffer], { type: 'audio/wav' });
   }
+  // A zip that only stores (WAVs don't shrink much): every stem in one download
+  function zip(list) { // [{ name, bytes: Uint8Array }]
+    const crcT = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crcT[i] = c >>> 0; }
+    const crc = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+    const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+    for (const f of list) {
+      const nm = enc.encode(f.name), c = crc(f.bytes), h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, c, true); h.setUint32(18, f.bytes.length, true); h.setUint32(22, f.bytes.length, true); h.setUint16(26, nm.length, true);
+      parts.push(h.buffer, nm, f.bytes);
+      const d = new DataView(new ArrayBuffer(46)); d.setUint32(0, 0x02014b50, true); d.setUint16(4, 20, true); d.setUint16(6, 20, true); d.setUint16(8, 0x0800, true); d.setUint32(16, c, true); d.setUint32(20, f.bytes.length, true); d.setUint32(24, f.bytes.length, true); d.setUint16(28, nm.length, true); d.setUint32(42, off, true);
+      cen.push(d.buffer, nm); off += 30 + nm.length + f.bytes.length;
+    }
+    const size = cen.reduce((a, x) => a + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, list.length, true); e.setUint16(10, list.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+    return new Blob([...parts, ...cen, e.buffer], { type: 'application/zip' });
+  }
   async function deliver(blob, name) {
-    const file = new File([blob], name, { type: 'audio/wav' });
+    const file = new File([blob], name, { type: blob.type || 'audio/wav' });
     if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file], title: name }); return 'shared'; }
       catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
@@ -105,18 +123,35 @@ export function initExport() {
       if (what === 'song') await app.song.prepare();
       const songEnd = what === 'song' ? 0.05 + app.song.length() : p.length;
       const secs = songEnd + TAIL;
-      status.textContent = 'Rendering ' + Math.round(secs) + ' seconds of audio…';
       const t0 = performance.now();
-      const buf = await Engine.render(secs, () => {
+      const typed = $('studio-name')?.value?.trim();
+      const base = (what === 'song' ? (app.song.title?.() || 'Song') : (typed || app.looper.saved()?.name || 'Loop')).replace(/[\\/:*?"<>|]+/g, '').trim() || 'Export';
+      if (what === 'song' && files === 'stems') { // every track on its own, all the same length, so they line up anywhere
+        const stems = app.song.stems(), out = [];
+        for (let i = 0; i < stems.length; i++) {
+          status.textContent = 'Rendering stem ' + (i + 1) + ' of ' + stems.length + ': ' + stems[i].name + '…';
+          const b = await Engine.render(secs, () => stems[i].render(0.05));
+          out.push({ name: String(i + 1).padStart(2, '0') + ' ' + stems[i].name.replace(/[\\/:*?"<>|]+/g, '') + '.wav', bytes: new Uint8Array(await wav(b).arrayBuffer()) });
+        }
+        const how = await deliver(zip(out), base + ' stems.zip');
+        status.textContent = how === 'cancelled' ? 'Export cancelled.' : out.length + ' stems · made in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s' + (how === 'shared' ? '.' : '. The zip is in your Downloads.');
+        return;
+      }
+      status.textContent = 'Rendering ' + Math.round(secs) + ' seconds of audio…';
+      let buf = await Engine.render(secs, () => {
         if (what === 'song') app.song.renderAll(0.05);
         else if (p.parts.length) schedule(p);
       });
-      const base = (what === 'song' ? 'Song' : (app.looper.saved()?.name || 'Loop')).replace(/[\\/:*?"<>|]+/g, '').trim() || 'Export';
+      let loud = '';
+      if (preset !== 'none') {
+        status.textContent = 'Mastering (' + MASTER_PRESETS[preset].name + ')…'; await new Promise(x => setTimeout(x, 20));
+        const m = await master(buf, preset, amount); buf = m.buf; loud = ' · ' + m.after.toFixed(1) + ' LUFS (your mix was ' + (Number.isFinite(m.before) ? m.before.toFixed(1) : 'silent') + ')';
+      }
       const name = base + (what === 'loop' ? ' ×' + reps : '') + '.wav';
       const how = await deliver(wav(buf), name);
       const mb = (buf.length * 4 / 1048576).toFixed(1);
       status.textContent = how === 'cancelled' ? 'Export cancelled.'
-        : '“' + name + '” · ' + Math.round(secs) + ' s · ' + mb + ' MB · made in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s' + (how === 'shared' ? '.' : '. It’s in your Downloads.');
+        : '“' + name + '” · ' + Math.round(secs) + ' s · ' + mb + ' MB' + loud + ' · made in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s' + (how === 'shared' ? '.' : '. It’s in your Downloads.');
     } catch (e) { status.textContent = e.message || 'Exporting didn’t work.'; status.dataset.err = '1'; }
     finally { busy = false; go.disabled = false; }
   }
@@ -125,10 +160,22 @@ export function initExport() {
     dialog.querySelectorAll('[data-what]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.what === what)));
     dialog.querySelectorAll('[data-reps]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.reps === reps)));
     $('export-reps').hidden = what !== 'loop';
-    go.textContent = what === 'loop' ? 'Export loop' : 'Export song';
+    const stems = what === 'song' && files === 'stems';
+    $('export-files-row').hidden = what !== 'song';
+    dialog.querySelectorAll('[data-files]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.files === files)));
+    $('export-master-row').hidden = stems; $('export-amount-row').hidden = stems || preset === 'none';
+    const box = $('export-masters');
+    if (!box.children.length) for (const [id, x] of Object.entries(MASTER_PRESETS)) { const b = document.createElement('button'); b.type = 'button'; b.className = 'action'; b.dataset.master = id; b.textContent = x.name; b.addEventListener('click', () => { preset = id; store.set('exportMaster', id); paint(); }); box.append(b); }
+    box.querySelectorAll('[data-master]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.master === preset)));
+    $('export-amount').value = String(amount); $('export-amount-n').textContent = Math.round(amount * 100) + '%';
+    $('export-master-note').textContent = stems ? 'Stems come out unmastered, at the same length, so they line up in any app.'
+      : { none: 'Your mix exactly as it plays.', clean: 'A light polish at a comfortable loudness.', warm: 'A little more low end and body.', bright: 'More air and sparkle.', loud: 'As loud as modern pop and hip-hop. It trades some punch for volume.', stream: 'The level Spotify, YouTube and Apple Music play at, so they won’t turn it down.' }[preset];
+    go.textContent = what === 'loop' ? 'Export loop' : stems ? 'Export stems' : 'Export song';
   }
   dialog.querySelectorAll('[data-what]').forEach(b => b.addEventListener('click', () => { what = b.dataset.what; store.set('exportWhat', what); paint(); }));
   dialog.querySelectorAll('[data-reps]').forEach(b => b.addEventListener('click', () => { reps = +b.dataset.reps; paint(); }));
+  dialog.querySelectorAll('[data-files]').forEach(b => b.addEventListener('click', () => { files = b.dataset.files; store.set('exportFiles', files); paint(); }));
+  $('export-amount').addEventListener('input', () => { amount = +$('export-amount').value; store.set('exportAmount', amount); $('export-amount-n').textContent = Math.round(amount * 100) + '%'; });
   go.addEventListener('click', run);
   dialog.querySelector('.close').addEventListener('click', () => dialog.close());
   for (const id of ['export-open', 'song-export']) $(id).addEventListener('click', () => {
