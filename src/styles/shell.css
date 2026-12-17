@@ -1132,7 +1132,7 @@ body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-reado
 .arr-corner.small{top:26px}
 .arr-ruler{position:sticky;top:0;z-index:4;background:#141415;border-bottom:1px solid var(--line);cursor:pointer}
 .arr-ruler span{position:absolute;top:0;bottom:0;padding-left:5px;border-left:1px solid rgba(243,239,230,.18);font:600 10.5px/26px var(--sans);color:var(--soft)}
-.arr-marks{position:sticky;top:26px;z-index:4;background:#121213;border-bottom:1px solid var(--line);cursor:copy}
+.arr-marks{position:sticky;top:26px;z-index:4;background:#121213;border-bottom:1px solid var(--line);cursor:default}
 .arr-mark{position:absolute;top:3px;height:20px;padding:0 9px 0 7px;border:0;border-left:2px solid var(--accent);border-radius:0 8px 8px 0;background:rgba(217,188,140,.14);color:var(--text);font:600 11px/20px var(--sans);white-space:nowrap;cursor:pointer}
 .arr-head{position:sticky;left:0;z-index:3;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-content:center;gap:4px 6px;padding:6px 10px;background:#151516;border-right:1px solid var(--line);border-bottom:1px solid rgba(243,239,230,.05)}
 .arr-head.add{display:flex;align-items:center;border-bottom:0}
@@ -1302,7 +1302,7 @@ body[data-view="song"] .bar .lv-transport,body[data-view="song"] .bar .bar-reado
 .arr-auto{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:visible}
 .arr-auto-ref{stroke:rgba(243,239,230,.12);stroke-dasharray:3 4}
 .arr-auto-line{fill:none;stroke:#F3EFE6;stroke-width:2;pointer-events:none}
-.arr-auto-hit{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:copy}
+.arr-auto-hit{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:crosshair}
 .arr-auto-pt{fill:var(--bg);stroke:#F3EFE6;stroke-width:2;pointer-events:all;cursor:grab}
 .arr-auto-pt:hover{fill:var(--accent)}
 .arr-auto-tip{fill:rgba(243,239,230,.6);font:600 11px var(--sans);pointer-events:none}
@@ -1803,3 +1803,7 @@ body[data-view="song"] .beat-dots{display:none}
 .smx-tempo-acts[hidden]{display:none}
 .smx-tbpm{min-width:56px;height:32px;border:1px solid var(--line-2);border-radius:10px;background:#111;color:var(--text);font:700 14px/1 var(--sans);cursor:text;font-variant-numeric:tabular-nums}
 .smx-played[hidden]{display:none}
+
+/* a selected mark or section name */
+.arr-pin.sel{box-shadow:0 0 0 2px #6FD1C4;background:rgba(111,209,196,.3)}
+.arr-mark.sel{box-shadow:0 0 0 2px var(--accent);background:rgba(217,188,140,.3)}

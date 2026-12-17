@@ -242,13 +242,13 @@ export function initSong() {
       const mcorner = el('div', 'arr-corner small'); mcorner.append(el('span', 'eyebrow', 'Sections'));
       const marks = el('div', 'arr-marks'); marks.id = 'arr-marks'; marks.title = 'Click: move the play line here · double-click: name a section here';
       song.markers.forEach((m, i) => {
-        const b = el('button', 'arr-mark', m.name); b.type = 'button'; b.style.left = m.at * ppb + 'px'; b.dataset.mi = String(i);
-        b.title = m.name + ' · click: go there · double-click: rename or remove'; marks.append(b);
+        const b = el('button', 'arr-mark' + (selFlag?.ref === m ? ' sel' : ''), m.name); b.type = 'button'; b.style.left = m.at * ppb + 'px'; b.dataset.mi = String(i);
+        b.title = m.name + ' · click: select it and go there (Delete removes it) · double-click or right-click: rename or remove'; marks.append(b);
       });
       const pinLines = [];
       for (const m of song.pins) { // reminder marks: a flag on the Sections row and a thin line down through every track
-        const f = el('button', 'arr-pin', '⚑' + (m.text ? ' ' + m.text : '')); f.type = 'button'; f.style.left = m.at * ppb + 'px'; f.dataset.pid = m.id;
-        f.title = (m.text ? m.text + ' · ' : '') + 'Click: move the play line here · drag: move the mark · double-click: edit or remove';
+        const f = el('button', 'arr-pin' + (selFlag?.ref === m ? ' sel' : ''), '⚑' + (m.text ? ' ' + m.text : '')); f.type = 'button'; f.style.left = m.at * ppb + 'px'; f.dataset.pid = m.id;
+        f.title = (m.text ? m.text + ' · ' : '') + 'Click: select it and go there (Delete removes it) · drag: move it · double-click or right-click: label or remove';
         marks.append(f);
         const ln = el('div', 'arr-pin-line'); ln.style.left = HEAD() + m.at * ppb + 'px'; pinLines.push(ln);
       }
@@ -1230,6 +1230,7 @@ export function initSong() {
     grid.addEventListener('pointerdown', ev => {
       if (ev.button !== 0 || rec) return;
       if (ev.target.closest('.arr-head,.arr-corner')) return;
+      if (selFlag && !ev.target.closest('.arr-pin,.arr-mark')) { selFlag = null; grid.querySelectorAll('.arr-pin.sel,.arr-mark.sel').forEach(x => x.classList.remove('sel')); }
       freeNow = ev.shiftKey || ev.metaKey || ev.ctrlKey;
       const rg = ev.target.closest('.arr-rg'), lane = ev.target.closest('.arr-lane');
       document.activeElement?.blur?.(); // so Space plays straight after
@@ -1268,7 +1269,9 @@ export function initSong() {
         return;
       }
       if (ev.target.closest('#arr-marks')) { // a click here only moves the play line (to a section name, or where you clicked)
-        const mk = ev.target.closest('.arr-mark'), b = mk ? song.markers[+mk.dataset.mi]?.at ?? 0 : snapTo(beatAt(ev));
+        const mk = ev.target.closest('.arr-mark'), m = mk ? song.markers[+mk.dataset.mi] : null, b = m ? m.at : snapTo(beatAt(ev));
+        selFlag = m ? { kind: 'sec', ref: m } : null;
+        if (m) say('Section “' + m.name + '” selected · Delete removes it · double-click to rename');
         if (playing && !rec) { stop(); startAt = b; play(); } else { startAt = b; render(); }
         return;
       }
@@ -1292,7 +1295,8 @@ export function initSong() {
       try { grid.setPointerCapture(ev.pointerId); } catch {}
       paintSel();
     });
-    let scrub = null, rangeDrag = null, cycleDrag = null, cycle = null, boxSel = null; // cycle: a section of the song that loops ({ a, b } in beats)
+    let scrub = null, rangeDrag = null, cycleDrag = null, cycle = null, boxSel = null;
+    let selFlag = null; // the mark or section name you clicked: { kind: 'pin' | 'sec', ref } // cycle: a section of the song that loops ({ a, b } in beats)
     function setCycle(c) {
       cycle = c && c.b - c.a >= 1 / 64 ? { a: c.a, b: c.b } : null;
       if (cycle) { range = null; sel = null; picked.clear(); } // the new section (every track) is what you edit now
@@ -1391,7 +1395,9 @@ export function initSong() {
       if (pinDrag) {
         const d = pinDrag; pinDrag = null;
         if (d.live) { commit(); return; }
-        if (playing && !rec) { stop(); startAt = d.pin.at; play(); } else { startAt = d.pin.at; render(); } // a click: the play line goes to the mark
+        selFlag = { kind: 'pin', ref: d.pin }; // a click: it's selected (Delete removes it) and the play line goes there
+        say('Mark' + (d.pin.text ? ' “' + d.pin.text + '”' : '') + ' selected · Delete removes it · double-click to ' + (d.pin.text ? 'change its label' : 'label it'));
+        if (playing && !rec) { stop(); startAt = d.pin.at; play(); } else { startAt = d.pin.at; render(); }
         return;
       }
       if (cycleDrag) {
@@ -1417,6 +1423,11 @@ export function initSong() {
     };
     grid.addEventListener('pointerup', endDrag);
     grid.addEventListener('pointercancel', endDrag);
+    grid.addEventListener('contextmenu', ev => {
+      const pinEl = ev.target.closest('.arr-pin'), mk = ev.target.closest('.arr-mark'); if (!pinEl && !mk) return;
+      ev.preventDefault();
+      if (pinEl) { const pin = song.pins.find(m => m.id === pinEl.dataset.pid); if (pin) editPin(pin); } else { const m = song.markers[+mk.dataset.mi]; if (m) editMarker(m); }
+    });
     grid.addEventListener('dblclick', ev => {
       if (ev.target.closest('#arr-marks') && !ev.target.closest('.arr-pin')) { // name a section (or rename the one you double-clicked)
         const mk = ev.target.closest('.arr-mark');
@@ -2192,6 +2203,11 @@ export function initSong() {
         return;
       }
       if (e.key === 'Escape' && group().length) { e.preventDefault(); e.stopImmediatePropagation(); picked.clear(); sel = null; paintSel(); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selFlag) {
+        e.preventDefault(); e.stopImmediatePropagation(); const { kind, ref } = selFlag; selFlag = null;
+        if (kind === 'pin') song.pins = song.pins.filter(x => x !== ref); else song.markers = song.markers.filter(x => x !== ref);
+        say((kind === 'pin' ? 'Mark' : 'Section name') + ' removed · ⌘Z brings it back'); commit(); return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && !group().length && selSpan()) { e.preventDefault(); e.stopImmediatePropagation(); delSpan(false); return; }
       if (mod && k === 'd' && group().length) { e.preventDefault(); e.stopImmediatePropagation(); $('rg-dup').click(); return; }
       if (mod && k === 's') { e.preventDefault(); e.stopImmediatePropagation(); if (!saveBtn.disabled) saveBtn.click(); return; }
