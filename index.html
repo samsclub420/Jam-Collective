@@ -46,7 +46,7 @@
   <div class="lv-transport">
     <button type="button" id="loop-main-rec" class="lv-big rec" aria-pressed="false">● Record</button>
     <button type="button" id="loop-main-play" class="lv-big play" aria-pressed="false">▶ Play</button>
-    <button type="button" id="input-rec" class="lv-big audio" aria-pressed="false">● Audio</button>
+    <button type="button" id="input-rec" class="lv-big audio src" aria-pressed="false">🎸 My instrument</button>
     <button type="button" id="sing-rec" class="lv-big audio" aria-pressed="false" title="Sing or hum a line: it becomes notes (the recording isn’t kept)">♪ Sing</button>
     <button type="button" id="loop-undo" class="lv-big" title="Undo (⌘Z)">↶ Undo</button>
     <button type="button" id="loop-redo" class="lv-big" title="Redo (⇧⌘Z)" disabled>↷ Redo</button>
@@ -483,6 +483,12 @@
         <button class="action" type="button" data-sound="0">Off</button>
       </div>
     </div>
+    <div class="loop-row"><span>Play &amp; record<small>Together: play, stop and record start for everyone at once. On my own time: you play and record whenever you like, and your takes still show up for everyone.</small></span>
+      <div class="seg-btns" role="group" aria-label="Play and record">
+        <button class="action" type="button" data-tog="1">Together</button>
+        <button class="action" type="button" data-tog="0">On my own time</button>
+      </div>
+    </div>
     <div class="loop-row"><span>Record the others into my loop<small>What they play during your take becomes its own track. Their own takes always arrive as their own tracks.</small></span>
       <div class="seg-btns" role="group" aria-label="Record the others into my loop">
         <button class="action" type="button" data-recp="1">On</button>
@@ -510,18 +516,26 @@
     <div class="form-actions"><button type="button" class="action" id="stk-back">Back</button><button type="button" class="action primary" id="stk-add">Add track</button></div>
   </div>
 </dialog>
-<dialog id="take-notes-dialog" class="take-notes-dialog" aria-labelledby="tn-title">
-  <div class="dialog-title"><div><span class="eyebrow">The notes you played</span><h2 id="tn-title">Take</h2></div><button type="button" class="close" aria-label="Close">×</button></div>
-  <p class="tn-key" id="tn-key" role="status">Finding the notes…</p>
-  <div class="tn-transport"><button type="button" id="tn-play" class="action primary">▶ Play</button><button type="button" id="tn-solo" class="action" aria-pressed="true" title="Play just this take on a loop, or the song from here">Just this take</button><span class="note-small">Your changes play as you make them.</span></div>
-  <p class="note-small" id="tn-help">Drag a note up or down (or pick it and press ↑ ↓) to change it in your recording. Single notes work best: chords can’t be pulled apart.</p>
-  <div class="tn-scroll" id="tn-scroll"><div class="tn-keys" id="tn-keys"></div><div class="tn-grid" id="tn-grid"></div></div>
-  <div class="form-actions">
-    <span class="smx-busy" id="tn-busy" role="status"></span>
+<dialog id="take-notes-dialog" class="take-notes-dialog nd" aria-labelledby="tn-title">
+  <header class="nd-head">
+    <div class="nd-title"><h2 id="tn-title">Take</h2><span class="nd-chip tn-key" id="tn-key" role="status">Finding the notes…</span></div>
+    <div class="nd-transport">
+      <button type="button" id="tn-play" class="action notes-play">▶ Play</button>
+      <button type="button" id="tn-solo" class="action" aria-pressed="true" title="Play just this take on a loop, or the song from here">Just this take</button>
+      <span class="nd-sep"></span>
+      <button type="button" class="action primary" id="tn-done">Done</button>
+      <button type="button" class="close" aria-label="Close" hidden>×</button>
+    </div>
+  </header>
+  <div class="nd-bar">
+    <span class="nd-lbl">The notes you played</span>
+    <span class="note-small" id="tn-help">Drag a note up or down (or pick it and press ↑ ↓) to change it in your recording. Single notes work best: chords can’t be pulled apart.</span>
+    <span class="nd-grow"></span>
     <button type="button" class="action" id="tn-reset">Put notes back</button>
     <button type="button" class="action" id="tn-to-notes" title="A new track that plays these notes with any instrument">→ Notes track</button>
-    <button type="button" class="action primary" id="tn-done">Done</button>
   </div>
+  <div class="tn-scroll" id="tn-scroll"><div class="tn-keys" id="tn-keys"></div><div class="tn-grid" id="tn-grid"></div></div>
+  <footer class="nd-foot"><span class="smx-busy" id="tn-busy" role="status"></span><small class="nd-info">Your changes play as you make them.</small></footer>
 </dialog>
 <dialog id="song-mix-dialog" class="song-mix-dialog" aria-labelledby="smx-title">
   <div class="dialog-title"><div><span class="eyebrow" id="smx-what">Mix</span><h2 id="smx-title">Track</h2></div><button type="button" class="close" aria-label="Close">×</button></div>
@@ -630,59 +644,60 @@
   <div class="form-actions picker-foot"><button type="button" id="picker-sounds" class="action">Manage sounds</button></div>
 </dialog>
 
-<dialog id="notes-dialog" class="notes-dialog" aria-labelledby="notes-title">
-  <div class="notes-top">
-    <div class="notes-name"><span class="eyebrow">Notes</span><h2 id="notes-title">Track</h2>
-      <button type="button" id="notes-inst" class="notes-inst" title="Play these notes with a different instrument">Instrument: <b id="notes-inst-name">—</b> ▾</button>
-      <span class="notes-tbars" id="notes-tbars" role="group" aria-label="Track length">Track length
-        <button type="button" class="action" data-tbars="1">1</button><button type="button" class="action" data-tbars="2">2</button><button type="button" class="action" data-tbars="4">4</button><button type="button" class="action" data-tbars="8">8</button> bars</span>
-      <small id="notes-info"></small></div>
-    <div class="notes-tools">
+<dialog id="notes-dialog" class="notes-dialog nd" aria-labelledby="notes-title">
+  <header class="nd-head">
+    <div class="nd-title">
+      <h2 id="notes-title">Track</h2>
+      <button type="button" id="notes-inst" class="nd-chip" title="Play these notes with a different instrument"><b id="notes-inst-name">—</b> ▾</button>
+      <span class="notes-tbars nd-chip-group" id="notes-tbars" role="group" aria-label="Length in bars"><span class="nd-lbl">Bars</span><button type="button" class="action" data-tbars="1">1</button><button type="button" class="action" data-tbars="2">2</button><button type="button" class="action" data-tbars="4">4</button><button type="button" class="action" data-tbars="8">8</button></span>
+    </div>
+    <div class="nd-transport">
       <button type="button" id="notes-play" class="action notes-play" aria-pressed="false">▶ Play</button>
       <button type="button" id="notes-solo" class="action" aria-pressed="true" title="Play only this track, or the whole loop">This track only</button>
-      <button type="button" id="notes-guides-btn" class="action" aria-pressed="true" title="Show where the other tracks' notes and hits fall, and let notes click onto them (hold Option/Alt while dragging to place freely)">Other tracks</button>
-      <div class="seg-btns" role="group" aria-label="Snap notes to">
-        <button class="action" type="button" data-snap="1" aria-pressed="false">1/4</button>
-        <button class="action" type="button" data-snap="0.5" aria-pressed="false">1/8</button>
-        <button class="action" type="button" data-snap="0.25" aria-pressed="true">1/16</button>
-        <button class="action" type="button" data-snap="0" aria-pressed="false">Free</button>
-      </div>
-      <div class="notes-len" id="notes-len" role="group" aria-labelledby="notes-len-label">
-        <span class="eyebrow" id="notes-len-label">Length of new notes</span>
-        <div class="seg-btns">
-          <button class="action" type="button" data-len="0.25">1/16</button>
-          <button class="action" type="button" data-len="0.5">1/8</button>
-          <button class="action" type="button" data-len="1">1/4</button>
-          <button class="action" type="button" data-len="2">1/2</button>
-          <button class="action" type="button" data-len="4">1 bar</button>
-          <button class="action" type="button" data-len="free" title="Stretch notes to any length, not just the grid">Free</button>
-        </div>
-      </div>
-      <button type="button" id="notes-dup" class="action" title="Duplicate (⌘D): copies the selected notes, or the marked section, right after it" disabled>Duplicate</button>
-      <button type="button" id="notes-del" class="action" disabled>Delete note</button>
+      <span class="nd-sep"></span>
       <button type="button" id="notes-undo" class="action notes-hist" aria-label="Undo the last change (⌘Z)" title="Undo (⌘Z)" disabled>↶</button>
       <button type="button" id="notes-redo" class="action notes-hist" aria-label="Redo (⇧⌘Z)" title="Redo (⇧⌘Z)" disabled>↷</button>
       <button type="button" id="notes-done" class="action primary">Done</button>
     </div>
-  </div>
-  <div class="notes-inspect" id="notes-inspect">
-    <span class="ni-hint" id="ni-hint">Select a note to fine-tune it</span>
-    <div class="ni-field"><span class="eyebrow">Start</span><button type="button" class="action ni-step" data-ni="b" data-dir="-1" aria-label="Earlier">−</button><input id="ni-b" inputmode="decimal" aria-label="Start, in beats"><button type="button" class="action ni-step" data-ni="b" data-dir="1" aria-label="Later">+</button></div>
-    <div class="ni-field" id="ni-d-wrap"><span class="eyebrow">Length</span><button type="button" class="action ni-step" data-ni="d" data-dir="-1" aria-label="Shorter">−</button><input id="ni-d" inputmode="decimal" aria-label="Length, in beats"><button type="button" class="action ni-step" data-ni="d" data-dir="1" aria-label="Longer">+</button></div>
-    <div class="ni-field"><span class="eyebrow" id="ni-n-label">Pitch</span><button type="button" class="action ni-step" data-ni="n" data-dir="-1" aria-label="Lower">−</button><output id="ni-n"></output><button type="button" class="action ni-step" data-ni="n" data-dir="1" aria-label="Higher">+</button></div>
-    <label class="ni-field ni-stepsize"><span class="eyebrow">Step</span><select id="ni-step" aria-label="How far − and + and the arrow keys move">
-      <option value="1">1 beat</option><option value="0.5">1/8</option><option value="0.25">1/16</option><option value="0.125">1/32</option><option value="0.0625">1/64</option><option value="0.01">Tiny</option>
-    </select></label>
-    <div class="ni-right">
-      <button type="button" class="action" id="ni-tight" title="Reads the whole track to find the beat you played to, then puts every note in time with clean lengths (or just the selected notes)">Tighten timing</button>
-      <div class="seg-btns ni-zoom" role="group" aria-label="Zoom"><button type="button" class="action" id="ni-zout" aria-label="Zoom out">−</button><button type="button" class="action" id="ni-zin" aria-label="Zoom in">+</button></div>
+  </header>
+  <div class="nd-bar notes-tools" role="toolbar" aria-label="Note tools">
+    <div class="seg-btns nd-tools" role="group" aria-label="Tool">
+      <button class="action" type="button" data-tool="draw" title="Draw (D): click to add a note, drag to draw one as long as you like (drums: drag to paint hits). ⇧-drag selects.">✎ Draw</button>
+      <button class="action" type="button" data-tool="select" title="Select (S): drag a box around notes; click a note to pick it">⬚ Select</button>
+      <button class="action" type="button" data-tool="erase" id="notes-erase" title="Erase (E): click or drag across notes to remove them">⌫ Erase</button>
     </div>
+    <label class="nd-field"><span class="nd-lbl">Grid</span><select id="notes-snap" title="Where notes land when you add, move or stretch them (hold Option/Alt for none)">
+      <option value="1">1/4</option><option value="0.5">1/8</option><option value="0.25">1/16</option><option value="0.125">1/32</option><option value="0.3333333333">1/8 triplet</option><option value="0.1666666667">1/16 triplet</option><option value="0">Off</option>
+    </select></label>
+    <label class="nd-field" id="notes-len"><span class="nd-lbl" id="notes-len-label">New notes</span><select id="notes-len-sel" title="How long new notes are (with notes selected: sets theirs)">
+      <option value="grid">One grid step</option><option value="0.25">1/16</option><option value="0.5">1/8</option><option value="1">1/4</option><option value="2">1/2</option><option value="4">1 bar</option><option value="last">Last used</option>
+    </select></label>
+    <span class="nd-sep"></span>
+    <div class="seg-btns nd-transpose" id="notes-transpose" role="group" aria-label="Transpose" title="Move the selected notes (or all of them) up or down">
+      <button class="action" type="button" data-tr="-12" title="Down an octave">−8va</button><button class="action" type="button" data-tr="-1" title="Down a semitone">−1</button><button class="action" type="button" data-tr="1" title="Up a semitone">+1</button><button class="action" type="button" data-tr="12" title="Up an octave">+8va</button>
+    </div>
+    <button type="button" class="action" id="ni-tight" title="Reads the whole track (and the others) to put notes in time with clean lengths. With notes selected: just those">Tighten timing</button>
+    <button type="button" id="notes-dup" class="action" title="Duplicate (⌘D): copies the selected notes, or the marked section, right after it" disabled>Duplicate</button>
+    <button type="button" id="notes-del" class="action" title="Delete the selected notes (⌫)" disabled>Delete</button>
+    <span class="nd-grow"></span>
+    <button type="button" id="notes-guides-btn" class="action" aria-pressed="true" title="Show where the other tracks' notes and hits fall, and let notes click onto them (hold Option/Alt while dragging to place freely)">Other tracks</button>
   </div>
-  <p class="note-small notes-help">Click to add a note; drag across empty space to select several (⇧-click adds one, ⌘A all). Drag notes to move them, either end to change length. Fine-tune with the boxes above or the arrow keys: ← → move, ⇧← ⇧→ length, ↑ ↓ pitch. Drag along the strip on top to loop just that part.</p>
   <div class="notes-pane">
     <div class="notes-keys-wrap"><div class="notes-keys" id="notes-keys"></div></div>
     <div class="notes-scroll" id="notes-scroll"><div class="notes-grid" id="notes-grid"></div></div>
   </div>
+  <footer class="nd-foot notes-inspect" id="notes-inspect">
+    <span class="ni-hint" id="ni-hint">Select a note to fine-tune it</span>
+    <div class="ni-field"><span class="nd-lbl">Start</span><button type="button" class="action ni-step" data-ni="b" data-dir="-1" aria-label="Earlier">−</button><input id="ni-b" inputmode="decimal" aria-label="Start, in beats"><button type="button" class="action ni-step" data-ni="b" data-dir="1" aria-label="Later">+</button></div>
+    <div class="ni-field" id="ni-d-wrap"><span class="nd-lbl">Length</span><button type="button" class="action ni-step" data-ni="d" data-dir="-1" aria-label="Shorter">−</button><input id="ni-d" inputmode="decimal" aria-label="Length, in beats"><button type="button" class="action ni-step" data-ni="d" data-dir="1" aria-label="Longer">+</button></div>
+    <div class="ni-field"><span class="nd-lbl" id="ni-n-label">Pitch</span><button type="button" class="action ni-step" data-ni="n" data-dir="-1" aria-label="Lower">−</button><output id="ni-n"></output><button type="button" class="action ni-step" data-ni="n" data-dir="1" aria-label="Higher">+</button></div>
+    <label class="ni-field ni-stepsize"><span class="nd-lbl">Nudge</span><select id="ni-step" aria-label="How far − and + and the arrow keys move">
+      <option value="1">1 beat</option><option value="0.5">1/8</option><option value="0.25">1/16</option><option value="0.125">1/32</option><option value="0.0625">1/64</option><option value="0.01">Tiny</option>
+    </select></label>
+    <small class="nd-info" id="notes-info"></small>
+    <div class="seg-btns ni-zoom" role="group" aria-label="Zoom"><button type="button" class="action" id="ni-zout" aria-label="Zoom out" title="Zoom out (⌘−, or pinch)">−</button><button type="button" class="action" id="ni-zfit" title="Fit the whole track">Fit</button><button type="button" class="action" id="ni-zin" aria-label="Zoom in" title="Zoom in (⌘=, or pinch)">+</button></div>
+    <button type="button" class="nd-help" id="notes-help-btn" aria-label="Keys and mouse" title="Draw (D) · Select (S) · Erase (E) · click to add, drag to move, drag either end to stretch · ⇧-drag: box select · ⌘A all · ⌘C ⌘X ⌘V · ⌘D duplicate · ← → move · ⇧← ⇧→ length · ↑ ↓ pitch (⇧: octave) · Tab next note · drag along the top strip to loop part of it · ⌘= ⌘− zoom, or pinch">?</button>
+  </footer>
 </dialog>
 
 <dialog id="take-dialog" class="take-dialog" aria-labelledby="take-title">

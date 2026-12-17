@@ -1820,3 +1820,91 @@ body[data-view="song"] .beat-dots{display:none}
 @keyframes tapHit{from{background:rgba(217,188,140,.55)}to{background:#232326}}
 
 #partner-link{white-space:pre-line}
+
+/* 🎸 My instrument: a switch (on: ● Record records your instrument), not a record button */
+.lv-big.audio.src[aria-pressed="true"]{background:rgba(226,162,126,.18);border-color:#E2A27E;color:#F6E2D3;box-shadow:inset 0 0 0 1px rgba(226,162,126,.35)}
+#input-rec.src[aria-pressed="true"]{background:rgba(226,162,126,.22) !important;border-color:#E2A27E !important;color:#F6E2D3 !important}
+
+/* ================= Notes window (one layout for keys and drums, in Make and Song) =================
+ * header: name, instrument, bars · Play, Undo, Done
+ * toolbar: Draw / Select / Erase · Grid · New notes · transpose · Tighten · Duplicate · Delete · Other tracks · zoom
+ * the grid fills the rest; the footer has the selected note's numbers and what just happened */
+.notes-dialog.nd{padding:16px 18px 12px;gap:10px;width:min(1320px,calc(100vw - 32px));height:min(900px,calc(100dvh - 32px))}
+.nd-head{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+.nd-title{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}
+.nd-title h2{margin:0;font:400 26px/1.1 var(--serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34ch}
+.nd-chip{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 12px;border:1px solid var(--line-2);border-radius:999px;background:transparent;color:var(--soft);font:500 13px/1 var(--sans);cursor:pointer}
+.nd-chip b{color:var(--text);font-weight:600}
+.nd-chip:hover{border-color:var(--accent);color:var(--text)}
+.nd-chip-group{display:inline-flex;align-items:center;gap:3px;margin:0}
+.nd-chip-group .action{min-height:28px;min-width:28px;padding:0 8px;font-size:12.5px}
+.nd-lbl{font:600 10.5px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--quiet);margin-right:4px;white-space:nowrap}
+.nd-transport{display:flex;align-items:center;gap:6px}
+.nd-transport .action{min-height:34px}
+.nd-sep{width:1px;height:22px;background:var(--line);margin:0 4px;flex:none}
+.nd-grow{flex:1}
+.nd-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 8px;border:1px solid var(--line);border-radius:12px;background:#141415}
+.nd-bar .action{min-height:32px;padding:0 12px;font-size:13px}
+.nd-bar .seg-btns .action{padding:0 10px}
+.nd-tools .action[aria-pressed="true"]{background:var(--text);border-color:var(--text);color:var(--bg)}
+.nd-tools #notes-erase[aria-pressed="true"]{background:#E86A50;border-color:#E86A50;color:#2a140d}
+.nd-field{display:inline-flex;align-items:center;gap:6px}
+.nd-field select{height:32px;padding:0 26px 0 10px;border-radius:8px;font-size:13px;min-width:0}
+.nd-field[hidden],.nd-transpose[hidden]{display:none}
+#notes-len-label{width:auto;display:inline}
+#notes-del{width:auto;min-width:76px}
+#notes-solo{width:auto;min-width:132px}
+.notes-dialog.nd .notes-pane{border-radius:12px}
+/* keys column: piano names (C's stand out, in-key notes brighter); drums: wide enough for the names */
+.notes-dialog.nd .notes-keys-wrap{width:58px;cursor:pointer}
+.notes-dialog.nd[data-role="drums"] .notes-keys-wrap{width:112px}
+.notes-dialog.nd .nk{font-size:11px;color:#77736b;padding:0 8px;user-select:none}
+.notes-dialog.nd .nk.in{color:var(--soft)}
+.notes-dialog.nd .nk.c{color:var(--text);font-weight:700}
+.notes-dialog.nd .nk.black{background:#0b0b0c}
+.notes-dialog.nd[data-role="drums"] .nk{font-size:12px;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notes-dialog.nd .nk:hover{color:var(--text);background:rgba(217,188,140,.1)}
+.notes-dialog.nd .nk.hit{background:rgba(217,188,140,.35);color:var(--text)}
+.notes-rows i.c-line{height:1px !important;background:rgba(243,239,230,.09) !important}
+/* tools: what the pointer does */
+.notes-grid[data-tool="select"]{cursor:default}
+.notes-grid[data-tool="draw"]{cursor:crosshair}
+/* footer */
+.nd-foot.notes-inspect{margin:0;padding:6px 10px;border-radius:12px;gap:12px;flex-wrap:nowrap;overflow-x:auto}
+.nd-foot .ni-hint{min-width:120px}
+.nd-info{margin-left:auto;color:var(--quiet);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:46ch}
+.nd-help{flex:none;width:26px;height:26px;border-radius:50%;border:1px solid var(--line-2);background:transparent;color:var(--soft);font:600 13px/1 var(--sans);cursor:help}
+@media (max-width:899px){
+  .notes-dialog.nd{padding:max(calc(env(safe-area-inset-top,0px) + 10px),14px) 10px 10px;gap:8px}
+  .nd-title h2{font-size:22px;max-width:16ch}
+  .nd-bar{flex-wrap:nowrap;overflow-x:auto}
+  .nd-grow{display:none}
+  .nd-foot.notes-inspect{flex-wrap:wrap}
+  .nd-info{margin-left:0;max-width:100%;white-space:normal}
+  .notes-dialog.nd[data-role="drums"] .notes-keys-wrap{width:84px}
+}
+.nd-bar .action{padding:0 10px}
+.nd-foot .ni-zoom .action{min-height:28px;min-width:30px;padding:0 8px;font-size:12.5px}
+/* the recording's notes: the same frame as the notes window */
+.take-notes-dialog.nd{display:none;flex-direction:column;max-width:none;width:min(1320px,calc(100vw - 32px));height:min(900px,calc(100dvh - 32px));max-height:none;padding:16px 18px 12px;gap:10px}
+.take-notes-dialog.nd[open]{display:flex}
+.take-notes-dialog .tn-scroll{flex:1;min-height:0;max-height:none;border-radius:12px}
+.take-notes-dialog .tn-key{cursor:default;color:var(--text);font-weight:600;margin:0}
+.take-notes-dialog .nd-bar .note-small{margin:0;color:var(--quiet);font-size:12.5px}
+.take-notes-dialog .nd-foot{display:flex;align-items:center;gap:12px;padding:4px 10px;min-height:28px}
+.take-notes-dialog .tn-k{font-size:10.5px}
+@media (max-width:899px){ .take-notes-dialog.nd{width:100vw;height:100dvh;margin:0;border-radius:0;border:0;padding:12px 10px} .take-notes-dialog #tn-help{display:none} }
+.nd-bar .action,.nd-transport .action{white-space:nowrap}
+.nd-field select{min-width:84px}
+@media (max-width:899px){
+  .notes-dialog.nd,.take-notes-dialog.nd{width:100vw;max-width:100vw;height:100dvh;margin:0;border-radius:0;border:0}
+  .nd-head{flex-wrap:nowrap;gap:8px}
+  .nd-title{flex-wrap:nowrap;overflow-x:auto;min-width:0}
+  .nd-title .nd-chip-group .nd-lbl{display:none}
+  .nd-transport{flex:none}
+  .nd-transport #notes-solo,.nd-transport #tn-solo,.nd-transport .nd-sep,.nd-transport .notes-hist{display:none}
+  .nd-foot.notes-inspect{flex-wrap:nowrap;overflow-x:auto;gap:10px;padding:6px 8px}
+  .nd-foot .ni-stepsize,.nd-foot .nd-help,.nd-foot .ni-hint{display:none}
+  .nd-foot .nd-info{display:none}
+  .nd-foot .ni-field input,.nd-foot .ni-field output{width:48px}
+}

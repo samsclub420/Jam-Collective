@@ -62,6 +62,10 @@ export function initLooper() {
     function fit() { bars = Math.max(recBars, ...layers.map(l => (okBars(l.bars) ? l.bars : 1))); }
     fit();
     let arec = null, nudge = (+store.get('inputNudge', 0) || 0) / 1000;
+    let heldShared = null; // the room's latest loop, held while you record
+    // What ● Record (and Enter) records: the keys and pads, or your instrument (🎸 My instrument on). Remembered.
+    let recSrc = store.get('makeRecSrc', 'pads') === 'audio' ? 'audio' : 'pads';
+    const audioTake = () => Boolean(arec && !arec.sing);
     let takeClick = store.get('takeClick', false) === true;
     let state = 'stopped';           // stopped | count | record (first take) | play
     let overdub = false, firstTake = false, take = null;
@@ -418,7 +422,9 @@ export function initLooper() {
       h.e.d = Math.min(takeLen(), Math.max(0.1, (ctx().currentTime - h.t) / period));
     }
 
+    const recBusy = () => Boolean(arec) || overdub || odAt !== null || state === 'record' || (state === 'count' && firstTake);
     function update() {
+      if (heldShared && !recBusy()) { const x = heldShared; heldShared = null; setTimeout(() => app.looper.applyShared(x), 0); }
       const has = layers.length > 0, running = state !== 'stopped';
       app.metro?.paint?.(); // the Metronome button shows the loop's click while it plays
       if (!running) paintStrip(-1);
@@ -433,9 +439,18 @@ export function initLooper() {
       recBtn.disabled = state === 'record';
       playBtn.hidden = !has && !running;
       playBtn.textContent = running ? 'Stop' : 'Play';
-      mainRec.textContent = overdub ? '■ Done' : odAt !== null ? '● Counting…' : state === 'record' ? '● Recording' : has ? '● Overdub' : '● Record';
-      mainRec.setAttribute('aria-pressed', String(overdub || odAt !== null || state === 'record' || (state === 'count' && firstTake)));
-      mainRec.disabled = state === 'record' || state === 'count';
+      if (recSrc === 'audio') { // ● Record records your instrument (tap again to cancel)
+        mainRec.textContent = audioTake() ? (arec.live ? '● Recording' : '● Counting… (tap to cancel)') : '● Record';
+        mainRec.setAttribute('aria-pressed', String(audioTake()));
+        mainRec.disabled = state === 'record' || (state === 'count' && firstTake) || Boolean(arec && arec.sing);
+        mainRec.title = audioTake() ? 'Tap to cancel the take' : 'Record ' + recBars + (recBars === 1 ? ' bar' : ' bars') + ' of your instrument (' + (Input.connected() ? Input.label() || 'your input' : 'connects your input first') + ')';
+      } else {
+        mainRec.textContent = overdub ? '■ Done' : odAt !== null ? '● Counting…' : state === 'record' ? '● Recording' : has ? '● Overdub' : '● Record';
+        mainRec.setAttribute('aria-pressed', String(overdub || odAt !== null || state === 'record' || (state === 'count' && firstTake)));
+        mainRec.disabled = state === 'record' || state === 'count';
+        mainRec.title = 'Record the keys and pads';
+      }
+      mainRec.dataset.src = recSrc;
       mainPlay.textContent = running ? '■ Stop' : '▶ Play';
       mainPlay.setAttribute('aria-pressed', String(running));
       mainPlay.disabled = !has && !running;
@@ -454,13 +469,16 @@ export function initLooper() {
       });
       dialog.querySelectorAll('[data-click]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.click === '1') === clickOn)));
       $('loop-status').textContent = has ? 'Next recording: ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Each track keeps its own length and repeats to fill the ' + bars + '-bar loop.' + (layers.some(l => l.kind === 'audio') ? ' Recordings follow the tempo.' : '')
-        : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. Or record your instrument with ● Audio.';
+        : 'Tap Record, wait for the 4 count-in clicks, then play ' + bars + (bars === 1 ? ' bar' : ' bars') + ' on the pads or your keyboard. To record your instrument instead, turn on 🎸 My instrument.';
       $('studio-sum').textContent = has ? layers.length + (layers.length === 1 ? ' track' : ' tracks') + ' · ' + bars + (bars === 1 ? ' bar' : ' bars') + ' · ' + loopTempo() + ' BPM' : '';
       const conn = Input.connected(), ab = $('loop-audio'), ir = $('input-rec');
       $('input-connect').textContent = conn ? 'Disconnect' : 'Connect';
       $('input-panel').hidden = !conn;
       ab.hidden = !conn;
-      ir.textContent = arec && !arec.sing ? (arec.live ? '● Recording audio' : 'Waiting for bar 1…') : '● Audio';
+      ir.textContent = '🎸 My instrument'; // a switch: on, ● Record records your instrument
+      ir.setAttribute('aria-pressed', String(recSrc === 'audio'));
+      const rt = $('rec-take'); // the Input page's own record button
+      rt.textContent = audioTake() ? (arec.live ? '● Recording audio' : 'Waiting for bar 1…') : '● Record a take'; rt.setAttribute('aria-pressed', String(audioTake()));
       const sg = $('sing-rec'), live = $('sing-live'), singing = Boolean(arec && arec.sing);
       live.hidden = !singing;
       if (singing) {
@@ -471,10 +489,10 @@ export function initLooper() {
       sg.textContent = arec && arec.sing ? (arec.live ? '♪ Listening · tap to finish' : '♪ Get ready…') : '♪ Sing';
       sg.setAttribute('aria-pressed', String(Boolean(arec && arec.sing)));
       sg.title = arec && arec.sing ? (arec.live ? 'Tap to finish: what you sang becomes notes' : 'Tap to cancel') : 'Sing or hum a line: it becomes notes (the recording isn’t kept)';
-      ir.title = arec ? 'Tap to cancel the take' : conn ? 'Record one loop of audio from your input' : 'Connect an input, then record one loop of audio';
+      ir.title = recSrc === 'audio' ? 'On: ● Record (and Enter) record your instrument. Tap to record the keys and pads instead.' : 'Tap so ● Record (and Enter) record your instrument' + (conn ? '' : ' (connects your input)');
       $('lv-input-state').textContent = conn ? (Input.label() || 'Connected') : 'Not connected';
       ab.textContent = arec ? (arec.live ? '● Audio' : 'Wait…') : 'Rec audio';
-      ir.setAttribute('aria-pressed', String(Boolean(arec))); ab.setAttribute('aria-pressed', String(Boolean(arec)));
+      ab.setAttribute('aria-pressed', String(Boolean(arec)));
       document.querySelectorAll('#lv-input [data-monitor]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.monitor === '1') === Input.monitoring())));
       document.querySelectorAll('#lv-input [data-aec]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.aec === '1') === Input.aec())));
       document.querySelectorAll('#lv-input [data-takeclick]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.takeclick === '1') === takeClick)));
@@ -1036,7 +1054,14 @@ export function initLooper() {
     $('input-boost').value = String(Input.boost());
     $('input-boost').addEventListener('change', e => Input.setBoost(+e.target.value));
     $('input-nudge').addEventListener('change', e => { nudge = +e.target.value / 1000; store.set('inputNudge', +e.target.value); });
-    $('input-rec').addEventListener('click', () => { app.enable(); recordAudio(); });
+    function setRecSrc(src) {
+      if (audioTake()) return; // not mid-take
+      recSrc = src; store.set('makeRecSrc', src);
+      $('room-notice').textContent = src === 'audio' ? '● Record now records your instrument' + (Input.connected() ? ' (' + (Input.label() || 'your input') + ').' : '. Connecting your input…') : '● Record now records the keys and pads.';
+      if (src === 'audio' && !Input.connected()) connectInput().then(() => { if (Input.connected()) $('room-notice').textContent = '● Record now records your instrument (' + (Input.label() || 'your input') + ').'; update(); });
+      update();
+    }
+    $('input-rec').addEventListener('click', () => { app.enable(); setRecSrc(recSrc === 'audio' ? 'pads' : 'audio'); });
     $('sing-rec').addEventListener('click', () => { app.enable(); recordSing(); });
     $('sing-finish').addEventListener('click', () => { if (arec && arec.sing && arec.live) recordSing(); });
     $('sing-cancel').addEventListener('click', () => { if (arec && arec.sing) { arec = null; Input.capture(false); $('room-notice').textContent = 'Singing cancelled.'; update(); } });
@@ -1046,7 +1071,8 @@ export function initLooper() {
     $('lv-faster').addEventListener('click', () => app.metro.nudge(5));
 
     btn.addEventListener('click', () => app.View.show(app.View.is('looper') ? 'pads' : 'looper'));
-    mainRec.addEventListener('click', () => { app.enable(); layers.length ? overdubToggle() : record(); });
+    const recMain = () => (recSrc === 'audio' ? recordAudio() : layers.length ? overdubToggle() : record());
+    mainRec.addEventListener('click', () => { app.enable(); recMain(); });
     mainPlay.addEventListener('click', () => { app.enable(); state === 'stopped' ? play(startBeat()) : stop(); });
     recBtn.addEventListener('click', () => { app.enable(); overdubToggle(); });
     playBtn.addEventListener('click', () => { app.enable(); state === 'stopped' ? play() : stop(); });
@@ -1190,7 +1216,8 @@ export function initLooper() {
       noteOn, noteOff, state: () => state, layers: () => layers,
       // Space (and Play) only ever plays or stops; recording is Enter (or ● Record)
       togglePlay() { if (state !== 'stopped') stop(); else if (layers.length) play(startBeat()); else $('room-notice').textContent = 'Nothing to play yet: press Enter (or ● Record) to record.'; },
-      rec() { layers.length ? overdubToggle() : record(); },
+      rec() { recMain(); },
+      recSrc: () => recSrc,
       toggleLayer(n) { const l = layers[n]; if (l) setMuted(l.id, !l.muted); },
       recAudio: () => recordAudio(),
       recSing: () => recordSing(),
@@ -1277,6 +1304,7 @@ export function initLooper() {
       // the partner's version of the loop, applied in place: playback carries on
       applyShared(s) {
         if (!s || !Array.isArray(s.layers)) return;
+        if (recBusy()) { heldShared = s; return; } // someone changed the loop while you're recording: it waits for your take
         applyingRemote = true;
         try {
           if ([1, 2, 4, 8].includes(s.bars)) bars = s.bars;

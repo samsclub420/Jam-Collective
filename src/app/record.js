@@ -111,9 +111,6 @@ export function initRecord() {
       raf = requestAnimationFrame(frame);
       const conn = Input.connected();
       // the record button mirrors Studio's audio button, so it shows the count-in and the take
-      const ir = $('input-rec'), rt = $('rec-take');
-      rt.textContent = ir.textContent === '● Audio' ? '● Record a take' : ir.textContent;
-      rt.setAttribute('aria-pressed', ir.getAttribute('aria-pressed'));
       paintInputs();
       if (t - (frame.amp || 0) > 250) { frame.amp = t; paintAmp(false); }
       if (!conn) {

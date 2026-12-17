@@ -101,6 +101,9 @@ export function initPartner() {
       send({ kind: 'audio-want', aid });
     }
     let recordPartner = store.get('recordPartner', true) !== false;
+    // Together: play, stop and record start for everyone in the room at once. On my own time: this device plays and
+    // records on its own (and doesn't follow anyone's); finished takes still reach everyone, as the project is shared.
+    let together = store.get('playTogether', true) !== false;
     const paired = () => Boolean(code) && count >= 2 && index >= 0 && index < MAX; // someone else is here
     queueMicrotask(() => Engine.onState?.(() => render())); // refresh the hint (and its delay note) once sound starts
     const link = c => { const u = new URL(location.href); u.hash = ''; u.search = '?room=' + c; return u.href; };
@@ -121,6 +124,7 @@ export function initPartner() {
       $('partner-device').hidden = !Realtime.configured;
       dialog.querySelectorAll('[data-sound]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.sound === '1') === soundHere)));
       dialog.querySelectorAll('[data-recp]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.recp === '1') === recordPartner)));
+      dialog.querySelectorAll('[data-tog]').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.tog === '1') === together)));
       // how late sound reaches your ears on this output (Bluetooth adds a lot); shown only when you'd feel it
       function outputDelay() {
         const c = Engine.ctx(); if (!c) return '';
@@ -294,7 +298,7 @@ export function initPartner() {
         if (d.action === 'on' && lateBy(d.at, from) > 650) return; // a late hit sounds worse than a missed one
         if (Engine.state() !== 'running' || document.hidden) return;
         // Your partner's live hits can go into your loop. Time in transit is taken off, up to 0.3 s.
-        const rec = recordPartner && !d.loop && !d.taken;
+        const rec = recordPartner && together && !d.loop && !d.taken;
         const ago = Number.isFinite(d.at) ? Math.min(0.3, Math.max(0, (lateBy(d.at, from) + 50) / 1000)) : 0;
         if (d.instrument === 'drums' && d.action === 'on') {
           const pad = d.note - 36;
@@ -401,8 +405,9 @@ export function initPartner() {
       }
       else if (d.kind === 'saved' && typeof d.name === 'string' && (d.what === 'loop' || d.what === 'song')) offerSave(d.what, d.name.slice(0, 60));
       else if (d.kind === 'song-state' && d.s) app.song?.applyShared(d.s);
-      else if (d.kind === 'song-go' && Number.isFinite(d.zero) && Number.isFinite(d.from)) // they pressed play (or record) in Song: play with them, on the same beat
-        app.song?.joinSong({ zero: theirToOurs(d.zero, from), from: Math.max(0, d.from), bpm: Number.isFinite(d.bpm) && d.bpm >= 40 && d.bpm <= 240 ? d.bpm : null,
+      else if (!together && ['song-go', 'song-stop', 'song-rec', 'loop-go', 'loop-stop', 'rec-count'].includes(d.kind)) return; // on my own time: their play and record don't move mine
+      else if (d.kind === 'song-go' && Number.isFinite(d.zero) && Number.isFinite(d.beat)) // they pressed play (or record) in Song: play with them, on the same beat
+        app.song?.joinSong({ zero: theirToOurs(d.zero, from), from: Math.max(0, d.beat), bpm: Number.isFinite(d.bpm) && d.bpm >= 40 && d.bpm <= 240 ? d.bpm : null,
           cycle: d.cycle && Number.isFinite(d.cycle.a) && Number.isFinite(d.cycle.b) ? { a: d.cycle.a, b: d.cycle.b } : null });
       else if (d.kind === 'song-stop') app.song?.remoteStop();
       else if (d.kind === 'song-rec') app.song?.remoteRec(Number.isFinite(d.at) ? theirToOurs(d.at, from) : null, String(d.name || '').slice(0, 40));
@@ -506,6 +511,11 @@ export function initPartner() {
     dialog.querySelectorAll('[data-recp]').forEach(b => b.addEventListener('click', () => {
       recordPartner = b.dataset.recp === '1'; store.set('recordPartner', recordPartner); render();
     }));
+    function setTogether(on) {
+      together = on; store.set('playTogether', on); render();
+      $('room-notice').textContent = on ? 'Playing together: play, stop and record start for everyone in the room.' : 'On your own time: play and record whenever you like. Your takes still show up for everyone.';
+    }
+    dialog.querySelectorAll('[data-tog]').forEach(b => b.addEventListener('click', () => setTogether(b.dataset.tog === '1')));
     $('partner-leave').addEventListener('click', () => { leave('', true); dialog.close(); });
     $('partner-url').addEventListener('focus', e => e.target.select());
     $('partner-copy').addEventListener('click', async () => {
@@ -528,18 +538,19 @@ export function initPartner() {
       paired, transport: requested, shareSettings,
       tempo(bpm) { if (paired()) send({ kind: 'tempo', bpm }); },
       shared: () => paired(),
+      together: () => together, setTogether,
       needSound: () => paintSound(),
       saved(what, name) { if (paired()) send({ kind: 'saved', what, name }); }, // in a room the loop and song are one shared project
       clock: () => { const [id, p] = [...peers][0] || []; return p ? { offset: p.offset, bestRtt: p.bestRtt, skew: p.skew, lastRtt: p.lastRtt, link: p.direct?.state() || 'off', route: p.direct?.route() || '', player: playerNo(id) } : null; },
       players: () => (paired() ? count : code ? 1 : 0),
       loopChanged() { if (!paired()) return; clearTimeout(loopTimer); loopTimer = setTimeout(sendLoop, 250); },
       songChanged() { if (!paired()) return; clearTimeout(songTimer); songTimer = setTimeout(sendSong, 300); },
-      loopGo(at) { if (paired()) send({ kind: 'loop-go', at }); },
-      loopStop() { if (paired()) send({ kind: 'loop-stop' }); },
-      songGo(d) { if (paired()) send({ kind: 'song-go', ...d }); },
-      songStop() { if (paired()) send({ kind: 'song-stop' }); },
-      songRec(at, name) { if (paired()) send({ kind: 'song-rec', at, name }); },
-      recCount(at, dur) { if (paired()) send({ kind: 'rec-count', at, dur: Math.round(dur) }); }, // a take's count-in: their screen counts in too
+      loopGo(at) { if (paired() && together) send({ kind: 'loop-go', at }); },
+      loopStop() { if (paired() && together) send({ kind: 'loop-stop' }); },
+      songGo({ from: beat, ...d }) { if (paired() && together) send({ kind: 'song-go', ...d, beat }); }, // (beat, not "from": that's who sent it)
+      songStop() { if (paired() && together) send({ kind: 'song-stop' }); },
+      songRec(at, name) { if (paired() && together) send({ kind: 'song-rec', at, name }); },
+      recCount(at, dur) { if (paired() && together) send({ kind: 'rec-count', at, dur: Math.round(dur) }); }, // a take's count-in: their screen counts in too
       pcmOf: aid => remoteAudio.get(aid)?.pcm || null,
       note(action, instrument, bank, note, fromLoop) {
         if (!paired() || (instrument === 'drums' && action === 'off')) return; // partner drums play to the end

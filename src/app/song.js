@@ -1078,7 +1078,7 @@ export function initSong() {
 
     /* ---- ♪ Notes: the notes you played in a recorded take, named, with the key. Drag one up or down and it changes in
      * the recording itself (the original is kept). → Notes track turns them into notes any instrument can play. ---- */
-    const tnDlg = $('take-notes-dialog'), TN_ROW = 18;
+    const tnDlg = $('take-notes-dialog'); let TN_ROW = 18; // rows and pixels per second fit the window (see paintTake)
     let tn = null; // { t, r, info, edits: [{ a, b, d }], pick, pxs }
     function openTakeNotes(t, r) {
       tn = { t, r, info: null, edits: (r.edits || []).map(e => ({ ...e })), pick: null, pxs: 90 };
@@ -1124,7 +1124,10 @@ export function initSong() {
       const most = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(x => x[0]).join(' ');
       $('tn-key').textContent = (info.key != null ? 'Sounds like ' + keyName(info.key + semi, info.mode) + ' · ' : '') + notes.length + ' notes · mostly ' + most;
       const ps = notes.map(nt => nt.n + semi + tnMove(nt)), lo = Math.min(...ps) - 2, hi = Math.max(...ps) + 2, secs = (pcms.get(srcOf(r))?.length || 0) / r.sr;
-      const W = Math.max(600, secs * tn.pxs), H = (hi - lo + 1) * TN_ROW, grid = $('tn-grid'), keys = $('tn-keys');
+      const box = $('tn-scroll'); // the take fills the window: rows as tall as fit (18–30 px), and its length across the width
+      TN_ROW = Math.max(18, Math.min(30, Math.floor((box.clientHeight - 4) / (hi - lo + 1))));
+      if (!tn.zoomed) tn.pxs = Math.max(60, (box.clientWidth - 60) / Math.max(1, secs));
+      const W = Math.max(box.clientWidth - 56, secs * tn.pxs), H = (hi - lo + 1) * TN_ROW, grid = $('tn-grid'), keys = $('tn-keys');
       grid.style.width = W + 'px'; grid.style.height = H + 'px'; keys.style.height = H + 'px';
       keys.replaceChildren(...Array.from({ length: hi - lo + 1 }, (_, i) => { const n = hi - i, k = el('div', 'tn-k' + ([1, 3, 6, 8, 10].includes(((n % 12) + 12) % 12) ? ' black' : '') + (n % 12 === 0 ? ' c' : ''), noteName(n)); k.style.height = TN_ROW + 'px'; return k; }));
       // the part of the take that's in the block (trimmed off parts are dimmed)
@@ -2033,7 +2036,7 @@ export function initSong() {
       if (!remoteSong && !quiet && !editing()) app.partner?.songStop?.();
       if (editing() && !quiet) setAudition(null);
       const wasRec = Boolean(rec);
-      if (rec) finishRec();
+      if (rec) { finishRec(); applyHeld(); }
       capEnd(quiet);
       playing = false; clearInterval(timer); timer = 0; Engine.panic('loop');
       paint(); render();
@@ -2127,7 +2130,7 @@ export function initSong() {
     function punchOut() {
       if (!rec) return;
       if (counting()) { stop(); return; } // still in the count-in: nothing to keep, just stop
-      finishRec(); render(); paint();
+      finishRec(); render(); paint(); applyHeld();
     }
     async function punchIn() {
       if (rec || !playing || busy) return;
@@ -2259,6 +2262,8 @@ export function initSong() {
     }
     recBtn.addEventListener('click', record);
     let autoKeys = false;
+    let heldShared = null; // the room's latest song, held while you record
+    function applyHeld() { if (!heldShared || rec) return; const x = heldShared; heldShared = null; setTimeout(() => app.song?.applyShared(x), 0); }
     function finishRec() {
       const r = rec; rec = null; r.waveOff?.();
       app.partner?.songRec?.(null); // your partner's screen: you're not recording any more
@@ -2424,6 +2429,7 @@ export function initSong() {
       audioList: () => { const out = []; for (const t of song.tracks) for (const r of t.regions) if (t.kind === 'audio') for (const aid of [r.aid, r.src]) if (aid && pcms.has(aid) && !out.some(x => x.aid === aid)) out.push({ aid, pcm: pcms.get(aid), sr: r.sr }); return out; },
       applyShared(s) {
         if (!s || !Array.isArray(s.tracks)) return;
+        if (rec) { heldShared = s; return; } // someone changed the song while you're recording: it waits for your take
         applyingRemote = true;
         try {
           const x = cleanSong({ ...s, id: song.id });
