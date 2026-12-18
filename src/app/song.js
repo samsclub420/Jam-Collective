@@ -247,8 +247,8 @@ export function initSong() {
     }
 
     /* ---- drawing the arrangement ---- */
-    const HEAD = () => (matchMedia('(max-width:899px)').matches ? 180 : 300); // phones: room for the track's buttons
-    const ROW = () => (matchMedia('(max-width:899px)').matches ? 84 : 96); // track height, as in the CSS
+    const HEAD = () => (matchMedia('(max-width:899px)').matches ? 96 : 300); // phones: the track's name, M and S (the rest is in its sheet)
+    const ROW = () => (matchMedia('(max-width:899px)').matches ? 74 : 96); // track height, as in the CSS
     let gridBeats = 0;
     function render() {
       const beatsLen = Math.max(32 * 4, Math.ceil((Math.max(songBeats(), startAt, playing ? nowBeat() : 0) + 32) / bpb()) * bpb()); // room past the end, and past a take still recording
@@ -1705,6 +1705,8 @@ export function initSong() {
       }
       if (!rg) return;
       const ti = +lane.dataset.ti, t = song.tracks[ti], r = t?.regions.find(x => x.id === rg.dataset.rid); if (!r) return;
+      // a finger on a block that isn't selected: a swipe scrolls the song, a tap selects the block (then it can be dragged)
+      if (ev.pointerType === 'touch' && (!isPicked(r) || multiTap)) { tapRg = { t, r, x: ev.clientX, y: ev.clientY, id: ev.pointerId }; return; }
       ev.preventDefault();
       if (ev.metaKey || ev.ctrlKey) { sel = { t, r }; picked = new Set([r]); splitLine(snapTo(beatAt(ev))); return; } // ⌘-click: the scissors
       if (ev.shiftKey) { // Shift-click: add this block to the selection, or take it out (also picks one block out of a loop's group)
@@ -1811,7 +1813,10 @@ export function initSong() {
     });
     let rq3 = 0;
     const renderSoon = () => { if (!rq3) rq3 = requestAnimationFrame(() => { rq3 = 0; render(); }); };
-    const endDrag = () => {
+    let tapRg = null, multiTap = false; // multiTap: each tap adds a block to the selection, or takes it out (phone)
+    const endDrag = ev => {
+      if (tapRg) { const k = tapRg; tapRg = null; if (ev?.type === 'pointerup' && Math.hypot(ev.clientX - k.x, ev.clientY - k.y) < 10) { if (multiTap) { if (!picked.size) for (const x of group()) picked.add(x.r); if (picked.has(k.r) && picked.size > 1) { picked.delete(k.r); if (sel?.r === k.r) sel = null; } else { picked.add(k.r); sel = { t: k.t, r: k.r }; } } else { picked = new Set([k.r]); sel = { t: k.t, r: k.r }; } paintSel(); } return; }
+      if (ev?.type === 'pointercancel' && boxSel && !boxSel.live) { boxSel = null; return; } // it was a scroll, not a tap
       if (boxSel) {
         const b = boxSel; boxSel = null; $('arr-marquee')?.remove();
         if (b.live) { const g = group(); sel = g[0] || null; paintSel(); if (g.length > 1) say(g.length + ' blocks selected · drag one to move them all · ⌥-drag copies · Delete, ⌘C, ⌘D'); return; }
@@ -3296,6 +3301,8 @@ export function initSong() {
         if (!m) { m = el('div', 'snd-drop'); m.id = 'snd-drop'; grid.append(m); } const row = track ? lane : null; m.style.left = HEAD() + at * ppb + 'px'; m.style.top = (row ? row.offsetTop : 0) + 'px'; m.style.height = row ? row.offsetHeight + 'px' : '100%';
         return { at, track, text: (track ? track.name : 'new track') + ', ' + barBeatFine(at) };
       },
+      deselect() { multiTap = false; sel = null; picked.clear(); paintSel(); }, multi: v => (v === undefined ? multiTap : (multiTap = v)),
+      moveTrack(from, to) { if (rec || !song.tracks[from] || !song.tracks[to]) return; const [t] = song.tracks.splice(from, 1); song.tracks.splice(to, 0, t); commit(); },
       section: () => (cycle ? { a: cycle.a * spb(), b: cycle.b * spb() } : null), // the looped section, in seconds
       renderAll: at0 => offlinePart(at0, null),
       stems: () => song.tracks.filter(t => audibleTrack(t) && t.regions.some(r => !r.muted)).map(t => ({ name: t.name, render: at0 => offlinePart(at0, t) })),

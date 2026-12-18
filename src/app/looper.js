@@ -683,7 +683,7 @@ export function initLooper() {
         g.fillStyle = live ? '#E86A5030' : '#D9BC8C1c';
         g.fillRect(x0, 0, Math.min(wide, w - x0), h); if (x0 + wide > w + 1) g.fillRect(0, 0, x0 + wide - w, h);
         g.fillStyle = live ? '#E86A50' : '#D9BC8C'; g.fillRect(x0, h - 3, Math.min(wide, w - x0), 3); if (x0 + wide > w + 1) g.fillRect(0, h - 3, x0 + wide - w, 3);
-        if (layers.length || live) { const label = (live ? '● recording ' : 'next take ') + T / 4 + (T === 4 ? ' bar' : ' bars'); g.fillText(label, Math.max(4, Math.min(w - g.measureText(label).width - 6, x0 + Math.min(wide, w - x0) - g.measureText(label).width - 6)), 26); }
+        if ((layers.length || live) && !app.phone?.on()) { const label = (live ? '● recording ' : 'next take ') + T / 4 + (T === 4 ? ' bar' : ' bars'); g.fillText(label, Math.max(4, Math.min(w - g.measureText(label).width - 6, x0 + Math.min(wide, w - x0) - g.measureText(label).width - 6)), 26); }
       }
       for (let k = 0; k < L; k++) {
         const x = Math.round(k / L * w);
@@ -767,6 +767,11 @@ export function initLooper() {
       if (!out.length) {
         const p = document.createElement('p'); p.className = 'lv-empty';
         p.textContent = 'No tracks yet. Press ● Record (or Enter) and play the pads or your keyboard. To record your guitar or voice, turn on 🎸 My instrument first. Each take becomes a track here.';
+        if (app.phone?.on()) { // a phone: the ways to start, as buttons
+          p.textContent = 'Start your loop'; const g = document.createElement('div'); g.className = 'ph-start';
+          for (const [t, sub, fn] of [['Play pads and keys', 'Tap a beat or a melody', () => app.View.show('pads')], ['Browse sounds', 'Ready-made beats, bass and chords', () => app.browser?.open(true)], ['Compose for me', 'Writes parts in your key', () => $('compose-open').click()], ['Use my instrument', 'Guitar or voice, from the mic', () => app.View.show('record')]]) { const b = document.createElement('button'), m = document.createElement('small'); b.type = 'button'; b.textContent = t; m.textContent = sub; b.append(m); b.addEventListener('click', fn); g.append(b); }
+          p.append(g);
+        }
         out.push(p);
       }
       box.replaceChildren(...out);

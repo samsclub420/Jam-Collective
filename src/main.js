@@ -6,6 +6,7 @@ import './styles/looper.css';
 import './styles/dialogs.css';
 import './styles/responsive.css';
 import './styles/shell.css';
+import './styles/phone.css';
 import './lib/dialog-fallback.js';
 import { app } from './app/app.js';
 import { Engine } from './audio/engine.js';
@@ -36,6 +37,7 @@ import { initMidi } from './app/midi.js';
 import { initFullscreen } from './app/fullscreen.js';
 import { initPartner } from './app/partner.js';
 import { initShell } from './app/shell.js';
+import { initPhone } from './app/phone.js';
 import { initRefresh } from './app/refresh.js';
 
 // Same order the single-file version ran in.
@@ -61,6 +63,7 @@ initBrowser();
 initFullscreen();
 initPartner();
 initShell();
+initPhone();
 initRefresh();
 
 // Handy from the browser console when something misbehaves.

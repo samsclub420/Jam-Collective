@@ -1,0 +1,189 @@
+/* ================= Phone =================
+ * Everything here is under html.phone (set by src/app/phone.js), so the computer layout is never touched.
+ * Frame: name and ⋯ on top · the music · actions for what's selected · the player · tabs. */
+html.phone{--pad:14px;--sheet:#19191B;--nav-h:calc(124px + env(safe-area-inset-bottom,0px))}
+html.phone .stage{height:100dvh;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto auto;grid-template-areas:"bar" "main" "ctx" "dock" "nav";gap:0;padding:0;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+html.phone .stage>.bar,html.phone .stage>.foot,html.phone .stage>.layer-strip{display:none !important}
+html.phone button{-webkit-tap-highlight-color:transparent}
+html.phone button:active{opacity:.72}
+
+/* top */
+.ph-top{grid-area:bar;display:flex;align-items:center;gap:4px;min-height:52px;padding:calc(6px + env(safe-area-inset-top,0px)) 6px 6px var(--pad)}
+.ph-ic{flex:none;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:50%;background:none;color:var(--text);padding:0}
+.ph-back{display:none;margin-left:-12px} body[data-ph="mixer"] .ph-back,body[data-ph="record"] .ph-back{display:grid}
+.ph-name{margin:0;flex:1;font:400 26px/1.1 var(--serif);letter-spacing:0} .ph-name:empty{display:none}
+.ph-slot{display:none;min-width:0} .ph-top .ph-slot{flex:1;align-items:center;gap:4px}
+body[data-ph="song"] .ph-top [data-for="song"],body[data-ph="looper"] .ph-top [data-for="looper"],body[data-ph="pads"] .ph-top [data-for="pads"]{display:flex}
+html.phone .ph-top #song-title,html.phone .ph-top #studio-name{order:0;flex:1 1 0;min-width:0;width:0;max-width:none;height:44px;margin:0;padding:0;border:0;background:none;font:400 25px/1.1 var(--serif);color:var(--text);text-overflow:ellipsis;outline:none}
+html.phone .ph-top #song-save,html.phone .ph-top #studio-save{flex:none;min-width:0;width:auto;min-height:36px;height:36px;margin:0;padding:0 15px;border-radius:999px;font:600 14px/1 var(--sans)}
+html.phone .ph-top #song-save:disabled,html.phone .ph-top #studio-save:disabled{background:none;border-color:transparent;color:var(--quiet);padding:0 6px;opacity:1}
+html.phone .ph-top #song-undo,html.phone .ph-top #loop-undo{display:grid;place-items:center;flex:none;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;border:0;background:none;font-size:0;color:var(--text)}
+html.phone .ph-top #song-undo::before,html.phone .ph-top #loop-undo::before{content:"↶";font:400 26px/1 var(--sans)}
+html.phone .ph-top #sound-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;max-width:100%;padding:0;font:400 25px/1.1 var(--serif);white-space:nowrap} html.phone #sound-btn #sound-name{overflow:hidden;text-overflow:ellipsis}
+
+/* the player */
+.ph-dock{grid-area:dock;display:flex;align-items:center;gap:8px;min-height:64px;padding:6px 10px;border-top:1px solid var(--line);background:#131314}
+.ph-dock .ph-slot{flex:1;align-items:center;gap:10px} body[data-ph="song"] .ph-dock [data-for="song"],body:not([data-ph="song"]) .ph-dock [data-for="loop"]{display:flex}
+body[data-ph="projects"] .ph-dock,body[data-ph="sounds"] .ph-dock{display:none}
+html.phone .ph-dock #song-play,html.phone .ph-dock #loop-main-play{flex:none !important;width:52px;height:52px;min-width:52px;min-height:52px;padding:0;border:0;border-radius:50%;background:var(--text);color:var(--bg);font-size:0;display:grid;place-items:center}
+html.phone .ph-dock #song-play::before,html.phone .ph-dock #loop-main-play::before{content:"";width:0;height:0;margin-left:4px;border-left:16px solid currentColor;border-top:10px solid transparent;border-bottom:10px solid transparent}
+html.phone .ph-dock #song-play[aria-pressed="true"]::before,html.phone .ph-dock #loop-main-play[aria-pressed="true"]::before{width:16px;height:16px;margin:0;border:0;background:currentColor;border-radius:3px}
+html.phone .ph-dock #song-play[aria-pressed="true"],html.phone .ph-dock #loop-main-play[aria-pressed="true"]{background:var(--accent)}
+html.phone .ph-dock #song-home{flex:none;display:grid;width:36px;height:44px;min-width:36px;min-height:44px;border:0;background:none;font-size:17px;color:var(--soft);margin-right:-4px}
+html.phone .ph-dock #song-rec,html.phone .ph-dock #loop-main-rec{flex:1 1 0 !important;width:auto;min-width:0;height:48px;min-height:48px;padding:0 10px;border:0;border-radius:999px;background:var(--rec);color:#1F0C07;font:600 15.5px/1 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:none}
+html.phone .ph-dock #loop-main-rec::before,html.phone .ph-dock #loop-main-rec::after{content:none}
+html.phone .ph-dock .song-clock,html.phone .ph-dock #lv-pos{flex:none;display:block;width:62px;min-width:0;margin:0;text-align:left;overflow:hidden;color:var(--text);font:500 18px/1 var(--sans);font-variant-numeric:tabular-nums}
+html.phone .ph-dock .song-clock b{display:block;font:500 18px/1 var(--sans)} html.phone .ph-dock .song-clock small,html.phone .ph-dock #lv-pos small{display:block;margin-top:5px;max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 11px/1.1 var(--sans);letter-spacing:0;text-transform:none;color:var(--quiet)}
+body:not([data-ph="looper"]) .ph-dock #lv-pos{display:none !important}
+.ph-src{background:rgba(243,239,230,.08);color:var(--soft)} .ph-src[data-k="input"]{color:#F0B79A}
+
+/* tabs */
+html.phone .nav{grid-area:nav;padding:2px 6px calc(2px + env(safe-area-inset-bottom,0px));background:#131314;border-top:0} html.phone .nav-btn{min-height:54px;gap:5px;font-size:11.5px}
+
+/* chips over the music */
+.ph-tools{flex:none;display:flex;align-items:center;gap:6px;padding:2px 6px 8px var(--pad)} .ph-tools>i{flex:1}
+.ph-chip{flex:none;display:inline-flex;align-items:center;gap:5px;height:40px;padding:0 15px;border:1px solid var(--line-2);border-radius:999px;background:none;color:var(--text);font:500 14px/1 var(--sans);white-space:nowrap} .ph-chip svg{width:18px;height:18px;margin-left:-4px}
+.ph-chip.gold{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600} .ph-tools .ph-ic{width:40px}
+
+/* actions for the selected block */
+.ph-ctx{grid-area:ctx;display:flex;align-items:stretch;gap:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;touch-action:pan-x;background:#1D1D20;border-top:1px solid var(--line-2)} .ph-ctx::-webkit-scrollbar{display:none} .ph-ctx[hidden]{display:none}
+.ph-ctx>button{flex:none;min-width:66px;min-height:60px;padding:0 8px;border:0;background:none;color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font:500 11.5px/1 var(--sans);white-space:nowrap}
+.ph-ctx>button[aria-pressed="true"]{color:var(--accent)} .ph-ctx>.danger,.ph-items .danger,.ph-tiles .danger{color:#F08A73} .ph-ctx>.dim{color:var(--quiet)}
+.ph-ctx>.ph-ctx-x{position:sticky;left:0;z-index:1;min-width:48px;background:#1D1D20;border-right:1px solid var(--line)}
+
+/* messages */
+.ph-toast{position:fixed;left:50%;bottom:calc(var(--nav-h) + 14px);z-index:70;max-width:min(92vw,440px);margin:0;padding:11px 16px;border-radius:14px;background:#EDE7DA;color:#17120a;font:500 14px/1.35 var(--sans);box-shadow:0 10px 34px rgba(0,0,0,.5);opacity:0;transform:translate(-50%,10px);transition:opacity .18s,transform .18s;pointer-events:none;width:max-content}
+.ph-toast.on{opacity:1;transform:translate(-50%,0)} body:has(.ph-ctx:not([hidden])) .ph-toast{bottom:calc(var(--nav-h) + 74px)}
+
+/* sheets */
+.ph-veil{position:fixed;inset:0;z-index:95;display:flex;align-items:flex-end;justify-content:center;background:rgba(5,5,6,.6);animation:phfade .18s} .ph-veil[hidden]{display:none}
+.ph-sheet{width:min(100%,560px);max-height:88dvh;display:flex;flex-direction:column;border-radius:22px 22px 0 0;background:var(--sheet);box-shadow:0 -10px 50px rgba(0,0,0,.5);animation:phup .24s cubic-bezier(.2,.8,.2,1);transition:transform .2s}
+@keyframes phup{from{transform:translateY(60%)}} @keyframes phfade{from{opacity:0}}
+.ph-sheet-head{position:relative;flex:none;display:flex;align-items:center;padding:16px 8px 4px 20px;touch-action:none} .ph-sheet-head i{position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:rgba(243,239,230,.25)}
+.ph-sheet-head h2{flex:1;margin:0;font:400 25px/1.15 var(--serif);letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph-sheet-body{min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:4px 16px calc(18px + env(safe-area-inset-bottom,0px));display:grid;gap:12px}
+.ph-label{margin:8px 4px -4px;color:var(--quiet);font:500 13px/1.2 var(--sans)}
+.ph-items{display:grid;border-radius:16px;background:rgba(243,239,230,.05);overflow:hidden} .ph-items>button{display:flex;align-items:center;gap:14px;min-height:54px;padding:9px 16px;border:0;background:none;color:var(--text);text-align:left;font:500 16px/1.25 var(--sans)} .ph-items>button+button{border-top:1px solid var(--line)}
+.ph-items svg{flex:none;opacity:.85} .ph-items small{display:block;margin-top:3px;color:var(--quiet);font:400 13px/1.3 var(--sans)} .ph-items>button[aria-pressed="true"]{color:var(--accent)} .ph-items>button[aria-pressed="true"]::after{content:"✓";margin-left:auto;font-size:17px} .ph-items>button:disabled,.ph-tiles>button:disabled{opacity:.35}
+.ph-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px} .ph-tiles>button{min-width:0;min-height:74px;padding:0 2px;border:0;border-radius:16px;background:rgba(243,239,230,.06);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:500 13px/1 var(--sans)} .ph-tiles>button[aria-pressed="true"]{background:var(--text);color:var(--bg)} .ph-tiles>.rec[aria-pressed="true"]{background:var(--rec);color:#1F0C07}
+.ph-slide{display:grid;grid-template-columns:64px 1fr 58px;align-items:center;gap:10px;min-height:44px;padding:0 4px;font:500 15px/1 var(--sans)} .ph-slide b{text-align:right;font-weight:500;color:var(--soft);font-size:14px}
+html.phone input[type="range"]{min-height:36px;touch-action:pan-y}
+/* the computer's controls, inside a sheet */
+.ph-lent{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:rgba(243,239,230,.05)}
+html.phone .ph-lent .action{min-height:44px;min-width:44px;padding:0 16px;font-size:15px} html.phone .ph-lent select{height:44px;min-width:112px;font-size:16px;padding-left:14px} html.phone .ph-lent .eyebrow{display:none}
+html.phone .ph-lent .arr-tempo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;margin:0} html.phone .ph-lent .arr-tempo .song-round{display:grid;width:48px;height:48px;font-size:20px} html.phone .ph-lent .arr-tempo output{min-width:66px;font:400 34px/1 var(--serif);text-align:center} html.phone .ph-lent .arr-meter{width:92px !important;margin-left:auto} html.phone .ph-lent #arr-tempo-check{flex:1 1 100%;display:inline-flex;align-items:center;justify-content:center;margin:0} html.phone .ph-lent #arr-tempo-check::after{content:" that every track is in time";white-space:pre}
+html.phone .ph-lent label:has(#arr-snap){flex:1;display:flex} html.phone .ph-lent #arr-snap{flex:1;width:100%}
+html.phone .ph-lent .lv-settings{display:grid;grid-template-columns:1fr;gap:0;width:100%;margin:0;padding:0;border:0;background:none} html.phone .ph-lent .lv-field{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;min-height:60px;padding:0 4px} html.phone .ph-lent .lv-field+.lv-field{border-top:1px solid var(--line)} html.phone .ph-lent .lv-field>span{font:500 16px/1 var(--sans);letter-spacing:0;text-transform:none;color:var(--text)} html.phone .ph-lent .lv-field .seg-btns{display:flex;gap:6px} html.phone .ph-lent .lv-field .action{border-radius:999px;padding:0 14px} html.phone .ph-lent #lv-bpm{min-width:54px;text-align:center;font-size:20px}
+html.phone .ph-lent .song-recwith{display:flex;flex-wrap:wrap;gap:10px;width:100%;margin:0;padding:0;border:0;background:none} html.phone .ph-lent .song-src{flex:1 1 100%;display:grid;grid-template-columns:1fr 1fr;gap:8px} html.phone .ph-lent .song-src .action{min-height:60px;font-size:15.5px} html.phone .ph-lent .song-src .lbl{display:inline} html.phone .ph-lent #song-keys,html.phone .ph-lent #song-click{flex:1;min-height:48px;margin:0;font-size:15px;text-align:center;border:1px solid var(--line-2);border-radius:999px} html.phone .ph-lent .song-input{flex:1 1 100%;min-height:44px}
+html.phone .ph-lent .rg-vol{display:grid;grid-template-columns:1fr 54px;align-items:center;gap:10px;width:100%} html.phone .ph-lent .rg-vol input{width:100%} .ph-lent.two{display:grid;grid-template-columns:1fr 1fr} html.phone .ph-lent .rg-fade{display:grid;gap:6px} html.phone .ph-lent .rg-fade .eyebrow{display:block;letter-spacing:0;text-transform:none;font:500 13px/1 var(--sans);color:var(--quiet)} html.phone .ph-lent .rg-fade select{width:100%;min-width:0}
+
+/* Song: nothing but the music */
+html.phone #view-song{padding:0;overflow:hidden;display:flex;flex-direction:column} html.phone #view-song[hidden]{display:none}
+html.phone #view-song>.page-head,html.phone .song-head,html.phone #song-panel>.song-deck,html.phone #song-panel>.arr-tools,html.phone #song-status,html.phone #song-panel>.song-recwith{display:none !important}
+html.phone #song-panel{flex:1;min-height:0;display:flex;flex-direction:column;gap:0;margin:0;padding:0}
+html.phone #song-panel>.arr{flex:1;min-height:0 !important;max-height:none;height:auto;margin:0;border:0;border-top:1px solid var(--line);border-radius:0;background:#0F0F10;overflow:auto;overscroll-behavior:contain;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch} html.phone #song-panel>.arr[hidden]{display:none}
+html.phone .arr-grid{grid-auto-rows:74px;grid-template-rows:32px 24px} html.phone .arr-corner .eyebrow{font-size:0} html.phone .arr-ruler{touch-action:none}
+html.phone .arr-head:not(.add){display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:8px;padding:0 6px 0 10px} html.phone .arr-head .arr-sound,html.phone .arr-head .arr-sliders,html.phone .arr-head .arr-grip{display:none !important}
+html.phone .arr-head:not(.add) .arr-head-top{display:flex;align-items:center;gap:6px;padding:0;min-width:0} html.phone .arr-head .arr-dot{width:8px;height:8px;pointer-events:none} html.phone .arr-head .arr-tname{flex:1;min-width:0;min-height:0;padding:0;text-align:left;font:600 12.5px/1.15 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+html.phone .arr-head:not(.add) .arr-hbtns{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:0} html.phone .arr-hbtns .arr-hb{position:static;display:none !important;width:auto;min-width:0;height:30px;border-radius:9px;margin:0;font-size:12px} html.phone .arr-hbtns .arr-hb[aria-label^="Mute"],html.phone .arr-hbtns .arr-hb[aria-label^="Solo"]{display:grid !important;place-items:center}
+html.phone .arr-head.add{display:flex;align-items:center;padding:0 10px} html.phone .arr-head.add .song-link{font-size:12.5px;white-space:normal;text-align:left;min-height:44px;padding:0}
+/* a swipe on a block scrolls; only a selected one can be dragged */
+html.phone .arr-rg{touch-action:pan-x pan-y;top:5px;bottom:5px} html.phone .arr-rg.sel{touch-action:none} html.phone .arr-rg-edge{display:none} html.phone .arr-rg.sel .arr-rg-edge{display:block;width:22px}
+html.phone .arr-start::after,html.phone .arr-ph::after{left:-16px;width:34px;bottom:auto;height:56px}
+html.phone .song-hero{flex:1;min-height:0;overflow:auto;touch-action:pan-y;margin:0;padding:10px var(--pad) 24px;border:0;border-radius:0;background:none;display:flex;flex-direction:column;gap:18px} html.phone .song-hero[hidden]{display:none}
+html.phone .song-hero h3{font-size:34px;margin:8px 0 0} html.phone .song-steps{display:none} html.phone .song-hero-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0} html.phone .song-hero-btns .action{min-height:72px;border-radius:18px;font-size:15.5px;white-space:normal} html.phone .song-hero-btns .primary{grid-column:1/-1;min-height:60px} html.phone #hero-loop{display:none} html.phone .song-templates{margin:6px 0 0;justify-items:stretch} html.phone .song-templates .eyebrow{text-align:left;letter-spacing:0;text-transform:none;font:500 14px/1.2 var(--sans)} html.phone #song-templates{display:grid;grid-template-columns:1fr 1fr;gap:8px} html.phone #song-templates .action{min-height:52px;border-radius:16px}
+html.phone .song-keep{position:fixed;left:10px;right:10px;bottom:calc(var(--nav-h) + 10px);z-index:60;margin:0}
+
+/* Make: tracks first */
+html.phone #loop-dialog:not([hidden]){display:flex;flex-direction:column;gap:0;padding:0;overflow:hidden} html.phone .looper-view>.studio-bar,html.phone .looper-view>.lv-top,html.phone .looper-view>.drawer{display:none !important}
+html.phone .looper-view .lv-timeline{flex:1;min-height:0;max-height:none;align-self:stretch;margin:0;border:0;border-top:1px solid var(--line);border-radius:0;overflow:hidden auto;overscroll-behavior:contain;touch-action:pan-y;padding:0 var(--pad)}
+html.phone .lv-row:not(.lv-ruler){border:0;padding-bottom:6px} html.phone .lv-row .lv-head{min-height:46px;padding:4px 0 2px;gap:10px;border:0} html.phone .lv-row .lv-name{font:600 15px/1.2 var(--sans)} html.phone .lv-row .lv-id::after{content:none}
+html.phone .lv-ctrls .lv-e,html.phone .lv-ctrls .lv-d,html.phone .lv-ctrls .lv-x{display:none} html.phone .lv-ctrls .lv-m,html.phone .lv-ctrls .lv-s{width:40px;height:36px;min-width:40px;min-height:36px;border-radius:10px;font-size:13px} html.phone .lv-row:not(.partner):not(.recording) .lv-ctrls::after{content:"⋯";width:30px;text-align:center;font:600 22px/1 var(--sans);color:var(--soft)}
+html.phone .lv-lane{height:62px;border-radius:10px} html.phone .lv-empty{padding:16vh 24px 0;text-align:center;font-size:16px;line-height:1.5;color:var(--soft)}
+
+/* Play */
+html.phone .play-view{padding:0 10px 8px !important;display:flex;flex-direction:column;gap:8px} html.phone .play-view[hidden]{display:none} html.phone .play-title{display:none} html.phone .play-head,html.phone .play-bar{margin:0;padding:0;min-height:0;flex:none} html.phone .play-tools{width:100%;display:flex;gap:8px} html.phone .instrument-switch{flex:1;display:grid;grid-template-columns:repeat(3,1fr)} html.phone .instrument-switch button{min-height:40px;font-size:14.5px} html.phone .play-view .pads{flex:1;min-height:0;height:auto}
+html.phone .play-view #tune{min-height:44px;padding:0 16px}
+
+/* Library, Mixer, Input */
+html.phone .page-view:not(#view-song){padding:4px var(--pad) 24px} html.phone .page-view .page-head,html.phone .page-view [data-back]{display:none} html.phone .page-view .page-lede{font-size:14.5px;margin:0 0 14px}
+html.phone .mixer-strips{scroll-snap-type:x mandatory;margin:0 calc(-1*var(--pad));padding:0 var(--pad) 12px;scroll-padding:var(--pad)} html.phone .mixer-strips .strip{scroll-snap-align:start;flex:0 0 min(78vw,320px)}
+
+/* windows: sheets from the bottom, or the whole screen for the editors */
+html.phone dialog[open]{position:fixed;inset:auto 0 0 0;width:100%;max-width:560px;max-height:calc(100dvh - env(safe-area-inset-top,0px) - 14px);margin:0 auto;padding:0 18px calc(20px + env(safe-area-inset-bottom,0px));border:0;border-radius:22px 22px 0 0;background:var(--sheet);overflow:auto;overscroll-behavior:contain;animation:phup .24s cubic-bezier(.2,.8,.2,1);transition:transform .2s;touch-action:pan-y}
+html.phone dialog::backdrop{background:rgba(5,5,6,.62);backdrop-filter:none;-webkit-backdrop-filter:none}
+html.phone dialog:not(.nd)>.dialog-title{position:sticky;top:0;z-index:8;margin:0 -18px 8px;padding:18px 10px 8px 20px;background:var(--sheet);touch-action:none} html.phone dialog:not(.nd)>.dialog-title::before{content:"";position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:rgba(243,239,230,.25)}
+html.phone .dialog-title h2{font:400 25px/1.15 var(--serif);letter-spacing:0} html.phone dialog .close,html.phone .sounds-panel .close,html.phone .room-chat .close{width:44px;height:44px;flex:none;background:none;font-size:27px}
+html.phone dialog .action{min-height:44px} html.phone dialog input:not([type="range"]):not([type="checkbox"]),html.phone dialog select,html.phone dialog textarea{font-size:16px;min-height:44px}
+html.phone dialog .form-actions{position:sticky;bottom:calc(-20px - env(safe-area-inset-bottom,0px));z-index:7;margin:14px -18px 0;padding:12px 18px calc(16px + env(safe-area-inset-bottom,0px));background:var(--sheet);display:flex;gap:8px} html.phone dialog .form-actions .action{flex:1;min-height:50px;font-size:15.5px}
+html.phone dialog.nd[open]{inset:0;max-width:none;width:100%;height:100dvh;max-height:none;border-radius:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+html.phone .song-mix-dialog .smx-grid{columns:1;display:block} html.phone .song-mix-dialog[open]{max-height:94dvh}
+html.phone .sounds-panel{left:0;right:0;bottom:0;top:auto;width:100%;height:min(82dvh,720px);z-index:80;border:0;border-radius:22px 22px 0 0;background:var(--sheet);padding:16px 16px calc(10px + env(safe-area-inset-bottom,0px));animation:phup .24s} html.phone .sounds-panel select{height:44px;font-size:16px} html.phone #snd-find{height:46px} html.phone .snd-types{flex-wrap:nowrap;overflow-x:auto;margin:0 -16px;padding:0 16px;scrollbar-width:none} html.phone .snd-types .action{flex:none;min-height:40px;padding:0 15px;font-size:14px} html.phone .snd-add{width:44px;height:44px}
+html.phone .room-chat{left:0;right:0;bottom:0;width:100%;height:min(76dvh,620px);z-index:80;border:0;border-radius:22px 22px 0 0;background:var(--sheet);padding-bottom:env(safe-area-inset-bottom,0px)}
+html.phone .ask-text{left:12px !important;right:12px;top:calc(env(safe-area-inset-top,0px) + 64px) !important;max-width:none;padding:16px;border-radius:18px} html.phone .ask-text .ask-title{flex:1 1 100%;font-size:15px} html.phone .ask-text input{flex:1 1 100%;height:48px;font-size:17px} html.phone .ask-text .action{flex:1;min-height:46px}
+html.phone .arr-colors{left:50% !important;top:50% !important;transform:translate(-50%,-50%);grid-template-columns:repeat(5,44px);gap:12px;padding:18px;z-index:120} html.phone .arr-colors button{width:44px;height:44px} html.phone .arr-colors .auto{height:44px;width:auto}
+html.phone .ask-yes-box{width:100%;max-width:360px;border-radius:20px} html.phone .ask-yes-row .action{flex:1;min-height:48px}
+
+/* held sideways: tabs on the left, name and player share the top */
+@media (orientation:landscape) and (max-height:500px){
+  html.phone .stage{grid-template-columns:auto minmax(0,1fr) minmax(300px,46%);grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:"nav bar dock" "nav main main" "nav ctx ctx"} html.phone{--nav-h:0px}
+  html.phone .nav{flex-direction:column;justify-content:center;padding:0 2px;border-right:1px solid var(--line)} html.phone .nav-btn{flex:none;width:60px;min-height:60px} .ph-dock{border:0;background:none;min-height:52px;padding:4px 10px} .ph-top{min-height:52px;padding-top:4px;padding-bottom:4px}
+  html.phone .ph-dock #song-play,html.phone .ph-dock #loop-main-play{width:44px;height:44px;min-width:44px;min-height:44px} html.phone .ph-dock #song-rec,html.phone .ph-dock #loop-main-rec{height:42px;min-height:42px} .ph-ctx>button{min-height:50px;gap:4px}
+  body[data-ph="projects"] .ph-top,body[data-ph="sounds"] .ph-top{grid-column:2/-1} html.phone .play-view{display:grid !important;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);padding:0 10px 6px !important} html.phone .play-view[hidden]{display:none !important} html.phone .play-view .pads{grid-column:1/-1} html.phone .play-head,html.phone .play-bar{width:auto}
+}
+@media (prefers-reduced-motion:reduce){ .ph-sheet,.ph-veil,html.phone dialog[open],html.phone .sounds-panel{animation:none} }
+/* icons sit in the middle of their buttons, whatever text the button holds */
+html.phone .ph-dock #song-play,html.phone .ph-dock #loop-main-play,html.phone .ph-top #song-undo,html.phone .ph-top #loop-undo{position:relative}
+html.phone .ph-dock #song-play::before,html.phone .ph-dock #loop-main-play::before{position:absolute;left:calc(50% + 2px);top:50%;margin:0;transform:translate(-50%,-50%)} html.phone .ph-dock #song-play[aria-pressed="true"]::before,html.phone .ph-dock #loop-main-play[aria-pressed="true"]::before{left:50%}
+html.phone .ph-top #song-undo::before,html.phone .ph-top #loop-undo::before{content:"";position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);background:currentColor;-webkit-mask:var(--undo) center/contain no-repeat;mask:var(--undo) center/contain no-repeat}
+html.phone{--undo:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l-5 5 5 5M4 10h11a5 5 0 0 1 0 10h-3'/%3E%3C/svg%3E")}
+html.phone .ph-dock .song-clock{width:70px} html.phone .ph-dock #lv-pos{width:58px;order:3} html.phone .ph-dock .song-clock small{font-size:10.5px;letter-spacing:-.01em} .ph-tools{padding-right:var(--pad)} #song-panel .ph-tools{padding-right:4px}
+html.phone input[type="range"]{accent-color:var(--accent)} html.phone .ph-lent select{padding-right:30px}
+/* Mixer: one slim line per knob */
+html.phone .strip{gap:8px;padding:14px 14px 12px} html.phone .mx-group{gap:0;padding-top:8px} html.phone .mx-row{display:grid;grid-template-columns:74px 1fr 58px;align-items:center;gap:8px;min-height:40px;font-size:14px} html.phone .mx-row .mx-val{margin:0;text-align:right;font-size:13px} html.phone .mx-title{letter-spacing:0;text-transform:none;font:500 13px/1.4 var(--sans)}
+/* every slider: name, slider, value on one line */
+html.phone .smx-row:not(.smx-pick),html.phone .mx-row{display:grid;grid-template-columns:104px minmax(0,1fr) 54px;align-items:center;gap:8px;min-height:46px} html.phone .mx-row{grid-template-columns:62px minmax(0,1fr) 58px;min-height:42px}
+html.phone .smx-row>span{display:block;font-size:14.5px} html.phone .smx-row small{display:block;margin-top:2px;font-size:11.5px;line-height:1.2} html.phone .mx-row input[type="range"],html.phone .smx-row input{grid-column:auto;width:100%;margin:0} html.phone .smx-row b,html.phone .mx-row .mx-val{margin:0;text-align:right;font-size:13px}
+html.phone .smx-row.smx-pick{display:grid;grid-template-columns:1fr 140px;align-items:center;gap:8px;min-height:52px} html.phone .smx-row[hidden]{display:none !important}
+html.phone .export-row.compose-knob,html.phone #export-amount-row:not([hidden]){display:grid;grid-template-columns:84px minmax(0,1fr) 48px;align-items:center;gap:8px;min-height:46px} html.phone .compose-knob input,html.phone #export-amount{max-width:none;width:100%} html.phone .compose-knob b,html.phone #export-amount-n{min-width:0;text-align:right}
+html.phone .export-row>.eyebrow,html.phone .rec-card .eyebrow,html.phone .picker-list .eyebrow{letter-spacing:0;text-transform:none;font:500 14px/1.2 var(--sans);color:var(--soft)}
+/* Mixer: the volume first, lying down */
+html.phone .strip{display:flex !important;flex-direction:column;gap:6px} html.phone .strip .strip-name{order:0} html.phone .strip .mx-fader{order:1;height:48px;display:block} html.phone .mx-fader .mx-meter{display:none} html.phone .mx-fader .fader-well{width:100%;height:48px} html.phone .mx-fader .fader{width:100%;transform:none;writing-mode:initial} html.phone .strip .mx-readout{order:2;border:0;padding:0} html.phone .strip>.mx-row{order:3} html.phone .strip>.mx-group{order:4} html.phone .strip .strip-btns{order:5}
+html.phone #view-mixer .page-lede{display:none} html.phone dialog .close,html.phone .sounds-panel .close,html.phone .room-chat .close{border:0}
+/* keys under the song: one octave, finger-wide */
+html.phone .song-view>.drawer{flex:none;flex-direction:column;gap:8px;height:auto;margin:0;padding:8px 10px 10px;border:0;border-top:1px solid var(--line);border-radius:0;background:#131314} html.phone .drawer-side{display:flex;flex-direction:row;align-items:center;gap:8px;width:100%;min-width:0;padding:0;border:0} html.phone .drawer-eyebrow,html.phone .drawer-sub,html.phone .drawer .pk-key,html.phone .drawer .pad-key{display:none} html.phone .drawer-name{flex:1;min-width:0;text-align:left;min-height:40px;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} html.phone .drawer-tools{display:flex;flex:none;gap:4px;margin:0} html.phone .drawer-tools .action{min-height:38px;min-width:38px;padding:0 10px;font-size:13px} html.phone .drawer-keys{flex:none;width:100%;height:132px} html.phone .drawer-keys .pk-note{font-size:13px} html.phone .drawer-keys .pk.black .pk-note{font-size:10px}
+/* note editors: name and Done on top, the notes, then the tools by your thumb */
+html.phone dialog.nd[open]{display:flex;flex-direction:column;gap:0;background:var(--bg);overflow:hidden}
+html.phone .nd-head{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:6px 10px 8px 14px} html.phone .nd-title,html.phone .nd-transport{display:contents} html.phone .nd-title h2{order:1;flex:1 1 40%;min-width:0;max-width:none;font-size:23px} html.phone .nd-head .notes-hist{display:grid !important;place-items:center;order:2;min-width:44px;padding:0;border:0;font-size:22px} html.phone .nd-head #notes-restart{display:none !important} html.phone .nd-head .primary{order:3;min-height:40px}
+html.phone .nd-head .notes-play{order:4;min-height:42px} html.phone .nd-chip{order:5;height:42px;max-width:150px;overflow:hidden} html.phone .nd-chip-group{order:6;margin-left:auto} html.phone .nd-chip-group .action{min-width:36px;min-height:40px;padding:0} html.phone .nd-chip-group .nd-lbl{display:none}
+html.phone .notes-pane{order:2;flex:1;min-height:0;border-radius:0;border-left:0;border-right:0} html.phone .notes-vel-wrap{order:3;flex:none;border-radius:0;border-left:0;border-right:0} html.phone .nv-label{font-size:0} html.phone .nd-foot.notes-inspect{order:4;flex:none;border:0;border-radius:0;background:#1D1D20} html.phone .notes-inspect:has(#ni-b:disabled){display:none} html.phone .ni-field .ni-step{min-width:40px;min-height:40px}
+html.phone .nd-bar{order:5;flex:none;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;border:0;border-top:1px solid var(--line);border-radius:0;gap:8px;padding:8px 10px;background:#131314} html.phone .nd-bar::-webkit-scrollbar{display:none} html.phone .nd-bar>*{flex:none} html.phone .nd-bar .nd-sep{display:none} html.phone .nd-field select{min-width:106px}
+html.phone .nd-menu{position:fixed;left:8px !important;right:8px;top:auto !important;bottom:calc(env(safe-area-inset-bottom,0px) + 70px);width:auto;max-height:60dvh;overflow:auto} html.phone .nd-menu .action{min-height:44px}
+html.phone .channel-body .strip{align-items:stretch;width:100%;padding:0}
+/* note editor, top: undo and redo as icons; Play as a round button, so instrument and length share its row */
+html.phone .nd-head .notes-hist{position:relative;font-size:0 !important} html.phone .nd-head .notes-hist::before{content:"";position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);background:currentColor;-webkit-mask:var(--undo) center/contain no-repeat;mask:var(--undo) center/contain no-repeat} html.phone .nd-head .notes-hist:nth-last-child(2)::before{transform:translate(-50%,-50%) scaleX(-1)}
+html.phone .nd-head .notes-play{position:relative;flex:none;width:44px;min-width:44px;height:44px;padding:0;border-radius:50%;font-size:0} html.phone .nd-head .notes-play::before{content:"";position:absolute;left:calc(50% + 2px);top:50%;transform:translate(-50%,-50%);border-left:13px solid currentColor;border-top:8px solid transparent;border-bottom:8px solid transparent} html.phone .nd-head .notes-play[aria-pressed="true"]::before{left:50%;width:13px;height:13px;border:0;background:currentColor;border-radius:2px}
+html.phone .nd-chip{max-width:132px}
+html.phone .play-view .pads{height:100%}
+@media (max-width:400px){ html.phone .play-barline,html.phone .play-bars .play-bar-label{display:none} }
+@media (max-width:360px){ html.phone{--pad:10px} html.phone .ph-dock #song-home{display:none} html.phone .ph-dock .song-clock{width:38px} html.phone .ph-dock .song-clock small,html.phone .ph-dock #lv-pos small{display:none} html.phone .ph-dock #lv-pos{width:38px} .ph-chip{padding:0 12px;font-size:13.5px} html.phone .play-bars .action{min-width:38px;padding:0} }
+html.phone .lv-empty{padding:26px 0 0;text-align:left;font:400 34px/1.1 var(--serif);color:var(--text)} .ph-start{display:grid;gap:10px;margin-top:18px} .ph-start button{min-height:68px;padding:10px 18px;border:1px solid var(--line-2);border-radius:18px;background:none;color:var(--text);text-align:left;font:600 16px/1.25 var(--sans)} .ph-start small{display:block;margin-top:4px;color:var(--quiet);font:400 13.5px/1.25 var(--sans)}
+
+/* ---- Play: sixteen pads, edge to edge ---- */
+body[data-ph="pads"] .ph-dock{display:none} html.phone:has(body[data-ph="pads"]){--nav-h:calc(60px + env(safe-area-inset-bottom,0px))}
+html.phone .play-view{padding:0 8px 8px !important;gap:6px} html.phone .play-view>.play-bar{display:none}
+html.phone .ph-top #sound-btn{flex:1 1 0;min-width:0;justify-content:flex-start} html.phone .ph-top #sound-btn #sound-name{flex:0 1 auto;min-width:0}
+html.phone .ph-top #loop-main-play,html.phone .ph-top #loop-main-rec{position:relative;flex:none !important;width:44px;min-width:44px;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:50%;background:none;font-size:0;color:var(--text)}
+html.phone .ph-top #loop-main-play::before{content:"";position:absolute;left:calc(50% + 2px);top:50%;transform:translate(-50%,-50%);border-left:14px solid currentColor;border-top:8.5px solid transparent;border-bottom:8.5px solid transparent} html.phone .ph-top #loop-main-play[aria-pressed="true"]::before{left:50%;width:14px;height:14px;border:0;background:var(--accent);border-radius:3px} html.phone .ph-top #loop-main-play:disabled{opacity:.3}
+html.phone .ph-top #loop-main-rec::before{content:"";position:absolute;inset:8px;border:2px solid rgba(243,239,230,.5);border-radius:50%} html.phone .ph-top #loop-main-rec::after{content:"";position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:var(--rec);transition:border-radius .15s}
+html.phone .ph-top #loop-main-rec[aria-pressed="true"]::before{border-color:var(--rec)} html.phone .ph-top #loop-main-rec[aria-pressed="true"]::after{border-radius:4px;animation:phrec 1s ease-in-out infinite alternate} @keyframes phrec{to{opacity:.45}} html.phone .ph-top #loop-main-rec:disabled{opacity:1}
+html.phone .play-tools{align-items:center;gap:8px} html.phone .play-tools .instrument-switch{padding:3px} html.phone .play-tools .instrument-switch button{min-height:36px;padding:0 4px;font-size:14px} html.phone .play-view #tune{min-height:42px;padding:0 13px;font-size:13.5px;white-space:nowrap}
+html.phone .play-tools .oct-shift{flex:none;display:flex;align-items:center;gap:0;margin:0} html.phone .play-tools .oct-shift[hidden]{display:none} html.phone .oct-shift .play-bar-label{display:none} html.phone .oct-shift .rail-btn{width:40px;min-width:40px;height:42px;border:0;background:none;font-size:20px} html.phone .oct-shift #oct-label{min-width:14px;text-align:center;font-size:15px}
+.ph-strip{flex:none;height:4px;opacity:0;transition:opacity .2s} body:has(#loop-main-play[aria-pressed="true"]) .ph-strip{opacity:1} html.phone .ph-strip .play-barline{display:flex;gap:3px;width:100%;height:4px;margin:0} html.phone .ph-strip .play-barline i{flex:1;width:auto;height:4px;border-radius:2px}
+html.phone .play-view .pads{gap:7px} html.phone .ph-lent.bars .play-bars{display:flex;gap:8px;width:100%} html.phone .ph-lent.bars .play-bar-label{display:none} html.phone .ph-lent.bars .action{flex:1}
+@media (max-width:360px){ html.phone .play-view #tune{display:none} html.phone .play-tools .instrument-switch button{font-size:13px} }
+@media (orientation:landscape) and (max-height:500px){ html.phone body[data-ph="pads"] .ph-top{grid-column:2/-1} html.phone .play-view{display:flex !important} html.phone .play-view[hidden]{display:none !important} html.phone .play-view .pads{grid-auto-rows:1fr} }
+html.phone .play-view .pad[data-long="true"] .pad-label{font-size:11.5px;padding-right:8px}
+html.phone .ph-top #loop-main-rec::before{left:8px;top:8px;right:8px;bottom:8px;width:auto;height:auto;margin:0;background:none;transform:none;box-shadow:none;animation:none}
+/* drum names stay whole, and there's no keyboard to show letters for */
+html.phone .pad .pad-key,html.phone .play-piano-wrap{display:none} html.phone .pad .pad-main{padding-right:0} html.phone .pad .pad-label{hyphens:none;-webkit-hyphens:none;overflow-wrap:normal;word-break:normal;font-size:clamp(13px,3.7vw,16px);padding-right:10px} html.phone .play-view .pad[data-long="true"] .pad-label{font-size:clamp(10.5px,2.85vw,13px)}

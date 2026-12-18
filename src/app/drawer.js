@@ -79,7 +79,7 @@ export function initDrawer() {
   }
 
   function render() {
-    const s = app.currentSound(), fam = app.familyOf(s), key = s.id + '|' + app.role + '|' + app.octave + '|' + app.key + '|' + app.scale + '|' + stay;
+    const s = app.currentSound(), fam = app.familyOf(s), key = s.id + '|' + app.role + '|' + app.octave + '|' + app.key + '|' + app.scale + '|' + stay + '|' + document.documentElement.classList.contains('phone');
     name.textContent = s.name;
     sub.textContent = fam === 'drums' ? 'Drum kit · click a pad' : (fam === 'bass' ? 'Bass' : 'Keys') + ' · octave ' + (app.octave + 1) + ' · click the keys'; // shown like the note names (middle C = C4)
     document.querySelectorAll('#drawer [data-fam]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.fam === fam)));
@@ -91,7 +91,7 @@ export function initDrawer() {
       box.replaceChildren(...labels.map((l, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'dpad'; b.dataset.n = i; b.textContent = l; b.setAttribute('aria-label', 'Play ' + l); bind(b, i); return b; }));
       return;
     }
-    piano(box, 'drawer-keys piano', 25);
+    piano(box, 'drawer-keys piano', document.documentElement.classList.contains('phone') ? 13 : 25); // a phone gets one octave, with keys wide enough for a finger
   }
   // a two-octave piano: white keys in a row, black keys laid over them, each showing the computer key that plays it
   function piano(container, cls, count) {
@@ -122,7 +122,7 @@ export function initDrawer() {
   // Play's big piano, for Keys and Bass
   let playFor = '';
   function renderPlay() {
-    const s = app.currentSound(), key = s.id + '|' + app.role + '|' + app.octave + '|' + app.key + '|' + app.scale + '|' + stay;
+    const s = app.currentSound(), key = s.id + '|' + app.role + '|' + app.octave + '|' + app.key + '|' + app.scale + '|' + stay + '|' + document.documentElement.classList.contains('phone');
     if (app.role === 'drums' || key === playFor) return;
     playFor = key; piano($('play-piano'), 'play-piano', 30); // C to the F two and a half octaves up: everything the keys reach
   }

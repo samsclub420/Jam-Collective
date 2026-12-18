@@ -16,6 +16,12 @@
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <title>Practice · Collective Jam</title>
+<script>
+// Phones get the phone layout from the first moment, also held sideways (big ones are wider than a small laptop window)
+(function () { var m = document.querySelector('meta[name=viewport]'), base = m.content, touch = matchMedia('(pointer:coarse)').matches;
+  function fit() { var wide = touch && Math.min(screen.width, screen.height) < 500 && Math.max(screen.width, screen.height) > 899 && matchMedia('(orientation:landscape)').matches; m.content = wide ? base.replace('width=device-width', 'width=880').replace(/(initial|minimum|maximum)-scale=1/g, '') : base; }
+  fit(); addEventListener('orientationchange', function () { setTimeout(fit, 60); }); if (matchMedia('(max-width:899px)').matches) document.documentElement.classList.add('phone'); })();
+</script>
 <script type="module" src="/src/main.js"></script>
 </head>
 <body class="stage" data-instrument="drums">
