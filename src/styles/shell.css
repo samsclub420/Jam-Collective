@@ -2217,3 +2217,5 @@ body.snd-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none} bod
 .shr-at{flex:none;min-width:50px;min-height:30px;border:1px solid var(--line-2);border-radius:999px;background:none;color:var(--accent);font:600 12.5px/1 var(--sans);cursor:pointer} .shr-c .tk-x{min-height:30px;min-width:30px;padding:0}
 @media (max-width:899px){ .share-dialog input:not([type="checkbox"]){font-size:16px} .shr-url{flex-wrap:wrap} .shr-url input{flex:1 1 100%} }
 @media (max-width:899px){ .song-head>*{order:2} .song-head .song-title{order:0;flex:1 1 calc(100% - 92px)} .song-head #song-share{order:1;flex:0 0 auto} }
+
+.lv-playhead{left:0;will-change:transform}

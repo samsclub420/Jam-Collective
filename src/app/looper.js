@@ -94,7 +94,7 @@ export function initLooper() {
     function goTo(state) {
       replaying = true;
       for (const l of layers) stopAudio(l);
-      Engine.panic('loop-notes');
+      Engine.panic('loop-notes'); queued.clear(); changed = true;
       bars = state.bars; recBars = state.recBars || state.bars; quant = state.quant; audioBpm = state.audioBpm;
       if ('saved' in state) saved = state.saved;
       layers = state.layers.map(c => {
@@ -150,6 +150,7 @@ export function initLooper() {
     const audible = l => (audition != null ? l.id === audition || (!auditionOnly && normal(l)) : normal(l));
 
     function clickAt(t, accent) {
+      if (t < ctx().currentTime - 0.03) return; // its moment has passed
       const c = ctx(), o = c.createOscillator(), g = c.createGain();
       o.frequency.value = accent ? 1510 : 1030;
       g.gain.setValueAtTime(0.0001, t);
@@ -159,12 +160,15 @@ export function initLooper() {
       o.onended = () => { o.disconnect(); g.disconnect(); };
       o.start(t); o.stop(t + 0.035);
     }
+    const shown = new Map(); // channel → the pads and keys waiting to light up (and to be sent to a partner)
     function fire(e, at, g = 1, ch) {
-      const c = ctx(), t = Math.max(at, c.currentTime);
-      if (e.r === 'drums') Engine.drumAt(e.k, e.n, e.v || 105, t, g, ch);
-      else Engine.synthAt(e.k, e.n, e.v || 105, t, Math.max(0.05, (e.d ?? 0.5) * period), g, ch);
-      const dur = (e.d ?? 0.5) * period;
-      setTimeout(() => {
+      const c = ctx(), t = Math.max(at, c.currentTime), dur = (e.d ?? 0.5) * period;
+      if (e.r === 'drums') Engine.drumAt(e.k, e.n, e.v || 105, at, g, ch);
+      else Engine.synthAt(e.k, e.n, e.v || 105, at, Math.max(0.05, dur), g, ch);
+      if (t - at > 0.2) return; // long past: nothing to light up
+      const mine = { t, id: 0 }; if (!shown.has(ch)) shown.set(ch, new Set()); shown.get(ch).add(mine);
+      mine.id = setTimeout(() => {
+        shown.get(ch)?.delete(mine);
         if (state === 'stopped' || app.partner?.shared?.()) { if (state !== 'stopped' && e.r === app.role) { const i = e.r === 'drums' ? e.n : app.notes.indexOf(e.n); app.flashNote?.(e.n, e.r === 'synth' ? dur : 0.12); if (i >= 0) app.flash(i, 'loop', e.r === 'synth' ? dur : 0); } return; }
         // Your partner hears the loop as it plays here.
         const note = e.r === 'drums' ? 36 + e.n : e.n;
@@ -177,9 +181,9 @@ export function initLooper() {
       }, (t - c.currentTime) * 1000);
     }
     // Schedule one track's notes from now up to where the scheduler has already reached (after an edit or a solo switch)
-    function refill(l) {
+    function refill(l, at) { // at: from this moment (audio clock); else from now
       const c = ctx(); if (!c || state === 'stopped' || !audible(l)) return;
-      const from = Math.max(0, (c.currentTime + 0.005 - origin) / period), to = cursor, L = span(), B = base();
+      const from = Math.max(0, ((at ?? c.currentTime + 0.005) - origin) / period), to = cursor, L = span(), B = base();
       if (to <= from) return;
       const T = lenOf(l);
       for (let cyc = Math.floor(from / L); cyc * L < to; cyc++) for (let o = 0; o < len() - 1e-6; o += T) for (const e of l.events) {
@@ -189,7 +193,20 @@ export function initLooper() {
         if (abs >= from && abs < to) fire(e, origin + abs * period, volOf(l), chOf(l));
       }
     }
-    // Lookahead scheduler: 25 ms timer, 100 ms window, all times on the audio clock.
+    /* Changes while it plays: notes are lined up a third of a second ahead, so a busy moment on screen never reaches the
+     * sound. When a track changes (added, edited, muted, removed) only that track's queued notes are swapped. */
+    const AHEAD = 0.35;
+    let queued = new Map(), changed = false; // queued: track id → what it was playing when it was last lined up
+    const lineOf = l => [audible(l), volOf(l), lenOf(l), len(), JSON.stringify(l.events)].join('|');
+    function lineUp() {
+      changed = false; const c = ctx(), T = c.currentTime + 0.03, next = new Map(layers.filter(l => l.kind !== 'audio').map(l => [l.id, lineOf(l)]));
+      const drop = id => { const ch = 'L' + id; Engine.cut(new Set([ch]), T); for (const x of shown.get(ch) || []) if (x.t > T) { clearTimeout(x.id); shown.get(ch).delete(x); } };
+      for (const id of queued.keys()) if (!next.has(id)) drop(id);
+      for (const l of layers) if (l.kind !== 'audio') { const was = queued.get(l.id); if (was === next.get(l.id)) continue; if (was !== undefined) drop(l.id); refill(l, was !== undefined ? T : c.currentTime - 0.05); }
+      queued = next;
+    }
+    document.addEventListener('visibilitychange', () => { if (state !== 'stopped') tick(); }); // hidden: line up further ahead at once, before the browser slows the timer
+    // Lookahead scheduler: 25 ms timer, all times on the audio clock.
     function tick() {
       const c = ctx();
       if (!c || c.state !== 'running') return;
@@ -213,9 +230,10 @@ export function initLooper() {
         $('room-notice').textContent = 'Take done: ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Press Record for another.';
       }
       if (arec && c.currentTime >= arec.end + arec.lat + arec.tail + 0.06) { try { finishAudio(); } catch (e) { console.warn('Take:', e); arec = null; $('room-notice').textContent = 'That take didn’t work. Try again.'; update(); } } // never stops the loop's timing
-      const end = (c.currentTime + 0.1 - origin) / period;
+      if (changed) lineUp();
+      const end = (c.currentTime + (document.hidden ? 1.6 : AHEAD) - origin) / period;
       if (end <= cursor) return;
-      if (end - cursor > 2 && cursor >= 0) cursor = Math.floor(end - 0.1 / period); // fell behind (the tab slept): skip what was missed, don't play it all at once
+      if (cursor >= 0 && (c.currentTime - origin) / period - cursor > 2) cursor = Math.floor((c.currentTime - origin) / period); // the tab slept: skip what was missed
       const L = span(), B = base();
       if (!range) for (let k = Math.ceil(cursor); k < end; k++) {
         const at = origin + k * period;
@@ -318,6 +336,7 @@ export function initLooper() {
       cursor = countIn ? -4 : from;
       syncAt = Date.now() + (origin - c.currentTime) * 1000;
       if (!remoteTransport) app.partner?.loopGo?.(syncAt); // in a room: both loops start on the same beat
+      queued = new Map(layers.filter(l => l.kind !== 'audio').map(l => [l.id, lineOf(l)])); changed = false;
       timer = setInterval(tick, 25); tick();
       if (!raf) raf = requestAnimationFrame(draw);
       return true;
@@ -357,6 +376,8 @@ export function initLooper() {
       take = []; held.clear(); firstTake = true; overdub = false;
       if (run(true)) { state = 'count'; $('room-notice').textContent = ''; update(); tellCount(origin); }
     }
+    // A count-in that starts right away: its first clicks fall where notes are already lined up, so they're added here
+    function countNow(start) { if (clickOn) return; const c = ctx(); for (let k = 4; k > 0; k--) { const at = start - k * period; if (at >= c.currentTime - 0.03 && at < origin + cursor * period - 1e-6) clickAt(at, k === 4); } }
     function overdubToggle() {
       if (range) { range = null; if (state === 'play') { halt(); run(false); } } // recording always uses the whole loop
       if (!layers.length && state === 'stopped') return record();
@@ -366,7 +387,7 @@ export function initLooper() {
         else { // count in on the metronome: the take starts on the next bar's 1 that's at least 4 beats away
           const c = ctx(), nowBeat = (c.currentTime - origin) / period;
           // the take starts where the loop starts (its bar 1), with a full 4-beat count-in before it
-          const L = len(); odAt = origin + (Math.ceil((nowBeat + 4 - 0.05) / L) * L) * period; tellCount(odAt);
+          const L = len(); odAt = origin + (Math.ceil((nowBeat + 4 - 0.05) / L) * L) * period; countNow(odAt); tellCount(odAt);
         }
         update();
       } else if (state === 'stopped') {
@@ -430,6 +451,7 @@ export function initLooper() {
 
     const recBusy = () => Boolean(arec) || overdub || odAt !== null || state === 'record' || (state === 'count' && firstTake);
     function update() {
+      changed = true; // (lined up again at the next tick, if it plays)
       if (heldShared && !recBusy()) { const x = heldShared; heldShared = null; setTimeout(() => app.looper.applyShared(x), 0); }
       const has = layers.length > 0, running = state !== 'stopped';
       app.metro?.paint?.(); // the Metronome button shows the loop's click while it plays
@@ -750,7 +772,7 @@ export function initLooper() {
       box.replaceChildren(...out);
       requestAnimationFrame(paintAll);
     }
-    function paintAll() { paintRuler(); for (const { cv, paint } of lanes) paint(cv); drawView(); }
+    function paintAll() { viewGeo = null; paintRuler(); for (const { cv, paint } of lanes) paint(cv); drawView(); }
     function paintRecLane(cv) {
       const c = prep(cv); if (!c) return; const { g, w, h } = c, L = take || arec ? takeLen() : len();
       grid(g, w, h, L);
@@ -768,6 +790,7 @@ export function initLooper() {
         }
       }
     }
+    let posKey = '', viewGeo = null; const setPos = (n, h) => { if (h !== posKey) { posKey = h; n.innerHTML = h; } };
     // Moves every frame while the loop runs: playhead, position readout, the recording lane.
     function drawView() {
       if (!app.View.is('looper')) return;
@@ -775,23 +798,21 @@ export function initLooper() {
       if (!running || !c) {
         const ruler = $('lv-ruler'); // stopped: the play line sits where Play will start (follows the mouse over the timeline)
         const at = mkCursor ?? (range ? range.a : null);
-        ph.hidden = at === null || !ruler.clientWidth; ph.classList.toggle('idle', true);
-        if (!ph.hidden) ph.style.left = (ruler.offsetLeft + at / len() * ruler.clientWidth) + 'px';
+        viewGeo = null; ph.hidden = at === null || !ruler.clientWidth; ph.classList.toggle('idle', true);
+        if (!ph.hidden) ph.style.transform = 'translateX(' + (ruler.offsetLeft + at / len() * ruler.clientWidth) + 'px)';
         pos.dataset.rec = '0';
-        pos.innerHTML = layers.length ? '1.1<small>Stopped</small>' : '—<small>Empty</small>';
+        posKey = ''; pos.innerHTML = layers.length ? '1.1<small>Stopped</small>' : '—<small>Empty</small>';
         return;
       }
       const beat = (c.currentTime - origin) / period, rec = state === 'record' || overdub || (arec && arec.live) || (state === 'count' && firstTake);
       ph.classList.toggle('idle', false);
       pos.dataset.rec = rec ? '1' : '0';
-      if (beat < 0) { ph.hidden = true; pos.innerHTML = 'Count ' + Math.min(4, Math.ceil(-beat)) + '<small>Get ready</small>'; return; }
+      if (beat < 0) { ph.hidden = true; setPos(pos, 'Count ' + Math.min(4, Math.ceil(-beat)) + '<small>Get ready</small>'); return; }
       const L = len(), p = loopBeat(beat);
-      pos.innerHTML = (Math.floor(p / 4) + 1) + '.' + (Math.floor(p % 4) + 1) + '<small>' + (arec ? (arec.live ? 'Recording audio' : 'Audio at next bar 1') : rec ? 'Recording' : 'Playing') + '</small>';
-      const ruler = $('lv-ruler'), wrap = $('lv-wrap');
-      if (ruler.clientWidth) {
-        ph.hidden = false;
-        ph.style.left = (ruler.offsetLeft + p / L * ruler.clientWidth) + 'px';
-      }
+      setPos(pos, (Math.floor(p / 4) + 1) + '.' + (Math.floor(p % 4) + 1) + '<small>' + (arec ? (arec.live ? 'Recording audio' : 'Audio at next bar 1') : rec ? 'Recording' : 'Playing') + '</small>');
+      // where the ruler is: measured now and then, not 60 times a second (measuring makes the whole page lay itself out)
+      const t = performance.now(); if (!viewGeo || t - viewGeo.t > 500) { const ruler = $('lv-ruler'); viewGeo = { t, x: ruler.offsetLeft, w: ruler.clientWidth }; }
+      if (viewGeo.w) { if (ph.hidden) ph.hidden = false; ph.style.transform = 'translateX(' + (viewGeo.x + p / L * viewGeo.w).toFixed(2) + 'px)'; }
       if (recLane) paintRecLane(recLane);
     }
     if (window.ResizeObserver) new ResizeObserver(() => { if (app.View.is('looper')) paintAll(); }).observe($('lv-timeline'));
@@ -823,6 +844,8 @@ export function initLooper() {
     }
     function startAudio(l, t) {
       const c = ctx(); if (!c || !l.pcm) return null;
+      const tempo = loopTempo(), own = l.bpm > 0 ? l.bpm : tempo; // recorded at another tempo: fitted beside the page first, then it joins in at the right spot
+      if (Math.abs(own / tempo - 1) >= 0.002 && !(l.fit && l.fit.tempo === tempo && l.fit.pcm === l.pcm)) { refit(l); return null; }
       const buf = bufOfLayer(l);
       const T = lenOf(l), pos = loopBeat((t - origin) / period), offset = Math.max(0, (pos % T) * period); // a shorter take repeats
       strip(l);
@@ -874,6 +897,7 @@ export function initLooper() {
         tail: Math.min(0.5, takeLen() * period / 2) }; // notes still ringing at the end carry over into bar 1
       $('room-notice').textContent = sing ? 'Sing after the 4-beat count-in: up to ' + recBars + (recBars === 1 ? ' bar' : ' bars') + '. Tap ♪ again to finish early. Headphones help: then the mic only hears you.'
         : 'Recording from ' + (Input.label() || 'your input') + (Input.amp() && Input.ampRec() ? ' through the amp' : '') + '. Change it in Input setup.';
+      if (state !== 'count') countNow(start);
       Input.capture(true);
       if (!sing) tellCount(start);
       update();
@@ -1411,6 +1435,7 @@ export function initLooper() {
           origin = c.currentTime + (at - Date.now()) / 1000; syncAt = at;
           cursor = Math.max(-4, Math.floor((c.currentTime - origin) / period));
           state = 'play'; overdub = false; firstTake = false; take = null;
+          queued = new Map(layers.filter(l => l.kind !== 'audio').map(l => [l.id, lineOf(l)])); changed = false;
           timer = setInterval(tick, 25); tick();
           if (!raf) raf = requestAnimationFrame(draw);
           update();

@@ -606,14 +606,19 @@ export const Engine = (() => {
     if (v) release(v, v.release, v.born + 0.022);
   }
   // Looper playback: voices scheduled ahead on the audio clock, released on schedule too.
+  // When the page was held up, notes can arrive after their moment. Playing them all at once is a burst of noise, so a
+  // late hit is let go; a long note comes in for what's left of it; a recording picks up at the place it should be.
+  const LATE = 0.06, lateBy = at => (offline ? 0 : ctx.currentTime - at);
   function drumAt(kit, pad, velocity, at, gain = 1, ch) {
     if (!ctx || (ctx.state !== 'running' && !offline) || !(pad >= 0 && pad < 16)) return;
+    if (lateBy(at) > LATE) return;
     if (pad === 4) for (const v of voices) if (v.bank === drumBank && v.note === 5 && v.born < at) release(v, 0.025, at);
     const v = newVoice(pad, velocity, drumBank, at, inputOf(ch)); v.loop = true; v.ch = ch; v.gate.gain.value *= fader(gain);
     (KITS[kit] || acoustic)(v, pad);
   }
   function synthAt(preset, note, velocity, at, dur, gain = 1, ch) {
     if (!ctx || (ctx.state !== 'running' && !offline) || !Number.isInteger(note) || note < 0 || note > 127) return;
+    const late = lateBy(at); if (late > LATE) { if (dur - late < 0.4) return; dur -= late; at += late; }
     const v = newVoice(note, velocity, loopBank, at, inputOf(ch)); v.loop = true; v.ch = ch; v.release = 0.065; v.gate.gain.value *= fader(gain);
     synthVoice(preset, note, v); // a sampled voice sets its own release
     const sh = ch != null && strips.get(ch)?.m; // the track's Attack and Release knobs
@@ -625,6 +630,7 @@ export const Engine = (() => {
   // loop = true: one source that wraps around by itself on the audio clock, so bar 1 never has a gap.
   function bufferAt(buffer, at, offset = 0, remote = false, loop = false, gain = 1, ch, ls = 0, le = 0) {
     if (!ctx || (ctx.state !== 'running' && !offline)) return null;
+    const late = lateBy(at); if (late > 0.004) { offset += late + 0.004; at += late + 0.004; }
     if (loop) offset = ((offset % buffer.duration) + buffer.duration) % buffer.duration;
     else if (offset >= buffer.duration) return null;
     const v = newVoice(-1, 127, remote ? remoteBank : loopBank, at, inputOf(ch)); v.loop = !remote; v.keep = true; v.scale = TAKE_LEVEL; v.gate.gain.value = fader(gain) * TAKE_LEVEL;

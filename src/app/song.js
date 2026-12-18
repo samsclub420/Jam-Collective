@@ -5,11 +5,12 @@ import { Engine } from '../audio/engine.js';
 import { Input } from '../audio/input.js';
 import { AudioStore } from '../audio/audio-store.js';
 import { LoopLibrary, newId } from '../audio/loop-library.js';
-import { process as pitchProcess, transposePair, detect as pitchDetect, PITCH_HOP } from '../audio/pitch.js';
+import { detect as pitchDetect, PITCH_HOP } from '../audio/pitch.js';
 import { makeAmp, AMP_PRESETS, AMP_KNOBS } from '../audio/amp.js';
 import { levelTake } from '../audio/level.js';
 import { stretchPairAsync } from '../audio/stretch.js';
-import { findTempo, findTempoFromNotes } from '../audio/tempo.js';
+import { findTempoFromNotes } from '../audio/tempo.js';
+import { pitchAsync, transposeAsync, findTempoAsync } from '../audio/heavy.js';
 import { readMidi } from '../audio/midi-file.js';
 import { detect as hzOf } from './record.js';
 import { app } from './app.js';
@@ -717,7 +718,7 @@ export function initSong() {
       let res = null;
       if (isAudio()) { // heard in the original: its real tempo, then what that plays at now
         const pcm = pcms.get(r.src || r.aid); if (!pcm) return;
-        res = findTempo(pcm, r.sr, playOf(r)); if (res) res.bpm /= fitOf(r);
+        res = await findTempoAsync(pcm, r.sr, playOf(r)); if (res) res.bpm /= fitOf(r);
       } else res = findTempoFromNotes(notesHits(r), soundsAt(r)); // heard as it plays now
       setFound(r, res ? res.bpm : 0, res ? res.sure : 0);
     });
@@ -875,7 +876,7 @@ export function initSong() {
       const key = r.src + '|' + (r.semi || 0) + '|' + JSON.stringify(tune) + '|' + JSON.stringify(fix) + '|' + JSON.stringify(edits) + '|' + JSON.stringify(amp) + '|' + (fit ? f : 1);
       if (tuneCache.has(key) && pcms.has(tuneCache.get(key))) { r.aid = tuneCache.get(key); return; }
       let out = src, side = !tune && !fix && !edits.length && !amp ? pcms.get(sideId(r.src)) || null : null; // (tuning and the amp work on one voice: mono)
-      if (side && r.semi) [out, side] = transposePair(src, side, r.sr, r.semi); else if (r.semi || tune || fix || edits.length) out = pitchProcess(src, r.sr, { semi: r.semi || 0, tune, fix, edits });
+      if (side && r.semi) [out, side] = await transposeAsync(src, side, r.sr, r.semi); else if (r.semi || tune || fix || edits.length) out = await pitchAsync(src, r.sr, { semi: r.semi || 0, tune, fix, edits });
       if (amp) out = await ampRender(out, r.sr, amp);
       if (fit) [out, side] = await stretchPairAsync(out, side, r.sr, f); // played at the song's tempo, same pitch (in the background: nothing stutters)
       const aid = newAid(); keepAudio(aid, out, side); tuneCache.set(key, aid); peakCache.delete(aid);
@@ -2220,7 +2221,7 @@ export function initSong() {
             if (r.muted) continue;
             let res = null;
             if (r.events) { if (r.events.length) res = findTempoFromNotes(notesHits(r), soundsAt(r)); }
-            else { const pcm = pcms.get(r.src || r.aid); if (pcm) res = findTempo(pcm, r.sr, playOf(r)); }
+            else { const pcm = pcms.get(r.src || r.aid); if (pcm) res = await findTempoAsync(pcm, r.sr, playOf(r)); }
             await new Promise(x => setTimeout(x, 0));
             if (!res || res.sure < 0.3) { unsure++; continue; }
             let now; // the tempo it sounds at now
@@ -2351,7 +2352,7 @@ export function initSong() {
         const pcm = new Float32Array(buf.length); for (let ch = 0; ch < buf.numberOfChannels; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < d.length; i++) pcm[i] += d[i] / buf.numberOfChannels; }
         let side = null; if (buf.numberOfChannels > 1) { const a = buf.getChannelData(0), b = buf.getChannelData(1); let e = 0; side = new Float32Array(buf.length); for (let i = 0; i < side.length; i++) { side[i] = (a[i] - b[i]) / 2; e = Math.max(e, Math.abs(side[i])); } if (e < 0.002) side = null; } // really stereo? keep it that way
         const aid = newAid(); keepAudio(aid, pcm, side);
-        const beat = findTempo(pcm, buf.sampleRate, song.bpm), sure = beat && beat.sure >= 0.45, empty = !song.tracks.some(t => t.regions.length);
+        const beat = await findTempoAsync(pcm, buf.sampleRate, song.bpm), sure = beat && beat.sure >= 0.45, empty = !song.tracks.some(t => t.regions.length);
         let bpm = song.bpm;
         if (sure && empty && !made) { song.bpm = Math.round(beat.bpm); bpm = song.bpm; note = ' The song is now ' + song.bpm + ' BPM, the file’s tempo.'; }
         else if (sure && Math.abs(beat.bpm - song.bpm) > 0.7) { bpm = beat.bpm; note = ' Fitted from ' + Math.round(beat.bpm) + ' to the song’s ' + song.bpm + ' BPM (Mix → Speed to change it).'; }
@@ -2645,6 +2646,7 @@ export function initSong() {
       if (play.size) schedule(from, Math.min(cursor, lim), origin, from, lim, play);
     }
     function clickAt(t, accent) {
+      if (t < Engine.ctx().currentTime - 0.03) return; // its moment has passed
       const c = Engine.ctx(), o = c.createOscillator(), g = c.createGain();
       o.frequency.value = accent ? 1510 : 1030;
       g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(accent ? 0.3 : 0.22, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.033);
@@ -2673,7 +2675,7 @@ export function initSong() {
     let lapped = 0; // once a loop section has come round: its length (seconds). The next pass is lined up a moment early.
     // How far ahead the next notes are lined up. Further than a busy moment on screen can last, so it never reaches the
     // sound; further still while the tab is hidden (browsers slow its timers down).
-    const ahead = () => (rec ? 0.12 : document.hidden ? 1.6 : cycle ? 0.2 : 0.35);
+    const ahead = () => (rec ? (rec.loop ? 0.12 : 0.3) : document.hidden ? 1.6 : cycle ? 0.3 : 0.4);
     document.addEventListener('visibilitychange', () => { if (playing) tick(); });
     function tick() {
       const c = Engine.ctx(); if (!c || c.state !== 'running') return;
