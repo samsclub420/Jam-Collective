@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0C0C0D">
+<meta property="og:title" content="Someone shared a song with you">
+<meta property="og:description" content="Press play to listen. Made with Collective Jam.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<title>Listen · Collective Jam</title>
+<script type="module" src="/src/listen.js"></script>
+</head>
+<body>
+<main>
+  <p id="msg" role="status">Opening the song…</p>
+  <article id="song" hidden>
+    <header><h1 id="title"></h1><p id="artist"></p></header>
+    <div class="player">
+      <button type="button" id="play" aria-label="Play"><i></i></button>
+      <div class="track"><canvas id="wave" tabindex="0" role="slider" aria-label="Place in the song" aria-valuemin="0"></canvas><div class="pins" id="pins"></div><div class="times"><span id="now">0:00</span><span id="len"></span></div></div>
+    </div>
+    <p id="near" class="near" aria-live="polite"></p>
+    <section id="talk" hidden>
+      <form id="form">
+        <textarea id="body" maxlength="500" rows="2" placeholder="What do you think of this part?" aria-label="Your comment"></textarea>
+        <div class="row"><input id="name" maxlength="40" placeholder="Your name" aria-label="Your name" autocomplete="name"><button type="submit" id="send">Comment at 0:00</button></div>
+        <p id="said" role="status"></p>
+      </form>
+      <div id="list"></div>
+    </section>
+  </article>
+</main>
+<footer>Made with <a href="/">Collective Jam</a></footer>
+<audio id="audio" preload="metadata"></audio>
+</body>
+</html>

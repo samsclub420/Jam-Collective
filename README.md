@@ -107,6 +107,15 @@ Setup, once per Supabase project:
 To test sync without Supabase in `npm run dev`, point the app at a local stand-in:
 `localStorage['cj-dev-supabase-url'] = 'http://localhost:54321'` (dev builds only).
 
+## Share links
+
+Song → Share uploads a finished mix and makes a link (`/listen#<id>`) where anyone can play it and leave comments at a
+moment of the song. The page is `listen.html` + `src/listen.js`. Links live in `shares`, comments in `share_comments`, and
+the audio in the `shared-songs` bucket. Visitors can't read the tables: they only have the functions `shared_song()` and
+`add_share_comment()`. Turning a link off deletes its audio and comments.
+
+Setup, once per Supabase project: SQL Editor → New query → paste `supabase/migrations/20261217200000_share_links.sql` → Run.
+
 ## Sounds
 
 Sampled instruments come in packs: `public/packs/<id>/pack.json` lists the recorded notes (MIDI note and file),

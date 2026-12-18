@@ -203,6 +203,7 @@
         <button type="button" id="song-versions" class="action" title="Save the song as it is now, and go back to earlier versions">Versions</button>
         <button type="button" id="song-new" class="action">New song</button>
         <button type="button" id="song-export" class="action">Export…</button>
+        <button type="button" id="song-share" class="action" title="A link where anyone can hear this song and leave comments">Share</button>
       </div>
 
       <div class="song-deck" id="song-deck">
@@ -529,6 +530,24 @@
     <div class="stk-row"><span>What it is</span><div class="rec-kinds" id="stk-kinds" role="group" aria-label="What you're recording"></div></div>
     <div class="form-actions"><button type="button" class="action" id="stk-back">Back</button><button type="button" class="action primary" id="stk-add">Add track</button></div>
   </div>
+</dialog>
+<dialog id="share-dialog" class="share-dialog" aria-labelledby="shr-h">
+  <div class="dialog-title"><h2 id="shr-h">Share this song</h2><button type="button" class="close" aria-label="Close">×</button></div>
+  <p class="note-small">A page where anyone with the link can listen. They can’t see your tracks or change anything.</p>
+  <div id="shr-out"><p>Sign in first, so the link is yours to update or turn off.</p><button type="button" id="shr-signin" class="action primary">Sign in</button></div>
+  <form id="shr-form" class="shr-form">
+    <label>Title<input id="shr-title" maxlength="80" autocomplete="off"></label>
+    <label>By<input id="shr-artist" maxlength="60" placeholder="Your name or band (optional)" autocomplete="off"></label>
+    <label class="shr-check"><input type="checkbox" id="shr-allow" checked> Listeners can leave comments</label>
+    <button type="submit" hidden></button>
+  </form>
+  <div id="shr-live" hidden>
+    <div class="shr-url"><input id="shr-url" readonly aria-label="Link"><button type="button" id="shr-copy" class="action primary">Copy link</button><a id="shr-open" class="action" target="_blank" rel="noopener">Open</a></div>
+    <p class="note-small" id="shr-when"></p>
+    <div id="shr-comments" class="shr-comments"></div>
+  </div>
+  <p id="shr-status" class="lib-status" role="status"></p>
+  <div class="form-actions"><button type="button" id="shr-off" class="action" hidden>Turn off link</button><button type="button" id="shr-go" class="action primary">Make the link</button></div>
 </dialog>
 <dialog id="versions-dialog" class="versions-dialog" aria-labelledby="ver-title">
   <div class="dialog-title"><h2 id="ver-title">Versions</h2><button type="button" class="close" aria-label="Close">×</button></div>

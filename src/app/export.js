@@ -122,6 +122,14 @@ export function initExport() {
     return 'downloaded';
   }
 
+  // The whole song, mixed and mastered the way Export is set, for a share link
+  app.mixdown = async say => {
+    app.song.stop(); if (app.looper.state() !== 'stopped') app.looper.togglePlay();
+    await Engine.unlock(); Engine.prepare(); await app.song.prepare();
+    let buf = await Engine.render(0.05 + app.song.length() + TAIL, () => app.song.renderAll(0.05));
+    if (preset !== 'none') { say?.('Mastering (' + MASTER_PRESETS[preset].name + ')…'); await new Promise(x => setTimeout(x, 20)); buf = (await master(buf, preset, amount)).buf; }
+    return buf;
+  };
   async function run() {
     if (busy) return;
     busy = true; go.disabled = true; status.dataset.err = '0';

@@ -1,0 +1,22 @@
+:root{color-scheme:dark;--bg:#0C0C0D;--text:#F3EFE6;--quiet:#9A958B;--line:rgba(243,239,230,.12);--accent:#D9BC8C;--sans:"Inter",-apple-system,BlinkMacSystemFont,Arial,sans-serif;font:16px/1.45 var(--sans)}
+*{box-sizing:border-box} [hidden]{display:none !important}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--text)}
+main{flex:1;width:min(680px,100%);margin:0 auto;padding:max(9vh,36px) 22px 40px}
+h1{margin:0;font:400 clamp(36px,8vw,58px)/1.04 "Instrument Serif",Georgia,serif;overflow-wrap:anywhere} #artist{margin:8px 0 0;color:var(--quiet);font-size:17px}
+#msg{margin:18vh 0 0;text-align:center;color:var(--quiet)}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent} button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.player{display:flex;align-items:center;gap:18px;margin:36px 0 0}
+#play{flex:none;width:68px;height:68px;border:0;border-radius:50%;background:var(--text);color:var(--bg);display:grid;place-items:center}
+#play i{width:0;height:0;margin-left:5px;border-left:19px solid;border-top:12px solid transparent;border-bottom:12px solid transparent} #play[data-on="true"] i{width:18px;height:22px;margin:0;border:solid;border-width:0 6px}
+.track{position:relative;flex:1;min-width:0} #wave{display:block;width:100%;height:72px;cursor:pointer;touch-action:pan-y;border-radius:6px}
+.pins{position:absolute;left:0;right:0;top:72px;height:0} .pins button{position:absolute;top:1px;width:22px;height:22px;margin-left:-11px;padding:0;border:0;background:none} .pins button::after{content:"";display:block;width:8px;height:8px;margin:auto;border-radius:50%;background:var(--accent)}
+.times{display:flex;justify-content:space-between;margin-top:24px;color:var(--quiet);font-size:13px;font-variant-numeric:tabular-nums}
+.near{min-height:24px;margin:10px 0 0;color:var(--accent);overflow-wrap:anywhere}
+section{margin-top:26px;border-top:1px solid var(--line);padding-top:22px}
+textarea,input{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#151516;color:var(--text);font:inherit;resize:vertical;outline-offset:0} textarea:focus,input:focus{outline:none;border-color:var(--accent)}
+.row{display:flex;gap:8px;margin-top:8px} .row input{flex:1;min-width:0} #send{flex:none;padding:0 20px;min-height:48px;border:0;border-radius:999px;background:var(--accent);color:#17120a;font-weight:600;white-space:nowrap}
+#said{min-height:20px;margin:8px 0 0;color:var(--quiet);font-size:14px}
+.c{display:flex;gap:14px;padding:14px 0;border-top:1px solid var(--line)} .c:first-child{border-top:0} .c>button{flex:none;align-self:flex-start;min-width:54px;min-height:34px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--accent);font-size:13.5px;font-variant-numeric:tabular-nums} .c div{min-width:0} .c b{font-size:14.5px} .c p{margin:3px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+footer{padding:20px;text-align:center;color:var(--quiet);font-size:13.5px} footer a{color:inherit}
+@media (max-width:480px){ .player{gap:14px} #play{width:58px;height:58px} }

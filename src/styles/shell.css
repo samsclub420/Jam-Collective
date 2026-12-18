@@ -2205,3 +2205,15 @@ body.snd-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none} bod
 @media (min-width:1000px){ body[data-sounds="true"] #view-song,body[data-sounds="true"] #loop-dialog{padding-right:352px;box-sizing:border-box} }
 @media (max-width:899px){ .sounds-panel{left:8px;right:8px;width:auto;top:auto;height:min(62dvh,560px);bottom:calc(var(--nav-h,64px) + 8px)} #snd-find{font-size:16px} .snd-play{cursor:pointer} .snd-types .action{min-height:34px} .snd-add{width:40px;height:40px} }
 .sounds-panel #snd-key{width:62px} .sounds-panel #snd-mode{width:98px}
+
+/* Share link */
+.share-dialog{width:min(540px,calc(100vw - 32px))} #shr-out{display:grid;gap:12px;justify-items:start;margin-top:14px}
+.shr-form{display:grid;gap:10px;margin:16px 0} .shr-form label{display:grid;grid-template-columns:52px 1fr;align-items:center;gap:10px;color:var(--soft);font-size:14px}
+.share-dialog input:not([type="checkbox"]){height:40px;min-width:0;width:100%;padding:0 12px;border:1px solid var(--line-2);border-radius:10px;background:#101011;color:var(--text);font:400 15px/1.2 var(--sans)}
+.share-dialog .shr-check{display:flex;gap:10px;cursor:pointer} .shr-check input{width:18px;height:18px;accent-color:var(--accent)}
+.shr-url{display:flex;gap:6px} .shr-url .action{flex:none;white-space:nowrap;display:inline-flex;align-items:center;text-decoration:none}
+#shr-when{margin:8px 0 14px} .shr-comments{max-height:34vh;overflow:auto}
+.shr-c{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid var(--line)} .shr-comments .eyebrow{display:block;padding-bottom:8px} .shr-c>div{flex:1;min-width:0} .shr-c b{font:600 13.5px/1.2 var(--sans)} .shr-c p{margin:3px 0 0;font-size:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.shr-at{flex:none;min-width:50px;min-height:30px;border:1px solid var(--line-2);border-radius:999px;background:none;color:var(--accent);font:600 12.5px/1 var(--sans);cursor:pointer} .shr-c .tk-x{min-height:30px;min-width:30px;padding:0}
+@media (max-width:899px){ .share-dialog input:not([type="checkbox"]){font-size:16px} .shr-url{flex-wrap:wrap} .shr-url input{flex:1 1 100%} }
+@media (max-width:899px){ .song-head>*{order:2} .song-head .song-title{order:0;flex:1 1 calc(100% - 92px)} .song-head #song-share{order:1;flex:0 0 auto} }
