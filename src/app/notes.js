@@ -2,6 +2,7 @@ import { tighten, findGrid, gridName } from './tighten.js';
 import { $, store } from '../lib/dom.js';
 import { Engine } from '../audio/engine.js';
 import { app } from './app.js';
+import { writeMidi, readMidi } from '../audio/midi-file.js';
 
 /* ================= Note editor (piano roll) for one loop track =================
  * Time runs left to right in beats (the loop is bars × 4 beats); pitch runs bottom to top.
@@ -83,6 +84,7 @@ export function initNotes() {
   }
   const fitZoom = () => Math.max(0.25, Math.min(16, (measuredW - 8) / beats / basePx()));
   const layout = () => {};
+  const barLen = () => ext?.bar?.() || 4; // beats in a bar (a song may be in 3/4, 7/8…; Make is in 4/4)
   function rowsFor() {
     if (role === 'drums') return Array.from({ length: 16 }, (_, i) => 15 - i); // pad 16 at the top, the kick at the bottom
     const ns = events.map(e => e.n);
@@ -127,7 +129,7 @@ export function initNotes() {
     const W = beats * pxBeat, H = rows.length * rowH + TOP;
     grid.style.width = W + 'px'; grid.style.height = H + 'px'; grid.style.setProperty('--top', TOP + 'px');
     keys.style.paddingTop = TOP + 'px'; keys.parentElement.style.setProperty('--top', TOP + 'px');
-    grid.style.setProperty('--beat', pxBeat + 'px'); grid.style.setProperty('--row', rowH + 'px');
+    grid.style.setProperty('--beat', pxBeat + 'px'); grid.style.setProperty('--bars', pxBeat * barLen() + 'px'); grid.style.setProperty('--row', rowH + 'px');
     keys.style.height = H + 'px'; keys.style.boxSizing = 'border-box';
     const names = role === 'drums' ? drumNames() : null, sc = role !== 'drums' ? inScale() : null;
     dialog.dataset.role = role === 'drums' ? 'drums' : 'keys';
@@ -154,7 +156,7 @@ export function initNotes() {
     // The strip on top: bar numbers, and the section Play loops (drag across it to mark one)
     const bars = el('div', 'notes-ruler'); bars.id = 'notes-ruler';
     bars.title = 'Drag across here to loop just this part. Click to loop one bar from there.';
-    for (let b = 0; b < beats; b++) { const t = el('span', b % 4 ? 'beat' : null, b % 4 ? '·' : String(b / 4 + 1)); t.style.left = b * pxBeat + 'px'; bars.append(t); }
+    const B = barLen(); for (let k = 0, b = 0; b < beats - 1e-6; b = ++k * (B % 1 ? 0.5 : 1)) { const on = Math.abs(b / B - Math.round(b / B)) < 1e-6, t = el('span', on ? null : 'beat', on ? String(Math.round(b / B) + 1) : '·'); t.style.left = b * pxBeat + 'px'; bars.append(t); }
     let band = null;
     if (range) {
       const s = el('div', 'nr-sel'); s.style.left = range.a * pxBeat + 'px'; s.style.width = (range.b - range.a) * pxBeat + 'px';
@@ -188,12 +190,12 @@ export function initNotes() {
     delBtn.disabled = !picked.size;
     delBtn.textContent = picked.size > 1 ? 'Delete ' + picked.size : 'Delete';
     // Length: the selected notes' length, or the length for new notes
-    $('notes-len').hidden = role === 'drums'; $('notes-transpose').hidden = role === 'drums';
+    $('notes-len').hidden = role === 'drums'; $('notes-transpose').hidden = role === 'drums'; $('notes-stamp-f').hidden = role === 'drums';
     const ls = $('notes-len-sel');
     if (picked.size) { const d0 = chosen()[0].d ?? 0.5, same = chosen().every(e => Math.abs((e.d ?? 0.5) - d0) < 1e-6), m = same ? ['0.25', '0.5', '1', '2', '4'].find(v => Math.abs(+v - d0) < 1e-6) : null; ls.value = m || ''; if (!m) ls.selectedIndex = -1; }
     else ls.value = lenMode;
     $('notes-len-label').textContent = picked.size > 1 ? 'These notes' : picked.size ? 'This note' : 'New notes';
-    if (!drag) info.textContent = events.length + (events.length === 1 ? ' note' : ' notes') + ' · ' + beats / 4 + (beats === 4 ? ' bar' : ' bars');
+    if (!drag) info.textContent = events.length + (events.length === 1 ? ' note' : ' notes') + ' · ' + +(beats / barLen()).toFixed(2) + (beats === barLen() ? ' bar' : ' bars');
     paintVel();
     paintInspect();
   }
@@ -234,7 +236,7 @@ export function initNotes() {
   function paintInspect() {
     const list = chosen(), many = list.length > 1, e = list[0] || null, on = Boolean(e);
     $('notes-inspect').dataset.on = String(on);
-    $('ni-hint').textContent = many ? list.length + ' notes selected' : on ? 'Bar ' + (Math.floor(e.b / 4) + 1) + ' · beat ' + fmt((e.b % 4) + 1) : 'Select a note';
+    $('ni-hint').textContent = many ? list.length + ' notes selected' : on ? 'Bar ' + (Math.floor(e.b / barLen() + 1e-9) + 1) + ' · beat ' + fmt((e.b % barLen()) + 1) : 'Select a note';
     $('ni-hint').title = 'Start and Length are counted in beats (4 beats to a bar)';
     $('ni-d-wrap').hidden = role === 'drums';
     $('ni-n-label').textContent = role === 'drums' ? 'Sound' : 'Pitch';
@@ -569,8 +571,8 @@ export function initNotes() {
       const b0 = r4(Math.max(0, Math.min(beats - g, snap ? Math.floor(drag.x0 / g) * g : drag.x0)));
       const endRaw = Math.max(b0 + (snap ? g : 0.05), ev.altKey || !snap ? p.x : Math.round(p.x / g) * g);
       const d = r4(Math.min(beats - b0, endRaw - b0));
-      if (!drag.made) { drag.made = { b: b0, r: role, k: sound, n, d }; events.push(drag.made); pickOnly(drag.made); hear(drag.made); }
-      else drag.made.d = d;
+      if (!drag.made) { drag.made = { b: b0, r: role, k: sound, n, d }; const ms = stampOn(drag.made); drag.mates = ms; events.push(drag.made, ...ms); pickOnly(drag.made); picked = new Set([drag.made, ...ms]); hear(drag.made); ms.forEach(hear); }
+      else { drag.made.d = d; drag.mates.forEach(e => { e.d = d; }); }
       drag.moved = true; info.textContent = 'Length ' + fmt(d) + (d === 1 ? ' beat' : ' beats'); renderSoon(); return;
     }
     if (drag.mode === 'box') { // select every note the box touches
@@ -669,8 +671,62 @@ export function initNotes() {
     const n = rows[Math.min(rows.length - 1, p.row)];
     const b = Math.max(0, Math.min(beats - (snap || 0.25), snap ? Math.floor(p.x / snap) * snap : q(p.x)));
     const e = { b: r4(b), r: role, k: sound, n }; if (role !== 'drums') e.d = r4(Math.min(newLen(), beats - e.b));
-    events.push(e); hear(e); events.sort((a, c) => a.b - c.b || a.n - c.n); pickOnly(e); commit(); render();
+    const add = [e, ...stampOn(e)]; events.push(...add); add.forEach(hear); events.sort((a, c) => a.b - c.b || a.n - c.n); pickOnly(e); picked = new Set(add); commit(); render();
   }
+  /* ---- Chords: what "Draws" says goes on top of the note you place, from the notes of the song's key ---- */
+  let stamp = ['3', '7', '5', '8'].includes(store.get('notesStamp', '')) ? store.get('notesStamp', '') : '';
+  function stampOn(e) {
+    if (!stamp || role === 'drums') return [];
+    const pcs = inScale(), up = (n, k) => { while (k > 0) { n++; if (pcs.has(((n % 12) + 12) % 12)) k--; } return n; }, third = pcs.size > 6 ? 2 : 0; // stacked thirds in a 7-note scale; in smaller ones, the in-key notes nearest a third, fifth, seventh
+    const near = semis => { for (const d of [0, -1, 1, -2, 2]) if (pcs.has((((e.n + semis + d) % 12) + 12) % 12)) return e.n + semis + d; return e.n + semis; };
+    const ns = stamp === '8' ? [e.n + 12] : stamp === '5' ? [e.n + 7, e.n + 12] : third && pcs.has(e.n % 12) ? (stamp === '7' ? [2, 4, 6] : [2, 4]).map(k => up(e.n, k)) : (stamp === '7' ? [near(4), near(7), near(10)] : [near(4), near(7)]);
+    return [...new Set(ns)].filter(n => n <= 127 && n !== e.n && !events.some(x => x.n === n && Math.abs(x.b - e.b) < 1e-4)).map(n => ({ ...e, n }));
+  }
+  $('notes-stamp').value = stamp; $('notes-stamp').addEventListener('change', () => { stamp = $('notes-stamp').value; store.set('notesStamp', stamp); if (stamp) setTool('draw'); });
+  /* ---- ✦ Tools: one-press changes to the selected notes (or all of them) ---- */
+  const menu = $('notes-menu'), moreB = $('notes-more'), target = () => (picked.size ? chosen() : events.slice());
+  function openMenu(on) {
+    menu.hidden = !on; moreB.setAttribute('aria-expanded', String(on)); if (!on) return;
+    $('notes-menu-what').textContent = picked.size ? 'Changes the ' + picked.size + ' selected' : 'Changes every note (select some first for just those)'; $('notes-menu-keys').hidden = role === 'drums';
+    const r = moreB.getBoundingClientRect(), d = dialog.getBoundingClientRect(); menu.style.top = r.bottom - d.top + 6 + 'px'; menu.style.left = Math.max(8, Math.min(d.width - 300, r.left - d.left)) + 'px';
+  }
+  moreB.addEventListener('mousedown', ev => ev.preventDefault()); moreB.addEventListener('click', () => openMenu(menu.hidden));
+  dialog.addEventListener('pointerdown', ev => { if (!menu.hidden && !menu.contains(ev.target) && ev.target !== moreB) openMenu(false); });
+  function runTool(fn, done) { const list = target(); if (!list.length) return; const keep = new Set(picked); fn(list); events.sort((a, c) => a.b - c.b || a.n - c.n); picked = new Set([...keep].filter(e => events.includes(e))); sel = null; commit(); render(); info.textContent = done + ' · ⌘Z undoes'; openMenu(false); keepFocus(); }
+  const chordsIn = list => { const out = []; for (const e of [...list].sort((a, c) => a.b - c.b || a.n - c.n)) { const g = out[out.length - 1]; if (g && Math.abs(g[0].b - e.b) < 0.06) g.push(e); else out.push([e]); } return out.filter(g => g.length > 1); };
+  menu.querySelectorAll('[data-arp]').forEach(b => b.addEventListener('click', () => {
+    const gs = chordsIn(target()); if (!gs.length) { info.textContent = 'There are no chords here to arpeggiate: set “Draws” to Chord and add some.'; openMenu(false); return; }
+    runTool(() => {
+      const st = snap || 0.25, how = b.dataset.arp, gone = new Set(gs.flat()), made = [];
+      for (const [gi, g] of gs.entries()) {
+        const next = gs[gi + 1]?.[0].b ?? beats, len = Math.max(0.06, Math.min(next - g[0].b, Math.max(...g.map(e => e.d ?? 0.5)))), n = Math.max(g.length, Math.round(len / st)), w = Math.min(st, len / n);
+        const up = g.slice().sort((x, y) => x.n - y.n), seq = how === 'down' ? up.slice().reverse() : how === 'updown' && up.length > 2 ? [...up, ...up.slice(1, -1).reverse()] : up; let last = null;
+        for (let i = 0; i < n; i++) { let e = seq[i % seq.length]; if (how === 'rnd') do e = up[Math.floor(Math.random() * up.length)]; while (e === last && up.length > 1); last = e; const at = r4(g[0].b + i * w); if (at < beats - 0.01) made.push({ ...e, b: at, d: r4(Math.min(w, beats - at)) }); }
+      }
+      events = [...events.filter(e => !gone.has(e)), ...made]; picked.clear();
+    }, 'Arpeggiated ' + gs.length + (gs.length === 1 ? ' chord' : ' chords'));
+  }));
+  $('notes-strum').addEventListener('click', () => { const gs = chordsIn(target()); if (!gs.length) { info.textContent = 'There are no chords here to strum.'; openMenu(false); return; } runTool(() => { for (const g of gs) { const up = g.sort((x, y) => x.n - y.n); up.forEach((e, i) => { const s = Math.min(0.045 * i, 0.2); e.b = r4(e.b + s); e.d = r4(Math.max(0.05, (e.d ?? 0.5) - s)); }); } }, 'Strummed ' + gs.length + (gs.length === 1 ? ' chord' : ' chords')); });
+  $('notes-legato').addEventListener('click', () => runTool(list => { const at = [...new Set(events.map(e => e.b))].sort((a, c) => a - c); for (const e of list) { const n = at.find(x => x > e.b + 0.06); e.d = r4((n ?? beats) - e.b); } }, 'Joined the notes up'));
+  menu.querySelectorAll('[data-human]').forEach(b => b.addEventListener('click', () => { const a = +b.dataset.human; runTool(list => { const at = new Map(), g = () => (Math.random() + Math.random() + Math.random()) / 1.5 - 1; // notes played together move together, mostly
+    for (const e of list) { const k = e.b.toFixed(2); if (!at.has(k)) at.set(k, g()); const acc = e.b % 1 < 0.03 ? 4 : e.b % 0.5 < 0.03 ? 0 : -6; e.b = r4(Math.max(0, Math.min(beats - 0.02, e.b + (at.get(k) * 0.028 + g() * 0.008) * a))); setVel(e, velOf(e) + (g() * 15 + acc) * a); } }, 'Humanized: small shifts in timing and strength'); }));
+  $('notes-evenvel').addEventListener('click', () => runTool(list => { const m = list.reduce((x, e) => x + velOf(e), 0) / list.length; for (const e of list) setVel(e, m); }, 'Every note is as strong as the others now'));
+  $('notes-midi-out').addEventListener('click', () => {
+    openMenu(false); const name = (title.textContent || 'Notes').replace(/[\\/:*?"<>|]+/g, ''), blob = writeMidi([{ name, drums: role === 'drums', events: target() }], ext?.bpm?.() || app.metro.tempo()), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name + '.mid'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); info.textContent = 'Saved “' + name + '.mid” to your Downloads';
+  });
+  const midiPick = document.createElement('input'); midiPick.type = 'file'; midiPick.accept = '.mid,.midi,audio/midi'; midiPick.hidden = true; document.body.append(midiPick);
+  $('notes-midi-in').addEventListener('click', () => { openMenu(false); midiPick.click(); });
+  midiPick.addEventListener('change', async () => {
+    const f = midiPick.files[0]; midiPick.value = ''; if (!f) return;
+    try {
+      const m = readMidi(await f.arrayBuffer()), t = m.tracks.filter(x => x.drums === (role === 'drums')).sort((a, c) => c.events.length - a.events.length)[0];
+      if (!t) { info.textContent = role === 'drums' ? 'That file has no drum notes.' : 'That file only has drums: open it from a drum track.'; return; }
+      const first = Math.floor(Math.min(...t.events.map(e => e.b)) / barLen()) * barLen(), list = t.events.map(e => ({ ...e, b: r4(e.b - first) })).filter(e => e.b < beats);
+      for (const e of list) { e.r = role; e.k = sound; if (e.d !== undefined) e.d = r4(Math.min(e.d, beats - e.b)); if (e.v === 105) delete e.v; }
+      events = list.sort((a, c) => a.b - c.b || a.n - c.n); picked.clear(); sel = null; rows = rowsFor(); commit(); render(); info.textContent = list.length + ' notes from “' + f.name + '”' + (list.length < t.events.length ? ' (the ones that fit in this length)' : '') + ' · ⌘Z undoes';
+    } catch (e) { info.textContent = e.message || 'That MIDI file couldn’t be read.'; }
+  });
 
   function del() {
     if (!picked.size) return;
@@ -687,7 +743,7 @@ export function initNotes() {
     if (!list.length) return;
     const g = snap || 0.25, span = Math.max(...list.map(e => e.b + (role === 'drums' ? g : e.d ?? 0.5))) - Math.min(...list.map(e => e.b));
     // how far the copy moves, in musical steps: a grid step, a beat, two beats, then whole bars
-    const musical = span <= g + 1e-6 ? g : span <= 1 + 1e-6 ? 1 : span <= 2 + 1e-6 ? 2 : Math.ceil(span / 4 - 1e-6) * 4;
+    const musical = span <= g + 1e-6 ? g : span <= 1 + 1e-6 ? 1 : span <= 2 + 1e-6 ? 2 : Math.ceil(span / barLen() - 1e-6) * barLen();
     const whole = range && list.every(inRange), step = whole ? range.b - range.a : musical;
     const copies = [], lost = list.filter(e => e.b + step >= beats - 1e-6).length;
     for (const e of list) {
@@ -762,7 +818,7 @@ export function initNotes() {
     if (!picked.size) { info.textContent = 'Select notes first (tap one, or drag a box), then ⌘C.'; return; }
     const list = chosen().slice().sort((a, c) => a.b - c.b), from = list[0].b, g = snap || 0.25;
     const span = Math.max(...list.map(e => e.b + (role === 'drums' ? g : e.d ?? 0.5))) - from;
-    const musical = span <= g + 1e-6 ? g : span <= 1 + 1e-6 ? 1 : span <= 2 + 1e-6 ? 2 : Math.ceil(span / 4 - 1e-6) * 4; // copies line up on the beat
+    const musical = span <= g + 1e-6 ? g : span <= 1 + 1e-6 ? 1 : span <= 2 + 1e-6 ? 2 : Math.ceil(span / barLen() - 1e-6) * barLen(); // copies line up on the beat
     clip = { notes: list.map(e => ({ ...e, b: +(e.b - from).toFixed(4) })), span: musical, from, kind: role === 'drums' ? 'drums' : 'synth', next: from + musical };
     if (cut) { del(); info.textContent = 'Cut ' + list.length + (list.length === 1 ? ' note' : ' notes') + ' · ⌘V to paste'; }
     else info.textContent = 'Copied ' + list.length + (list.length === 1 ? ' note' : ' notes') + ' · ⌘V to paste';
@@ -787,7 +843,7 @@ export function initNotes() {
     picked = new Set(copies); sel = events.indexOf(copies[0]); // selected, ready to move
     clip.next = at + clip.span; cursorBeat = null; // ⌘V again: right after this paste (until the mouse moves)
     commit(); render(); reveal(copies[0]);
-    info.textContent = 'Pasted ' + copies.length + (copies.length === 1 ? ' note' : ' notes') + ' at bar ' + (Math.floor(at / 4) + 1) + ', beat ' + fmt(at % 4 + 1) + (lost ? ' · ' + lost + ' didn’t fit before the end' : '') + ' · drag them, or ⌘Z';
+    info.textContent = 'Pasted ' + copies.length + (copies.length === 1 ? ' note' : ' notes') + ' at bar ' + (Math.floor(at / barLen()) + 1) + ', beat ' + fmt(at % barLen() + 1) + (lost ? ' · ' + lost + ' didn’t fit before the end' : '') + ' · drag them, or ⌘Z';
   }
   document.addEventListener('keydown', ev => {
     if (!dialog.open || !(ev.metaKey || ev.ctrlKey) || ev.altKey) return;
@@ -810,20 +866,20 @@ export function initNotes() {
   // Track length: longer repeats the notes into the new bars, so you can change the copy; shorter cuts the end
   function paintTBars() {
     $('notes-tbars').hidden = Boolean(ext) && !ext.setLength;
-    dialog.querySelectorAll('[data-tbars]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tbars * 4 === beats)));
+    dialog.querySelectorAll('[data-tbars]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.tbars * barLen() === beats)));
   }
   dialog.querySelectorAll('[data-tbars]').forEach(b => b.addEventListener('click', () => {
     if (layerId == null || (ext && !ext.setLength)) return;
-    const N = +b.dataset.tbars * 4, T = beats; if (N === T) return;
+    const BL = barLen(), N = +b.dataset.tbars * BL, T = beats; if (N === T) return;
     let next;
     if (N > T) { const add = []; for (let o = T; o < N - 1e-6; o += T) for (const e of events) add.push({ ...e, b: +(e.b + o).toFixed(4) }); next = [...events, ...add]; }
     else next = events.filter(e => e.b < N - 1e-6).map(e => (e.d !== undefined ? { ...e, d: Math.min(e.d, N - e.b) } : e));
-    if (!next.length) { info.textContent = 'There would be no notes left in ' + N / 4 + (N === 4 ? ' bar.' : ' bars.'); return; }
+    if (!next.length) { info.textContent = 'There would be no notes left in ' + N / BL + (N === BL ? ' bar.' : ' bars.'); return; }
     events = next;
     events.sort((a, c) => a.b - c.b || a.n - c.n);
     beats = N; if (ext) ext.setLength(N); else app.looper.setLayerLength(layerId, N / 4);
     pickOnly(null); commit(); measure(); render(); paintTBars();
-    info.textContent = N > T ? 'Now ' + N / 4 + ' bars: the notes repeat in the new bars, so you can change them.' : 'Now ' + N / 4 + (N === 4 ? ' bar.' : ' bars.');
+    info.textContent = N > T ? 'Now ' + N / BL + ' bars: the notes repeat in the new bars, so you can change them.' : 'Now ' + N / BL + (N === BL ? ' bar.' : ' bars.');
   }));
   // Change the instrument: every note keeps its time, length and pitch, just played by another sound
   function soundName(id) {

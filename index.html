@@ -66,6 +66,7 @@
     </button>
     <button class="rail-btn" id="click-stop" type="button" aria-label="Stop metronome" hidden>Stop</button>
   </div>
+  <button type="button" class="rail-btn" id="chat-open" aria-label="Room chat" title="Room chat" hidden><svg class="ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg><i id="chat-dot" hidden></i></button>
   <button type="button" class="rail-btn" id="partner-room" aria-haspopup="dialog" aria-label="Partner Jam"><svg class="ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19c.7-3 2.7-5 5-5s4.3 2 5 5M11 19c.7-3 2.7-5 5-5s4.3 2 5 5"/></svg><span class="lbl">Partner Jam</span></button>
     <button type="button" class="rail-btn" id="keys-btn" aria-haspopup="dialog" title="Keyboard shortcuts (?)">Keys</button>
   <button type="button" class="rail-btn refresh-btn" id="refresh-btn" aria-label="Refresh" title="Refresh: reload the app and restart the sound (your loop, song and settings are kept)"><svg class="ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg><span class="lbl">Refresh</span></button>
@@ -117,6 +118,7 @@
       <div class="studio-actions">
         <button type="button" id="lab-back" class="action primary lab-back" hidden>↩ Update song</button>
         <button type="button" id="add-to-song" class="action add-to-song" title="Copy this loop into your song as the next part (no need to save it)">＋ Add to song</button>
+        <button type="button" id="make-sounds" class="action compose-btn" aria-pressed="false" title="Ready-made loops and hits: listen in your key and tempo, then add them">♫ Sounds</button>
         <button type="button" id="compose-open" class="action compose-btn">✦ Compose</button>
         <details class="more-menu" id="make-more">
           <summary class="action">More ▾</summary>
@@ -198,6 +200,7 @@
         <span class="song-head-gap"></span>
         <button type="button" id="song-undo" class="action arr-hist" aria-label="Undo (⌘Z)" title="Undo (⌘Z)">↶</button>
         <button type="button" id="song-redo" class="action arr-hist" aria-label="Redo (⇧⌘Z)" title="Redo (⇧⌘Z)">↷</button>
+        <button type="button" id="song-versions" class="action" title="Save the song as it is now, and go back to earlier versions">Versions</button>
         <button type="button" id="song-new" class="action">New song</button>
         <button type="button" id="song-export" class="action">Export…</button>
       </div>
@@ -212,6 +215,7 @@
             <button type="button" id="arr-slower" class="song-round small" aria-label="Slower: every track">−</button>
             <output id="arr-bpm">100</output>
             <button type="button" id="arr-faster" class="song-round small" aria-label="Faster: every track">+</button>
+            <select id="arr-meter" class="arr-meter" aria-label="Time signature" title="Time signature: how many beats in a bar"></select>
             <button type="button" id="arr-tempo-check" class="action small" title="Listen to every track for the tempo it really plays at, and fit the ones that are off">Check</button>
           </div>
         </div>
@@ -232,6 +236,7 @@
 
       <div class="arr-tools">
         <button type="button" id="arr-add-loop" class="action primary">＋ Add a loop</button>
+        <button type="button" id="arr-sounds" class="action" aria-pressed="false" title="Ready-made loops and hits: listen in your key and tempo, then drop them in (O)">♫ Sounds</button>
         <button type="button" id="arr-add-track" class="action" title="A new track: keys and pads, your instrument, or a loop">＋ New track</button>
         <button type="button" id="arr-range-btn" class="action" aria-pressed="false" title="Drag across a track to pick a stretch of it (or hold Shift and drag)">⬚ Select section</button>
         <button type="button" id="arr-split" class="action" title="Cut blocks in two at the play line (⌘T). ⌘-click a block to cut it right where you click.">✂ Split</button>
@@ -255,6 +260,8 @@
           <button type="button" id="rg-lab" class="action" title="Work on these blocks in Make (tighten, edit, record over them), then ↩ Update song puts them back">→ Make</button>
           <button type="button" id="rg-take-notes" class="action" title="The notes you played in this take: see them, move them, or turn them into a notes track">♪ Notes</button>
           <button type="button" id="rg-takes" class="action" title="All the takes you recorded here: hear each one and choose the best parts" hidden>Takes</button>
+          <button type="button" id="rg-join" class="action" title="Make the selected blocks of a track one block (⌘J)" hidden>Join</button>
+          <button type="button" id="rg-silence" class="action" title="Cut out the quiet gaps between what you played" hidden>Remove silence</button>
           <button type="button" id="rg-dup" class="action">Duplicate</button>
           <button type="button" id="rg-split" class="action">Split</button>
           <span class="rg-fade"><span class="eyebrow">Fade in</span><select id="rg-fin" class="rg-sel"><option value="0">Off</option><option value="1">1 beat</option><option value="4">1 bar</option><option value="8">2 bars</option></select></span>
@@ -287,7 +294,9 @@
           <button type="button" id="hero-rec" class="action primary">● Record now</button>
           <button type="button" id="hero-new" class="action">＋ New track</button>
           <button type="button" id="hero-loop" class="action">＋ Add a loop</button>
+          <button type="button" id="hero-sounds" class="action">♫ Browse sounds</button>
         </div>
+        <div class="song-templates"><span class="eyebrow">Or start with tracks set up</span><div id="song-templates"></div></div>
       </div>
     </div>
   </section>
@@ -508,7 +517,7 @@
   <div class="stk-choices" id="stk-choices">
     <button type="button" class="stk-choice" data-new="pads"><b>🎹 Keys &amp; pads</b><small>Pick any instrument (drums, bass, keys), then play it on the keys and pads or your computer keyboard.</small></button>
     <button type="button" class="stk-choice" data-new="audio"><b>🎸 My instrument</b><small>Guitar, bass, voice: from your audio interface or mic. A quick input check first, and the track keeps that input.</small></button>
-    <button type="button" class="stk-choice" data-new="file"><b>⬇ Audio file</b><small>A beat, sample, stem or old recording (WAV, MP3, M4A, FLAC). You can also drag files straight onto the song.</small></button>
+    <button type="button" class="stk-choice" data-new="file"><b>⬇ Audio or MIDI file</b><small>A beat, sample, stem or old recording (WAV, MP3, M4A, FLAC), or notes from another app (.mid). You can also drag files straight onto the song.</small></button>
     <button type="button" class="stk-choice" data-new="loop"><b>⟳ A loop</b><small>One you made in Make: each of its instruments gets its own track.</small></button>
   </div>
   <div class="stk-input" id="stk-input" hidden>
@@ -521,6 +530,25 @@
     <div class="form-actions"><button type="button" class="action" id="stk-back">Back</button><button type="button" class="action primary" id="stk-add">Add track</button></div>
   </div>
 </dialog>
+<dialog id="versions-dialog" class="versions-dialog" aria-labelledby="ver-title">
+  <div class="dialog-title"><h2 id="ver-title">Versions</h2><button type="button" class="close" aria-label="Close">×</button></div>
+  <p class="note-small">Keep the song as it is now, then try anything. Going back to a version can be undone too.</p>
+  <form id="ver-form" class="ver-form"><input id="ver-name" maxlength="50" placeholder="What’s in it (like “before the new chorus”)" aria-label="Version name" autocomplete="off"><button type="submit" class="action primary">Keep this version</button></form>
+  <div id="ver-list" class="ver-list"></div>
+</dialog>
+<aside class="sounds-panel" id="sounds" aria-label="Sound browser" hidden>
+  <header><b>Sounds</b><label class="snd-in">In <select id="snd-key" aria-label="Key"></select><select id="snd-mode" aria-label="Major or minor"><option value="minor">minor</option><option value="major">major</option></select></label><button type="button" class="close" id="snd-close" aria-label="Close sounds">×</button></header>
+  <input id="snd-find" type="search" placeholder="Search: boom bap, dark, strings…" aria-label="Search sounds" autocomplete="off">
+  <div class="snd-types" id="snd-types" role="group" aria-label="Type"></div>
+  <div class="snd-filters" id="snd-filters"><select id="snd-style" aria-label="Style"></select><select id="snd-mood" aria-label="Mood"></select></div>
+  <div class="snd-list" id="snd-list"></div>
+  <p class="snd-note" id="snd-note" role="status"></p>
+</aside>
+<aside class="room-chat" id="room-chat" aria-label="Room chat" hidden>
+  <header><b>Room chat</b><button type="button" class="close" id="chat-close" aria-label="Close chat">×</button></header>
+  <div class="chat-list" id="chat-list" role="log" aria-live="polite"></div>
+  <form id="chat-form"><input id="chat-text" maxlength="400" placeholder="Say something…" aria-label="Message" autocomplete="off"><button type="button" class="action" id="chat-at" aria-pressed="false" hidden></button><button type="submit" class="action primary">Send</button></form>
+</aside>
 <dialog id="takes-dialog" class="take-notes-dialog takes-dialog nd" aria-labelledby="tk-title">
   <header class="nd-head">
     <div class="nd-title"><h2 id="tk-title">Takes</h2></div>
@@ -580,17 +608,31 @@
       <label class="smx-row" data-k="mid"><span>Mid<small>presence</small></span><input type="range" min="-12" max="12" step="0.5"><b></b></label>
       <label class="smx-row" data-k="high"><span>High<small>air, sparkle</small></span><input type="range" min="-12" max="12" step="0.5"><b></b></label>
       <label class="smx-row" data-k="lowcut"><span>Low cut<small>removes rumble</small></span><input type="range" min="0" max="300" step="5"><b></b></label>
+      <label class="smx-row" data-k="cut"><span>Filter<small>open ↔ muffled</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
       <label class="smx-row" data-k="deess"><span>De-esser<small>softens harsh “s”</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
     </div>
     <div class="smx-col"><span class="mx-title">Effects</span>
       <label class="smx-row" data-k="rev"><span>Reverb<small>space</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
+      <label class="smx-row smx-pick"><span>Space<small>what the reverb sounds like</small></span><select data-ks="room"><option value="room">Room</option><option value="plate">Plate</option><option value="hall">Hall</option><option value="church">Church</option></select></label>
       <label class="smx-row" data-k="dly"><span>Delay<small>echoes</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
       <label class="smx-row" data-k="warmth"><span>Warmth<small>gentle saturation</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
       <label class="smx-row" data-k="dbl"><span>Doubler<small>wider, double-tracked</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
+      <label class="smx-row smx-pick"><span>Character<small>one more effect</small></span><select data-ks="fx"><option value="">None</option><option value="drive">Drive</option><option value="crush">Lo-fi crush</option><option value="chorus">Chorus</option><option value="phaser">Phaser</option></select></label>
+      <label class="smx-row" data-k="fxa" id="smx-fxa"><span>How much<small>of that effect</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
       <button type="button" class="action smx-comp" id="smx-comp" aria-pressed="false">Compressor <small>evens out loud and soft</small></button>
     </div>
+    <div class="smx-col smx-duck" id="smx-duck"><span class="mx-title">Duck</span>
+      <p class="note-small">Dips this track out of the way whenever another one plays: the pumping bass under a kick, or a beat that makes room for the voice.</p>
+      <label class="smx-row smx-pick"><span>When this plays</span><select id="smx-duckby"></select></label>
+      <label class="smx-row" data-k="duck"><span>How far<small>it dips</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
+      <label class="smx-row" data-k="duckr"><span>Comes back<small>quick ↔ slow</small></span><input type="range" min="0.05" max="0.8" step="0.01"><b></b></label>
+    </div>
+    <div class="smx-col smx-shape" id="smx-shape"><span class="mx-title">Shape</span>
+      <label class="smx-row" data-k="atk"><span>Attack<small>hits straight away ↔ swells in</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
+      <label class="smx-row" data-k="rel"><span>Release<small>stops short ↔ rings on</small></span><input type="range" min="0" max="1" step="0.01"><b></b></label>
+    </div>
     <div class="smx-col smx-pitch"><span class="mx-title">Pitch &amp; voice</span>
-      <div class="smx-octave" role="group" aria-label="Octave"><button type="button" class="action" data-semi="-12" title="The whole thing an octave lower (same speed)">↓ Octave down</button><button type="button" class="action" data-semi="12" title="The whole thing an octave higher (same speed)">Octave up ↑</button></div>
+      <div class="smx-octave" role="group" aria-label="Octave"><button type="button" class="action" data-semi="-12" title="The whole thing an octave lower (same speed)">↓ Octave</button><button type="button" class="action" data-semi="12" title="The whole thing an octave higher (same speed)">Octave ↑</button></div>
       <div class="smx-row"><span>Pitch<small id="smx-semi-hint">semitones</small></span>
         <div class="smx-steps"><button type="button" class="action" data-semi="-12">−12</button><button type="button" class="action" data-semi="-1">−1</button><b id="smx-semi">0</b><button type="button" class="action" data-semi="1">+1</button><button type="button" class="action" data-semi="12">+12</button></div></div>
       <div id="smx-fix-wrap" class="smx-fix-wrap">
@@ -643,7 +685,7 @@
       <p class="note-small">Best on a take recorded clean (Input setup → Amp → Record clean). Your original is kept: turn Amp off to hear it again.</p>
     </div>
   </div>
-  <div class="form-actions"><span class="smx-busy" id="smx-busy" role="status"></span><button type="button" class="action" id="smx-reset">Reset</button><button type="button" class="action primary" id="smx-done">Done</button></div>
+  <div class="form-actions"><span class="smx-busy" id="smx-busy" role="status"></span><button type="button" class="action" id="smx-freeze" title="A new audio track that sounds exactly like this one, effects and all (this one is muted, not deleted)">Turn into audio</button><button type="button" class="action" id="smx-reset">Reset</button><button type="button" class="action primary" id="smx-done">Done</button></div>
 </dialog>
 <dialog id="room-save-dialog" class="newloop-dialog" aria-labelledby="room-save-title">
   <div class="dialog-title"><h2 id="room-save-title">Before you join the room</h2><button type="button" class="close" aria-label="Cancel">×</button></div>
@@ -714,11 +756,27 @@
     <div class="seg-btns nd-transpose" id="notes-transpose" role="group" aria-label="Transpose" title="Move the selected notes (or all of them) up or down">
       <button class="action" type="button" data-tr="-12" title="Down an octave">−8va</button><button class="action" type="button" data-tr="-1" title="Down a semitone">−1</button><button class="action" type="button" data-tr="1" title="Up a semitone">+1</button><button class="action" type="button" data-tr="12" title="Up an octave">+8va</button>
     </div>
+    <label class="nd-field" id="notes-stamp-f"><span class="nd-lbl">Draws</span><select id="notes-stamp" title="What a click adds: one note, or a whole chord in the song's key"><option value="">One note</option><option value="3">Chord</option><option value="7">7th chord</option><option value="5">Power chord</option><option value="8">Octave</option></select></label>
+    <button type="button" class="action" id="notes-more" aria-haspopup="true" aria-expanded="false">✦ Tools ▾</button>
     <button type="button" class="action" id="ni-tight" title="Reads the whole track (and the others) to put notes in time with clean lengths. With notes selected: just those">Tighten timing</button>
     <button type="button" id="notes-dup" class="action" title="Duplicate (⌘D): copies the selected notes, or the marked section, right after it" disabled>Duplicate</button>
     <button type="button" id="notes-del" class="action" title="Delete the selected notes (⌫)" disabled>Delete</button>
     <span class="nd-grow"></span>
     <button type="button" id="notes-guides-btn" class="action" aria-pressed="true" title="Show where the other tracks' notes and hits fall, and let notes click onto them (hold Option/Alt while dragging to place freely)">Other tracks</button>
+  </div>
+  <div class="nd-menu" id="notes-menu" hidden>
+    <p class="note-small" id="notes-menu-what"></p>
+    <div id="notes-menu-keys">
+      <span class="nd-lbl">Arpeggiate chords</span>
+      <div class="seg-btns"><button type="button" class="action" data-arp="up">↑ Up</button><button type="button" class="action" data-arp="down">↓ Down</button><button type="button" class="action" data-arp="updown">↕ Both</button><button type="button" class="action" data-arp="rnd">Random</button></div>
+      <button type="button" class="action" id="notes-strum" title="The notes of each chord start a hair after each other, like a hand across strings">Strum chords</button>
+      <button type="button" class="action" id="notes-legato" title="Each note lasts until the next one starts">Join up the notes</button>
+    </div>
+    <span class="nd-lbl">Feel</span>
+    <div class="seg-btns"><button type="button" class="action" data-human="0.4">Humanize a little</button><button type="button" class="action" data-human="1">More</button></div>
+    <button type="button" class="action" id="notes-evenvel" title="Every note as hard as the others">Even out the velocity</button>
+    <span class="nd-lbl">MIDI file</span>
+    <div class="seg-btns"><button type="button" class="action" id="notes-midi-out">Save these notes</button><button type="button" class="action" id="notes-midi-in">Open…</button></div>
   </div>
   <div class="notes-pane">
     <div class="notes-keys-wrap"><div class="notes-keys" id="notes-keys"></div></div>
@@ -789,9 +847,14 @@
   </div>
   <div class="export-row"><span class="eyebrow">Format</span>
     <div class="seg-btns" role="group" aria-label="File format">
-      <button class="action" type="button" data-fmt="wav" title="Full quality, big files: best for mixing, mastering and distributors">WAV (full quality)</button>
-      <button class="action" type="button" data-fmt="mp4" title="AAC audio, 256 kbps: about a fifth of the size, for texting and sharing">MP4 (smaller)</button>
+      <button class="action" type="button" data-fmt="wav" title="Full quality, big files: best for mixing, mastering and distributors">WAV</button>
+      <button type="button" class="action" data-fmt="wav24" title="For mixing further in another app">WAV 24-bit</button>
+      <button class="action" type="button" data-fmt="mp4" title="AAC audio, 256 kbps: about a fifth of the size, for texting and sharing">MP4</button>
+      <button class="action" type="button" data-fmt="mid" title="Just the notes (no sound): open them in Logic, Ableton, FL Studio, MuseScore…">MIDI notes</button>
     </div>
+  </div>
+  <div class="export-row" id="export-part-row" hidden><span class="eyebrow">How much</span>
+    <div class="seg-btns" role="group" aria-label="How much of the song"><button type="button" class="action" data-part="0">Whole song</button><button type="button" class="action" data-part="1">Looped section</button></div>
   </div>
   <div class="export-row" id="export-files-row"><span class="eyebrow">Files</span>
     <div class="seg-btns" role="group" aria-label="One file or stems">
@@ -828,6 +891,9 @@
       <button class="action" type="button" data-part="melody">Melody</button>
     </div>
   </div>
+  <label class="export-row compose-knob"><span class="eyebrow">Busy</span><input type="range" id="compose-busy" min="0" max="1" step="0.05"><b></b></label>
+  <label class="export-row compose-knob"><span class="eyebrow">Drum fills</span><input type="range" id="compose-fills" min="0" max="1" step="0.05"><b></b></label>
+  <label class="export-row compose-knob"><span class="eyebrow">Swing</span><input type="range" id="compose-swing" min="0" max="1" step="0.05"><b></b></label>
   <div class="export-row"><span class="eyebrow">Key</span><span class="note-small" id="compose-key"></span></div>
   <p id="compose-status" class="lib-status" role="status"></p>
   <div class="form-actions"><button type="button" id="compose-go" class="action primary">Generate</button></div>
@@ -898,6 +964,10 @@
     <kbd>⌘ V</kbd><span>Paste at the mouse line (again: the next copy right after)</span>
     <kbd>Delete</kbd><span>Delete the selected block, or what's in the marked section</span>
     <kbd>⌘ D</kbd><span>Duplicate the selected block</span>
+    <kbd>⌘ J</kbd><span>Join the selected blocks of a track into one</span>
+    <kbd>← →</kbd><span>Nudge the selected blocks (⇧: a bar, ⌥: a hair)</span>
+    <kbd>O</kbd><span>Open or close the sound browser (when the keys panel is closed)</span>
+    <kbd>L</kbd><span>Loop the selected blocks, or stop looping (when the keys panel is closed)</span>
     <kbd>Esc</kbd><span>Stop looping the marked section</span>
     <kbd>Drag the ruler</kbd><span>Mark a section on every track (it loops)</span>
     <kbd>Double-click Sections</kbd><span>Name a section there (double-click a name: rename or remove it; a click just moves the play line)</span>

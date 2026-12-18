@@ -21,6 +21,23 @@ export function initCompose() {
   const dialog = $('compose-dialog'), status = $('compose-status'), go = $('compose-go');
   let style = STYLES[store.get('composeStyle', 'house')] ? store.get('composeStyle', 'house') : 'house';
   let parts = Object.assign({ drums: true, bass: true, chords: true, melody: false }, store.get('composeParts', {}) || {});
+  // how full the parts are, how much the drums fill before a new section, and how far the off-beats lean back
+  const knobs = Object.assign({ busy: 0.5, fills: 0.4, swing: 0 }, store.get('composeKnobs', {}) || {});
+  function shape(ev, kind, L) {
+    const b = knobs.busy, off = e => Math.abs(e.b % 1) > 0.01; let out = ev;
+    if (b < 0.5) out = out.filter(e => !off(e) || (kind === 'drums' ? (e.n === 0 || e.n === 2) && chance(0.5 + b) : false) || chance(0.25 + b * 1.5)); // sparser: off-beats go first
+    if (kind === 'drums') {
+      const hit = (x, n, v) => { if (x < L && !out.some(e => e.n === n && Math.abs(e.b - x) < 0.02)) out.push({ b: +x.toFixed(3), r: 'drums', k: ev[0].k, n, ...(v ? { v } : {}) }); };
+      if (b > 0.5) for (let x = 0; x < L; x += 0.25) { const f = (b - 0.5) * 2; if (chance(f * 0.7)) hit(x, 4, x % 0.5 ? 62 : 88); if (x % 0.5 && chance(f * 0.16)) hit(x, 2, 45); if (x % 1 && chance(f * 0.1)) hit(x, 0, 92); }
+      for (let bar = 0; bar < L / 4; bar++) { // fills: the last beat or two of every second bar (always the last one, when turned up)
+        const lastBar = bar === L / 4 - 1; if (bar % 2 === 0 && !lastBar) continue; if (!chance(lastBar ? Math.min(1, knobs.fills * 1.6) : knobs.fills * 0.6)) continue;
+        const len = knobs.fills > 0.6 && chance(0.5) ? 2 : 1, o = bar * 4 + 4 - len; out = out.filter(e => e.b < o || e.b >= o + len || e.n === 0); const steps = len * 4;
+        for (let i = 0; i < steps; i++) if (i % 2 === 0 || chance(0.4 + knobs.fills * 0.5)) hit(o + i / 4, i < steps * 0.4 ? 2 : i < steps * 0.7 ? 8 : 6, 72 + Math.round(40 * i / steps));
+      }
+    }
+    if (knobs.swing) for (const e of out) { const q = e.b % 0.5; if (Math.abs(q - 0.25) < 0.02) e.b = +(e.b + knobs.swing * 0.085).toFixed(3); } // every second 16th
+    return out.sort((x, y) => x.b - y.b);
+  }
   let added = []; // the tracks the last Generate added, replaced by the next one
 
   const rnd = () => Math.random(), chance = p => rnd() < p, pick = a => a[Math.floor(rnd() * a.length)];
@@ -110,6 +127,7 @@ export function initCompose() {
     return ev;
   }
 
+  for (const k of Object.keys(knobs)) { const i = $('compose-' + k), n = i.nextElementSibling, p = () => { n.textContent = k === 'busy' && Math.abs(knobs.busy - 0.5) < 0.03 ? 'As is' : knobs[k] <= 0 && k !== 'busy' ? 'Off' : Math.round(knobs[k] * 100) + '%'; }; i.value = String(knobs[k]); p(); i.addEventListener('input', () => { knobs[k] = +i.value; store.set('composeKnobs', knobs); p(); }); }
   function generate() {
     const lp = app.looper;
     if (lp.busy()) { say('Finish recording first.', true); return; }
@@ -122,10 +140,10 @@ export function initCompose() {
       added = [];
       if (!lp.layers().length && !again) { lp.setBars(4); if (!lp.tempoLocked()) app.metro.set(S.bpm); }
       const L = lp.layers().length ? L0 : lp.beats(), tracks = [];
-      if (parts.drums) tracks.push(drums(style, L, S.kit));
-      if (parts.bass) tracks.push(bass(style, L, prog, S.bass));
-      if (parts.chords) tracks.push(chords(style, L, prog, keysId));
-      if (parts.melody) tracks.push(melody(L, prog, leadId));
+      if (parts.drums) tracks.push(shape(drums(style, L, S.kit), 'drums', L));
+      if (parts.bass) tracks.push(shape(bass(style, L, prog, S.bass), 'bass', L));
+      if (parts.chords) tracks.push(shape(chords(style, L, prog, keysId), 'chords', L));
+      if (parts.melody) tracks.push(shape(melody(L, prog, leadId), 'melody', L));
       for (const ev of tracks) if (ev.length) added.push(lp.addNotes(ev));
     });
     for (const id of [keysId, leadId]) if (id.startsWith('pack:')) app.packs?.load(id.slice(5));

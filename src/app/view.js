@@ -16,7 +16,7 @@ export function initView() {
     const MAIN = new Set(['looper', 'pads', 'song', 'projects', 'sounds']);
     let back = MAIN.has(cur) ? cur : 'looper'; // where ‹ Back goes from Mixer or Input setup
     function show(v) {
-      cur = VIEWS.includes(v) ? v : 'pads';
+      const was = cur; cur = VIEWS.includes(v) ? v : 'pads'; if (was !== cur) app.browser?.viewChanged();
       if (MAIN.has(cur)) back = cur;
       document.body.dataset.view = cur; document.body.dataset.place = GROUP[cur];
       document.querySelectorAll('[data-lib]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.lib === cur)));

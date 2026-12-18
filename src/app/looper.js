@@ -34,7 +34,10 @@ export function initLooper() {
       const d = Engine.mixDefaults(), n = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : undefined);
       if (!m || typeof m !== 'object') return d;
       return { pan: n(m.pan, -1, 1) ?? d.pan, low: n(m.low, -12, 12) ?? d.low, mid: n(m.mid, -12, 12) ?? d.mid, high: n(m.high, -12, 12) ?? d.high,
-        comp: m.comp === true, rev: n(m.rev, 0, 1) ?? d.rev, dly: n(m.dly, 0, 1) ?? d.dly };
+        comp: m.comp === true, rev: n(m.rev, 0, 1) ?? d.rev, dly: n(m.dly, 0, 1) ?? d.dly,
+        // set in Song, kept (and heard) while a part is in Make
+        lowcut: n(m.lowcut, 0, 300) ?? 0, ...Object.fromEntries(['gate', 'deess', 'warmth', 'dbl', 'cut', 'atk', 'rel'].map(k => [k, n(m[k], 0, 1) ?? 0])),
+        fx: ['drive', 'crush', 'chorus', 'phaser'].includes(m.fx) ? m.fx : '', fxa: n(m.fxa, 0, 1) ?? 0.5, room: ['room', 'plate', 'hall', 'church'].includes(m.room) ? m.room : 'hall' };
     };
     // sid: the track's id shared with a partner in a room (local ids differ per device)
     const newSid = () => 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

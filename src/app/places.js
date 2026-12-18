@@ -185,16 +185,23 @@ export function initPlaces() {
         knob('Delay', 0, 1.5, 0.01, mst.dly, pct, v => { mst.dly = v; Engine.setMaster(mst); }, save));
       const mf = fader(mst.vol, v => { mst.vol = v; Engine.setMaster(mst); }, save, 'Master volume');
       const mr = el('div', 'mx-readout'); mr.append(mf.val, mf.peak);
-      ms.append(mh, fxr, mr, mf.wrap);
+      const sp = el('canvas', 'mx-spectrum'); sp.id = 'mx-spectrum'; sp.title = 'What you hear, low notes on the left, high on the right'; ms.append(mh, sp, fxr, mr, mf.wrap);
       out.push(ms);
       box.replaceChildren(...out);
       if (!raf) raf = requestAnimationFrame(meters);
     }
 
+    // The master's spectrum: 40 bars from 40 Hz to 16 kHz
+    const spec = new Uint8Array(256), specH = new Float32Array(40);
+    function drawSpectrum() {
+      const cv = $('mx-spectrum'), w = cv?.clientWidth, h = cv?.clientHeight; if (!w) return; const dpr = devicePixelRatio || 1; if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+      const g = cv.getContext('2d'), sr = Engine.spectrum(spec) || 48000, n = specH.length; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+      for (let i = 0; i < n; i++) { const hz = 40 * Math.pow(400, i / n), bin = hz / (sr / 512), a = Math.floor(bin), v = ((spec[a] || 0) * (1 - bin + a) + (spec[a + 1] || 0) * (bin - a)) / 255; specH[i] = Math.max(v, specH[i] - 0.025); g.fillStyle = specH[i] > 0.92 ? '#E86A50' : '#D9BC8C'; const bh = Math.max(1, specH[i] * h); g.fillRect(i * w / n, h - bh, w / n - 1, bh); }
+    }
     // Live meters: a bar beside each fader, and the peak written under the volume. Red once a track gets near clipping.
     function meters(t) {
       if (!app.View.is('mixer') && !$('channel-dialog').open) { raf = 0; return; }
-      raf = requestAnimationFrame(meters);
+      raf = requestAnimationFrame(meters); drawSpectrum();
       document.querySelectorAll('#mixer-strips .strip[data-ch], #channel-body .strip[data-ch]').forEach(st => {
         const ch = st.dataset.ch, pk = ch === 'master' ? Engine.masterLevel() : Engine.stripLevel(ch);
         const db = pk > 0 ? 20 * Math.log10(pk) : -100;

@@ -115,6 +115,7 @@ export function initPartner() {
       opener.dataset.paired = paired() ? 'yes' : 'no';
       const plabel = paired() ? (count === 2 ? 'Partner connected' : count + ' in the room') : inRoom ? 'Partner · ' + (count === 1 ? 'waiting' : 'connecting') : 'Partner Jam';
       opener.querySelector('.lbl').textContent = plabel; opener.setAttribute('aria-label', plabel);
+      $('chat-open').hidden = !paired(); if (!paired()) $('room-chat').hidden = true;
       $('partner-link').hidden = !paired(); if (paired()) $('partner-link').textContent = linkText();
       $('partner-status').textContent = !Realtime.configured
         ? 'Partner Jam needs a Supabase project. Put your project URL and anon key in SUPABASE_URL and SUPABASE_ANON_KEY at the top of the script. Pads, synth and metronome all work without it.'
@@ -403,6 +404,7 @@ export function initPartner() {
             .catch(() => { $('room-notice').textContent = 'Your partner’s sound couldn’t be played on this device.'; });
         }
       }
+      else if (d.kind === 'chat' && typeof d.text === 'string') app.chat?.got('Player ' + playerNo(from), d.text.slice(0, 400), Number.isFinite(d.beat) ? { beat: Math.max(0, d.beat), text: String(d.where || '').slice(0, 12) } : null);
       else if (d.kind === 'saved' && typeof d.name === 'string' && (d.what === 'loop' || d.what === 'song')) offerSave(d.what, d.name.slice(0, 60));
       else if (d.kind === 'song-state' && d.s) app.song?.applyShared(d.s);
       else if (!together && ['song-go', 'song-stop', 'song-rec', 'loop-go', 'loop-stop', 'rec-count'].includes(d.kind)) return; // on my own time: their play and record don't move mine
@@ -540,6 +542,7 @@ export function initPartner() {
       shared: () => paired(),
       together: () => together, setTogether,
       needSound: () => paintSound(),
+      chat(text, at) { if (paired()) send({ kind: 'chat', text, ...(at ? { beat: at.beat, where: at.text } : {}) }); },
       saved(what, name) { if (paired()) send({ kind: 'saved', what, name }); }, // in a room the loop and song are one shared project
       clock: () => { const [id, p] = [...peers][0] || []; return p ? { offset: p.offset, bestRtt: p.bestRtt, skew: p.skew, lastRtt: p.lastRtt, link: p.direct?.state() || 'off', route: p.direct?.route() || '', player: playerNo(id) } : null; },
       players: () => (paired() ? count : code ? 1 : 0),

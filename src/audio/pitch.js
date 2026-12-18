@@ -1,4 +1,4 @@
-import { stretch } from './stretch.js';
+import { stretchPair } from './stretch.js';
 /* ================= Pitch: shifting and auto-tune for recorded audio =================
  * Works on a take's samples (Float32Array, mono) and returns new samples of the same length, so timing never moves.
  *   detect()  — the pitch every few milliseconds (YIN on a 4×-decimated copy: fast enough for minutes of audio)
@@ -247,19 +247,22 @@ export function keyOf(notes) {
  * pitch, and the length with it), then stretch it back to its own length. Clean even over big jumps, where the
  * per-note shifter above (made for small corrections) breaks down. Going up, what would go above the top of what a
  * file can hold is filtered out first, so it doesn't fold back down as a whistle. */
-export function transpose(pcm, sr, semi) {
-  const r = Math.pow(2, semi / 12); if (Math.abs(r - 1) < 1e-4) return pcm;
-  let x = pcm;
-  if (r > 1) { // low-pass below the new top (a few gentle passes)
-    const fc = Math.min(0.45, 0.45 / r) * sr, a = Math.exp(-2 * Math.PI * fc / sr);
-    x = new Float32Array(pcm);
-    for (let pass = 0; pass < 4; pass++) { let y = 0; for (let i = 0; i < x.length; i++) { y = (1 - a) * x[i] + a * y; x[i] = y; } let z = 0; for (let i = x.length - 1; i >= 0; i--) { z = (1 - a) * x[i] + a * z; x[i] = z; } }
-  }
-  const n = Math.max(1, Math.floor(x.length / r)), y = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const p = i * r, i0 = Math.floor(p), fr = p - i0; y[i] = (x[i0] ?? 0) * (1 - fr) + (x[i0 + 1] ?? 0) * fr; }
-  const out = stretch(y, sr, pcm.length / n);
-  if (out.length === pcm.length) return out;
-  const z = new Float32Array(pcm.length); z.set(out.subarray(0, Math.min(out.length, pcm.length))); return z; // exactly its own length
+export const transpose = (pcm, sr, semi) => transposePair(pcm, null, sr, semi)[0];
+export function transposePair(pcm, side, sr, semi) { // side: the stereo difference, if there is one (moved exactly along)
+  const r = Math.pow(2, semi / 12); if (Math.abs(r - 1) < 1e-4) return [pcm, side];
+  const read = src => {
+    let x = src;
+    if (r > 1) { // low-pass below the new top (a few gentle passes)
+      const fc = Math.min(0.45, 0.45 / r) * sr, a = Math.exp(-2 * Math.PI * fc / sr);
+      x = new Float32Array(src);
+      for (let pass = 0; pass < 4; pass++) { let y = 0; for (let i = 0; i < x.length; i++) { y = (1 - a) * x[i] + a * y; x[i] = y; } let z = 0; for (let i = x.length - 1; i >= 0; i--) { z = (1 - a) * x[i] + a * z; x[i] = z; } }
+    }
+    const n = Math.max(1, Math.floor(x.length / r)), y = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const p = i * r, i0 = Math.floor(p), fr = p - i0; y[i] = (x[i0] ?? 0) * (1 - fr) + (x[i0 + 1] ?? 0) * fr; }
+    return y;
+  };
+  const fit = o => { if (!o || o.length === pcm.length) return o; const z = new Float32Array(pcm.length); z.set(o.subarray(0, Math.min(o.length, pcm.length))); return z; }; // exactly its own length
+  const m = read(pcm); return stretchPair(m, side && read(side), sr, pcm.length / m.length).map(fit);
 }
 
 /* ================= Correct pitch, note by note (the Melodyne way) =================

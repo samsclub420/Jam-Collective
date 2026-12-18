@@ -1,6 +1,9 @@
 /* ================= Audio engine ================= */
 export const Engine = (() => {
-  const silence = 0.0001, maxVoices = 24, maxHold = 60;
+  const silence = 0.0001, maxHold = 60;
+  // How many sounds at once. Takes (one long recording each) don't count, and neither do notes queued for a moment from
+  // now: only what's really sounding, so a song with many tracks keeps every note.
+  const maxVoices = typeof matchMedia === 'function' && matchMedia('(pointer:coarse)').matches ? 72 : 144;
   // Recorded takes are levelled to near full scale and never stop, so they sit lower than hits and notes:
   // otherwise a take alone fills the limiter and everything played over it is squashed underneath.
   // (Takes are now levelled by how loud they sound, with their peaks held down, so they can sit higher than before.)
@@ -17,7 +20,7 @@ export const Engine = (() => {
     const A = window.AudioContext || window.webkitAudioContext;
     if (!A) return false;
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
-    try { ctx = new A({ latencyHint: 0 }); } catch { try { ctx = new A(); } catch { return false; } }
+    try { ctx = new A({ latencyHint: 0.0055 }); } catch { try { ctx = new A(); } catch { return false; } }
     // Soft limiter: four full voices fit under the ceiling without clipping.
     mix = ctx.createGain(); mix.gain.value = 0.25;
     const ceiling = ctx.createWaveShaper();
@@ -68,10 +71,9 @@ export const Engine = (() => {
   function newVoice(note, velocity, bank, at, out) {
     if (!offline && voices.size >= maxVoices) {
       // Steal the oldest one-shot or released voice first, a held chord last. Fade it, never cut it.
-      let victim = null;
-      for (const c of voices) if (!c.keep && c.bank.get(c.note) !== c) { victim = c; break; }
-      if (!victim) for (const c of voices) if (!c.keep) { victim = c; break; }
-      if (victim) { release(victim, 0.006); voices.delete(victim); }
+      const now = ctx.currentTime; let victim = null, held = null, n = 0;
+      for (const c of voices) { if (c.keep || c.born > now) continue; n++; if (c.bank.get(c.note) !== c) victim ||= c; else held ||= c; }
+      if (n >= maxVoices && (victim ||= held)) { release(victim, 0.02); voices.delete(victim); }
     }
     const gate = ctx.createGain();
     gate.gain.value = 0.1 + 0.9 * (velocity / 127) ** 1.3;
@@ -96,8 +98,15 @@ export const Engine = (() => {
     amp.gain.exponentialRampToValueAtTime(Math.max(silence, tail), start + attack + duration);
     return amp;
   }
+  // A filter recalculated for every single sample while it glides costs about eight times as much as one updated every
+  // 128 samples (3 ms), and nobody can hear the difference: with many tracks it's what makes or breaks smooth sound.
+  function biquad() {
+    const n = ctx.createBiquadFilter();
+    for (const p of [n.frequency, n.detune, n.Q, n.gain]) { try { p.automationRate = 'k-rate'; } catch {} }
+    return n;
+  }
   function filter(v, type, hz, q, endHz, decay) {
-    const n = ctx.createBiquadFilter(), upper = ctx.sampleRate * 0.47;
+    const n = biquad(), upper = ctx.sampleRate * 0.47;
     n.type = type; n.frequency.setValueAtTime(Math.min(hz, upper), v.born);
     if (endHz) n.frequency.exponentialRampToValueAtTime(Math.min(endHz, upper), v.born + decay);
     n.Q.value = q; return n;
@@ -123,7 +132,7 @@ export const Engine = (() => {
     const nodes = [], own = n => (nodes.push(n), n);
     const gain = x => { const n = own(ctx.createGain()); n.gain.value = x; return n; };
     const delay = s => { const n = own(ctx.createDelay(s + 0.01)); n.delayTime.value = s; return n; };
-    const band = (type, hz) => { const n = own(ctx.createBiquadFilter()); n.type = type; n.frequency.value = hz; n.Q.value = -4.5; return n; };
+    const band = (type, hz) => { const n = own(biquad()); n.type = type; n.frequency.value = hz; n.Q.value = -4.5; return n; };
     const temple = preset === 'temple', glass = preset === 'glass' || temple; // temple: the glass room, longer and fuller
     try {
       const input = band('highpass', glass ? 220 : 145), wet = gain(1);
@@ -493,7 +502,7 @@ export const Engine = (() => {
         const step = 0.95, cycles = 8, notes = [1.5 / 2, 1, 1, 0.5]; // Pa, Sa, Sa, low Sa
         for (let c = 0; c < cycles; c++) notes.forEach((m, i) => {
           const d = (c * notes.length + i) * step;
-          const bz = ctx.createBiquadFilter(); bz.type = 'bandpass'; bz.Q.value = 3; // the jawari buzz, sweeping down from each strike
+          const bz = biquad(); bz.type = 'bandpass'; bz.Q.value = 3; // the jawari buzz, sweeping down from each strike
           bz.frequency.setValueAtTime(Math.min(5000, hz * m * 8), v.born + d); bz.frequency.exponentialRampToValueAtTime(Math.min(1400, hz * m * 2.5), v.born + d + 1.6);
           tone(m, 1.2, 0.004, 3.2, { type: 'sawtooth', delay: d, filter: bz });
           tone(m, 0.7, 0.004, 3.6, { delay: d });
@@ -509,8 +518,8 @@ export const Engine = (() => {
         ambience(v, 'strings');
         const start = v.born, o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz;
         const low = filter(v, 'lowpass', 2400, 0.7);
-        const f1 = ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = Math.min(1800, hz * 7); f1.Q.value = 2.2;
-        const f2 = ctx.createBiquadFilter(); f2.type = 'peaking'; f2.frequency.value = 1500; f2.Q.value = 2; f2.gain.value = 7;
+        const f1 = biquad(); f1.type = 'bandpass'; f1.frequency.value = Math.min(1800, hz * 7); f1.Q.value = 2.2;
+        const f2 = biquad(); f2.type = 'peaking'; f2.frequency.value = 1500; f2.Q.value = 2; f2.gain.value = 7;
         lfo(v, 0.55, hz * 2.6, f1.frequency, start, 0.8); // the slow "wah"
         const body = envelope(start, 0.18, 0.78, 0.6, 0.5), dry = ctx.createGain(); dry.gain.value = 0.55; v.nodes.push(dry);
         o.connect(dry); dry.connect(low); // the drone itself, under the moving vowel
@@ -607,6 +616,9 @@ export const Engine = (() => {
     if (!ctx || (ctx.state !== 'running' && !offline) || !Number.isInteger(note) || note < 0 || note > 127) return;
     const v = newVoice(note, velocity, loopBank, at, inputOf(ch)); v.loop = true; v.ch = ch; v.release = 0.065; v.gate.gain.value *= fader(gain);
     synthVoice(preset, note, v); // a sampled voice sets its own release
+    const sh = ch != null && strips.get(ch)?.m; // the track's Attack and Release knobs
+    if (sh?.atk > 0.01) { const g0 = v.gate.gain.value, t0 = Math.max(at, ctx.currentTime), a = Math.min(sh.atk ** 2 * 2, Math.max(0.02, dur)); v.gate.gain.setValueAtTime(0, t0); v.gate.gain.linearRampToValueAtTime(g0, t0 + a); }
+    if (sh?.rel > 0.01) v.release = Math.max(v.release, sh.rel ** 2 * 4);
     release(v, v.release, at + dur);
   }
   // Recorded audio (guitar, mic) on the loop clock. It counts as loop sound for stop and mute.
@@ -647,6 +659,9 @@ export const Engine = (() => {
     const now = ctx.currentTime;
     for (const v of voices) if (v.loop && !v.keep && test(v.ch) && (!upcoming || v.born > now + 0.002)) release(v, 0.012);
   }
+  // Everything on these channels ends at a set moment (what was queued after it never sounds): the song's way of
+  // changing one track while the others play on.
+  function cut(ids, at) { if (ctx) for (const v of voices) if (v.loop && ids.has(v.ch)) release(v, 0.02, at); }
   function panic(which) {
     if (!ctx) return;
     for (const v of voices) {
@@ -660,7 +675,34 @@ export const Engine = (() => {
    * reverb and delay sends after the pan. Every change ramps over ~30 ms, so moving a control never clicks.
    */
   let strips = new Map();
-  const MIX = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0, lowcut: 0, gate: 0, deess: 0, warmth: 0, dbl: 0 };
+  const MIX = { pan: 0, low: 0, mid: 0, high: 0, comp: false, rev: 0, dly: 0, lowcut: 0, gate: 0, deess: 0, warmth: 0, dbl: 0, cut: 0, fx: '', fxa: 0.5, room: 'hall', atk: 0, rel: 0 };
+  // Filter knob: 0 = fully open … 1 = only the lowest bass
+  const cutHz = v => 20000 * Math.pow(160 / 20000, Math.max(0, Math.min(1, v)));
+  // Reverb rooms: seconds, how fast it dies away, how bright
+  const ROOMS = { room: [0.7, 3.4, 7500], plate: [1.7, 2.1, 11000], hall: [2.4, 2.6, 6500], church: [5, 2.3, 4600] };
+  // Character: drive (amp-like push), crush (old sampler), chorus (shimmer), phaser (slow sweep). a: 0–1, how much.
+  function character(kind, a) { // → { in, out, stop, set(a) } wet chain; the dry level is the strip's
+    const g = v => { const n = ctx.createGain(); n.gain.value = v; return n; }, nodes = [], keep = n => { nodes.push(n); return n; }, i = keep(g(1)), o = keep(g(1));
+    const stop = () => { for (const n of nodes) { try { n.stop?.(); } catch {} try { n.disconnect(); } catch {} } };
+    const lfo = hz => { const l = keep(ctx.createOscillator()); l.frequency.value = hz; l.start(); return l; };
+    if (kind === 'drive' || kind === 'crush') {
+      const w = keep(ctx.createWaveShaper()), lp = keep(biquad()); lp.type = 'lowpass'; i.connect(w); w.connect(lp); lp.connect(o);
+      const set = x => { const n = 4097, c = new Float32Array(n);
+        if (kind === 'drive') { const k = 2 + x * 38; for (let j = 0; j < n; j++) { const v = j / 2048 - 1; c[j] = Math.tanh(k * v + 0.15 * x) / Math.tanh(k) * (0.62 - 0.22 * x); } lp.frequency.value = 9000 - x * 4500; w.oversample = '4x'; }
+        else { const st = Math.pow(2, 5.2 - x * 3.8); for (let j = 0; j < n; j++) { const v = j / 2048 - 1; c[j] = Math.round(v * st) / st; } lp.frequency.value = 12000 * Math.pow(0.22, x); }
+        w.curve = c; };
+      set(a); return { i, o, stop, set, dry: () => 0, wet: () => 1 };
+    }
+    if (kind === 'chorus') {
+      const m = keep(ctx.createChannelMerger(2)), ds = []; m.connect(o);
+      [[0.011, 0.55], [0.017, 0.41]].forEach(([t, hz], s) => { const d = keep(ctx.createDelay(0.05)), dep = keep(g(0.003)); d.delayTime.value = t; lfo(hz).connect(dep); dep.connect(d.delayTime); i.connect(d); d.connect(m, 0, s); ds.push(dep); });
+      const set = x => ds.forEach(d => { d.gain.value = 0.001 + 0.0035 * x; }); set(a); return { i, o, stop, set, dry: () => 0.85, wet: x => 0.35 + 0.55 * x };
+    }
+    const dep = keep(g(900)), fb = keep(g(0.3)); lfo(0.32).connect(dep); let p = i; const aps = []; // phaser: six all-pass filters swept together
+    for (let k = 0; k < 6; k++) { const f = keep(biquad()); f.type = 'allpass'; f.frequency.value = 1100; f.Q.value = 0.6; dep.connect(f.detune); p.connect(f); p = f; aps.push(f); }
+    const z = keep(ctx.createDelay(0.01)); z.delayTime.value = 0.003; p.connect(o); p.connect(z); z.connect(fb); fb.connect(i);
+    const set = x => { dep.gain.value = 600 + 1500 * x; fb.gain.value = 0.1 + 0.45 * x; }; set(a); return { i, o, stop, set, dry: () => 0.7, wet: () => 0.7 };
+  }
   /* ---- Noise gate: an AudioWorklet (there's no built-in gate node). Silence under the threshold, quick to open, gentle to close. ---- */
   const GATE_SRC = `class G extends AudioWorkletProcessor {
     static get parameterDescriptors() { return [{ name: 'amount', defaultValue: 0, minValue: 0, maxValue: 1 }]; }
@@ -694,41 +736,44 @@ export const Engine = (() => {
 
   const master = { vol: 1, rev: 1, dly: 1 };
   let fx = null;
-  function impulse(sec) { // a smooth stereo hall, made from decaying noise (no file needed)
+  function impulse(sec, shape = 2.6) { // a smooth stereo space, made from decaying noise (no file needed)
     const n = Math.round(sec * ctx.sampleRate), b = ctx.createBuffer(2, n, ctx.sampleRate);
     for (let c = 0; c < 2; c++) {
       const d = b.getChannelData(c); let seed = 1013 + c * 7919;
-      for (let i = 0; i < n; i++) { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; const t = i / n; d[i] = (seed / 2147483648 - 1) * Math.pow(1 - t, 2.6) * (i < 0.004 * ctx.sampleRate ? i / (0.004 * ctx.sampleRate) : 1); }
+      for (let i = 0; i < n; i++) { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; const t = i / n; d[i] = (seed / 2147483648 - 1) * Math.pow(1 - t, shape) * (i < 0.004 * ctx.sampleRate ? i / (0.004 * ctx.sampleRate) : 1); }
     }
     return b;
   }
   function fxBuses() {
     if (fx) return fx;
-    const rvIn = ctx.createGain(), conv = ctx.createConvolver(), rvTone = ctx.createBiquadFilter(), rvOut = ctx.createGain();
-    conv.buffer = impulse(2.4); rvTone.type = 'lowpass'; rvTone.frequency.value = 6500; rvOut.gain.value = master.rev * 0.9;
-    rvIn.connect(conv); conv.connect(rvTone); rvTone.connect(rvOut); rvOut.connect(mix);
-    const dlIn = ctx.createGain(), dl = ctx.createDelay(2), fb = ctx.createGain(), dlTone = ctx.createBiquadFilter(), dlOut = ctx.createGain();
+    const rvOut = ctx.createGain(); rvOut.gain.value = master.rev * 0.9; rvOut.connect(mix);
+    const dlIn = ctx.createGain(), dl = ctx.createDelay(2), fb = ctx.createGain(), dlTone = biquad(), dlOut = ctx.createGain();
     dl.delayTime.value = 0.5; fb.gain.value = 0.38; dlTone.type = 'lowpass'; dlTone.frequency.value = 3800; dlOut.gain.value = master.dly * 0.8;
     dlIn.connect(dl); dl.connect(dlTone); dlTone.connect(fb); fb.connect(dl); dlTone.connect(dlOut); dlOut.connect(mix);
-    return (fx = { rvIn, rvOut, dlIn, dl, dlOut });
+    return (fx = { rooms: new Map(), rvOut, dlIn, dl, dlOut });
+  }
+  function roomIn(kind) { // each kind of space is built the first time a track uses it
+    const b = fxBuses(), k = ROOMS[kind] ? kind : 'hall'; if (b.rooms.has(k)) return b.rooms.get(k);
+    const [sec, shape, hz] = ROOMS[k], inp = ctx.createGain(), conv = ctx.createConvolver(), tone = biquad(); conv.buffer = impulse(sec, shape); tone.type = 'lowpass'; tone.frequency.value = hz;
+    inp.connect(conv); conv.connect(tone); tone.connect(b.rvOut); b.rooms.set(k, inp); return inp;
   }
   function strip(id) {
     if (strips.has(id)) return strips.get(id);
     const b = fxBuses(), g = v => { const n = ctx.createGain(); n.gain.value = v; return n; };
-    const eq = (type, hz, q) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = hz; if (q) n.Q.value = q; return n; };
+    const eq = (type, hz, q) => { const n = biquad(); n.type = type; n.frequency.value = hz; if (q) n.Q.value = q; return n; };
     const s = { input: g(1), hp: eq('highpass', 20, 0.7), low: eq('lowshelf', 120), mid: eq('peaking', 1000, 0.8), high: eq('highshelf', 7500),
-      ds: eq('peaking', 6800, 1.4), warm: ctx.createWaveShaper(), gIn: g(1), gOut: g(1), gate: null,
+      ds: eq('peaking', 6800, 1.4), lp: eq('lowpass', 20000, 0.8), cIn: g(1), cWet: g(0), char: null, duck: g(1), warm: ctx.createWaveShaper(), gIn: g(1), gOut: g(1), gate: null,
       dry: g(1), wet: g(0), comp: ctx.createDynamicsCompressor(), makeup: g(1.7),
-      pan: ctx.createStereoPanner ? ctx.createStereoPanner() : g(1), out: g(1), meter: ctx.createAnalyser(), rev: g(0), dly: g(0), m: { ...MIX } };
+      pan: ctx.createStereoPanner ? ctx.createStereoPanner() : g(1), out: g(1), meter: ctx.createAnalyser(), rev: g(0), dly: g(0), m: { ...MIX }, at: new Map() };
     s.comp.threshold.value = -26; s.comp.ratio.value = 4; s.comp.knee.value = 8; s.comp.attack.value = 0.006; s.comp.release.value = 0.16;
     s.meter.fftSize = 256; s.warm.curve = null; s.warm.oversample = 'none'; // no saturation work until Warmth is turned up
-    s.input.connect(s.hp); s.hp.connect(s.low); s.low.connect(s.mid); s.mid.connect(s.high); s.high.connect(s.ds); s.ds.connect(s.warm); s.warm.connect(s.gIn);
+    s.input.connect(s.hp); s.hp.connect(s.lp); s.lp.connect(s.low); s.low.connect(s.mid); s.mid.connect(s.high); s.high.connect(s.ds); s.ds.connect(s.warm); s.warm.connect(s.cIn); s.cIn.connect(s.cDry = g(1)); s.cDry.connect(s.gIn); s.cWet.connect(s.gIn); // the character effect slots in beside cDry
     s.gIn.connect(s.gOut); // the gate slots in here when it's turned on
     s.gOut.connect(s.dry); s.comp.connect(s.makeup); s.makeup.connect(s.wet); // the compressor is fed only while it's on
     s.dblOut = g(0); s.dblOut.connect(s.out); s.dblParts = null; // the doubler is built the first time it's turned up
-    s.dry.connect(s.pan); s.wet.connect(s.pan); s.pan.connect(s.out);
+    s.dry.connect(s.pan); s.wet.connect(s.pan); s.pan.connect(s.duck); s.duck.connect(s.out);
     s.out.connect(mix); s.out.connect(s.meter); s.out.connect(s.rev); s.out.connect(s.dly);
-    s.rev.connect(b.rvIn); s.dly.connect(b.dlIn);
+    s.room = null; s.dly.connect(b.dlIn); // a reverb is only worked out once a track sends something to it
     strips.set(id, s);
     return s;
   }
@@ -743,11 +788,36 @@ export const Engine = (() => {
     g.setValueAtTime(at(now), now);
     for (const p of pts) if (p.t > now) g.linearRampToValueAtTime(p.v, p.t);
   }
+  // Any knob over time (0–1 points on the audio clock): pan (0 left … 1 right), rev, dly, cut
+  const KNOB = { pan: [s => s.pan.pan, v => v * 2 - 1], rev: [s => s.rev.gain, v => v * v], dly: [s => s.dly.gain, v => v * v * 0.8], cut: [s => s.lp.frequency, cutHz] };
+  function automateKnob(id, which, pts) {
+    if (!ctx || !pts?.length || !KNOB[which]) return; const s = strip(id), [of, map] = KNOB[which], p = of(s), now = ctx.currentTime; if (!p) return; if (which === 'rev') toRoom(s, s.m.room);
+    const at = t => { if (t <= pts[0].t) return pts[0].v; for (let i = 1; i < pts.length; i++) if (t <= pts[i].t) { const a = pts[i - 1], b = pts[i]; return b.t > a.t ? a.v + (b.v - a.v) * (t - a.t) / (b.t - a.t) : b.v; } return pts[pts.length - 1].v; };
+    s.at.set(p, NaN); p.cancelScheduledValues(0); p.setValueAtTime(map(at(now)), now);
+    for (let i = 0; i < pts.length; i++) { if (pts[i].t <= now) continue; // filter sweeps are drawn in small steps, so they sound even to the ear
+      const a = i ? pts[i - 1] : pts[0], t0 = Math.max(now, a.t), n = which === 'cut' && Math.abs(pts[i].v - a.v) > 0.02 ? Math.min(24, Math.max(1, Math.ceil((pts[i].t - t0) / 0.05))) : 1;
+      for (let k = 1; k <= n; k++) { const t = t0 + (pts[i].t - t0) * k / n; p.linearRampToValueAtTime(map(at(t)), t); } }
+  }
+  // Ducking: the channel dips the moment another sound hits, and comes back over `back` seconds
+  function duck(id, at, depth, hold, back) {
+    if (!ctx || !strips.has(id)) return; const g = strips.get(id).duck.gain, t = Math.max(at, ctx.currentTime);
+    g.cancelScheduledValues(t); g.setTargetAtTime(1 - Math.max(0, Math.min(1, depth)) * 0.95, t, 0.006); g.setTargetAtTime(1, t + hold, back / 3);
+  }
+  function unduck(id) { const s = strips.get(id); if (!s) return; s.duck.gain.cancelScheduledValues(0); s.duck.gain.setTargetAtTime(1, ctx.currentTime, 0.02); }
+  function toRoom(s, kind) { const k = kind || 'hall'; if (k !== s.room) { if (s.room) s.rev.disconnect(); s.room = k; s.rev.connect(roomIn(k)); } }
   function setStrip(id, m) {
-    if (!ctx) return; const s = strip(id), t = ctx.currentTime, to = (p, v) => p.setTargetAtTime(v, t, 0.03);
+    // only what changed glides to its new value (a knob under an automation line is always set again)
+    if (!ctx) return; const s = strip(id), t = ctx.currentTime, to = (p, v) => { const was = s.at.has(p) ? s.at.get(p) : p.value; if (Math.abs(was - v) <= 1e-5 * Math.max(1, Math.abs(v))) return; s.at.set(p, v); p.setTargetAtTime(v, t, 0.03); };
     const x = s.m = { ...MIX, ...s.m, ...m };
     to(s.hp.frequency, x.lowcut > 0 ? x.lowcut : 20);
-    to(s.ds.gain, -Math.max(0, Math.min(1, x.deess)) * 12);
+    to(s.ds.gain, -Math.max(0, Math.min(1, x.deess)) * 12); to(s.lp.frequency, cutHz(x.cut || 0));
+    if ((x.fx || '') !== (s.char?.kind || '')) { // another character effect (or none)
+      if (s.char) { const old = s.char; s.cIn.disconnect(old.i); setTimeout(() => old.stop(), 60); s.char = null; }
+      if (['drive', 'crush', 'chorus', 'phaser'].includes(x.fx)) { s.char = character(x.fx, x.fxa); s.char.kind = x.fx; s.char.a = x.fxa; s.cIn.connect(s.char.i); s.char.o.connect(s.cWet); }
+    }
+    if (s.char && s.char.a !== x.fxa) { s.char.a = x.fxa; s.char.set(x.fxa); }
+    to(s.cDry.gain, s.char ? s.char.dry(x.fxa) : 1); to(s.cWet.gain, s.char ? s.char.wet(x.fxa) : 0);
+    if (x.rev > 0 || s.room) toRoom(s, x.room);
     if (s.warmAt !== x.warmth) { s.warmAt = x.warmth; const a = Math.max(0, Math.min(1, x.warmth)); s.warm.curve = a > 0 ? warmCurve(a) : null; s.warm.oversample = a > 0 ? '2x' : 'none'; }
     if (Boolean(x.comp) !== Boolean(s.compOn)) { s.compOn = Boolean(x.comp); if (s.compOn) s.gOut.connect(s.comp); else { try { s.gOut.disconnect(s.comp); } catch {} } }
     if (x.dbl > 0 && !s.dblParts) { // doubler: two slightly late, slowly wavering copies, one each side
@@ -775,7 +845,7 @@ export const Engine = (() => {
   const stripLevel = id => (strips.has(id) ? peakOf(strips.get(id).meter, scratch.subarray(0, 256)) : 0);
   const masterLevel = () => (masterMeter ? peakOf(masterMeter, scratch) : 0);
   function dropStrip(id) {
-    const s = strips.get(id); if (!s) return; strips.delete(id);
+    const s = strips.get(id); if (!s) return; strips.delete(id); const cs = s.char; if (cs) setTimeout(() => cs.stop(), 4000);
     setTimeout(() => { for (const n of Object.values(s)) if (n && n.disconnect) { try { n.disconnect(); } catch {} } }, 4000); // after any tails
   }
   function setMaster(m) {
@@ -792,12 +862,17 @@ export const Engine = (() => {
    * chain (strips, reverb, delay, master, limiter), so loop and song code can schedule exactly as when playing.
    * Voices are never stolen offline: a whole song is scheduled at once.
    */
-  async function render(seconds, schedule, rate = 44100) {
+  // A long song isn't laid out all at once (thousands of waiting notes make the browser crawl): if schedule() gives
+  // back a function (from, to), it's asked for a few seconds at a time, just ahead of the rendering.
+  // raw: just the tracks' own sound, before the master and its limiter (to turn a track into audio)
+  async function render(seconds, schedule, rate = 44100, raw = false) {
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!OAC) throw new Error('This browser can’t export audio.');
     const off = new OAC(2, Math.max(1, Math.ceil(seconds * rate)), rate);
     await loadGate(off); // so a song's gates work in the export too
-    const live = { ctx, mix, level, clickBus, masterFader, masterMeter, fx, strips, buses, voices, stringWaves, noise };
+    const now = () => ({ ctx, mix, level, clickBus, masterFader, masterMeter, fx, strips, buses, voices, stringWaves, noise });
+    const use = x => { ({ ctx, mix, level, clickBus, masterFader, masterMeter, fx, strips, buses, voices, stringWaves, noise } = x); };
+    const live = now(), STEP = 1, LEAD = 0.3, canStep = typeof off.suspend === 'function' && typeof off.resume === 'function'; let failed = null;
     try {
       ctx = off; offline = true; fx = null; strips = new Map(); buses = new Map(); voices = new Set(); stringWaves = null;
       if (!noise) { noise = off.createBuffer(1, rate, rate); const d = noise.getChannelData(0); let seed = 7561; for (let i = 0; i < d.length; i++) { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; } }
@@ -807,20 +882,26 @@ export const Engine = (() => {
       level = off.createGain(); level.gain.value = 0.8;
       masterFader = off.createGain(); masterFader.gain.value = fader(master.vol);
       masterMeter = off.createAnalyser();
-      mix.connect(masterFader); masterFader.connect(ceiling); ceiling.connect(level); level.connect(off.destination);
+      if (raw) { mix.gain.value = 1; mix.connect(off.destination); } else mix.connect(masterFader); masterFader.connect(ceiling); ceiling.connect(level); level.connect(off.destination);
       clickBus = off.createGain(); clickBus.gain.value = 0;
       fxBuses(); // its own reverb and delay
-      schedule();
-    } finally {
-      ({ ctx, mix, level, clickBus, masterFader, masterMeter, fx, strips, buses, voices, stringWaves, noise } = live);
-      offline = false;
-    }
-    return off.startRendering ? await new Promise((res, rej) => {
+      const step = schedule();
+      if (typeof step === 'function') {
+        step(0, canStep ? STEP + LEAD : Infinity); const mine = now();
+        if (canStep) for (let t = STEP; t < seconds - 0.01; t += STEP) off.suspend(t).then(() => {
+          const back = now(); use(mine); offline = true;
+          try { step(t + LEAD, t + STEP + LEAD); } catch (e) { failed = e; } finally { Object.assign(mine, now()); use(back); offline = false; off.resume(); }
+        }, e => { failed = e; });
+      }
+    } finally { use(live); offline = false; }
+    const done = await new Promise((res, rej) => {
       const p = off.startRendering(); off.oncomplete = e => res(e.renderedBuffer);
       if (p && p.then) p.then(res, rej);
-    }) : null;
+    });
+    if (failed) throw failed; return done;
   }
   const setPack = (id, pack) => { if (pack) packs.set(id, pack); else packs.delete(id); };
-  return { render, setStrip, stripLevel, dropStrip, setMaster, masterLevel, setDelayTime, mixDefaults: () => ({ ...MIX }),
-    setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, endAt, alive, setGain, panic, hush, automate, setMuted, clickOut: () => clickBus, ctx: () => ctx, onState: f => listeners.add(f) };
+  const spectrum = buf => { if (!masterMeter) return 0; masterMeter.getByteFrequencyData(buf); return ctx.sampleRate; }; // the master's frequencies, for the Mixer's picture
+  return { render, spectrum, takeLevel: TAKE_LEVEL, automateKnob, duck, unduck, setStrip, stripLevel, dropStrip, setMaster, masterLevel, setDelayTime, mixDefaults: () => ({ ...MIX }),
+    setPack, hasPack: id => packs.has(id), onMissingPack: f => { onMissing = f; }, prepare, unlock, state, drumOn, synthOn, synthOff, drumAt, synthAt, bufferAt, stopVoice, endAt, alive, setGain, panic, hush, cut, automate, setMuted, clickOut: () => clickBus, out: () => level, ctx: () => ctx, onState: f => listeners.add(f) };
 })();
