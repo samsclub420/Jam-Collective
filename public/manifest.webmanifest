@@ -1,5 +1,6 @@
 {
-  "name": "Practice · Collective Jam",
+  "name": "Collective Jam",
+  "description": "Make beats, record your guitar and build songs together, right in your browser.",
   "short_name": "Jam Practice",
   "start_url": "/?home=1",
   "scope": "/",
