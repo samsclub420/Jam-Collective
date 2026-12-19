@@ -10,7 +10,7 @@ import { makeAmp, AMP_PRESETS, AMP_KNOBS } from '../audio/amp.js';
 import { levelTake } from '../audio/level.js';
 import { stretchPairAsync } from '../audio/stretch.js';
 import { findTempoFromNotes } from '../audio/tempo.js';
-import { pitchAsync, transposeAsync, findTempoAsync } from '../audio/heavy.js';
+import { pitchAsync, transposeAsync, findTempoAsync, notesAsync } from '../audio/heavy.js';
 import { readMidi } from '../audio/midi-file.js';
 import { detect as hzOf } from './record.js';
 import { app } from './app.js';
@@ -1022,7 +1022,7 @@ export function initSong() {
       const { t, r } = sel, many = g.length > 1;
       $('arr-sel-name').textContent = many ? g.length + ' blocks selected' : t.name + ' · bar ' + (Math.floor(r.start / bpb() + 1e-9) + 1);
       for (const id of ['rg-edit', 'rg-take-notes', 'rg-split', 'rg-takes']) $(id).hidden = many;
-      $('rg-join').hidden = !many || !g.every(x => x.t === t); $('rg-silence').hidden = !g.every(x => x.t.kind === 'audio');
+      $('rg-join').hidden = !many || !g.every(x => x.t === t); $('rg-silence').hidden = $('rg-inst').hidden = !g.every(x => x.t.kind === 'audio');
       document.querySelector('.rg-oct').hidden = g.every(x => x.t.kind === 'notes' && x.t.role === 'drums'); // drum hits have no pitch
       $('rg-mute').textContent = g.every(x => x.r.muted) ? 'Unmute' : 'Mute';
       if (many) { $('rg-fin').value = String(r.fin || 0); $('rg-fout').value = String(r.fout || 0); const gv = Math.sqrt(r.gain ?? 1); if (document.activeElement !== $('rg-vol')) $('rg-vol').value = String(gv); $('rg-vol-n').textContent = Math.round(gv * 100) + '%'; return; }
@@ -1409,6 +1409,31 @@ export function initSong() {
         commit();
       });
     });
+    /* ---- Change instrument: what you played on the guitar, played by one of the app's instruments instead. The notes and
+     * chords are found in the take (audio/chords.js) while you pick the sound; they land on their own track, right where
+     * you played them, and the recording stays underneath, muted. ---- */
+    const heard = new Map(); // take → its notes (a promise), so trying another instrument doesn't listen again
+    const oneVoice = t => /\b(voc|voice|sing|vox|harmony)/i.test(t.name); // a voice is followed as one line
+    function listen(t, r) {
+      const k = srcOf(r), p = pcms.get(k); if (!p) return Promise.resolve([]);
+      if (!heard.has(k)) heard.set(k, oneVoice(t) ? new Promise(res => analyze(k, r.sr, i => res(i.notes))) : notesAsync(p, r.sr).catch(() => { heard.delete(k); return []; })); return heard.get(k);
+    }
+    function changeInstrument(list) {
+      list = list.filter(x => x.t.kind === 'audio'); if (!list.length || rec) return; const work = Promise.all(list.map(x => listen(x.t, x.r)));
+      app.pickSound('synth', app.catalogs.synth.find(x => x.family !== 'bass')?.id, async (role, id) => {
+        say('Listening to what you played…'); if (id.startsWith('pack:')) app.packs?.load(id.slice(5)); const found = await work; if (rec) return; let n = 0; const made = [];
+        list.forEach(({ t, r }, i) => {
+          t = song.tracks.find(x => x.id === t.id); r = t?.regions.find(x => x.id === r.id); if (!r) return; const sp = tk(r), whole = pcms.get(srcOf(r)).length / r.sr, a0 = r.offset || 0, a1 = a0 + r.len * sp, events = [];
+          for (let lap = 0; lap * whole < a1 && (lap === 0 || !r.takes); lap++) for (const x of found[i]) { const at = lap * whole + x.t; if (at < a0 - 0.03 || at >= a1 - 0.02) continue; const b = Math.max(0, (at - a0) / sp); events.push({ b: +b.toFixed(4), r: 'synth', k: id, n: Math.max(0, Math.min(127, x.n + (r.semi || 0))), d: +Math.max(0.05, Math.min(x.len / sp, r.len - b)).toFixed(4), ...(x.v ? { v: x.v } : {}) }); }
+          if (!events.length) return; let to = made.find(m => m.from === t); if (!to) { to = { from: t, t: { id: newId(), name: (app.catalogs.synth.find(s => s.id === id)?.name || t.name).slice(0, 40), kind: 'notes', role: 'synth', sound: id, vol: t.vol, pan: t.pan, muted: false, solo: false, armed: false, mix: {}, regions: [] } }; made.push(to); }
+          to.t.regions.push({ id: newId(), start: r.start, len: r.len, loopLen: r.len, offset: 0, events, fin: r.fin || 0, fout: r.fout || 0, muted: false, gain: 1 }); r.muted = true; n += events.length;
+        });
+        if (!made.length) { say('No clear notes in there to play. It works best with a clean guitar sound, one guitar at a time.', true); return; }
+        for (const m of made) song.tracks.splice(song.tracks.indexOf(m.from) + 1, 0, m.t); sel = { t: made[0].t, r: made[0].t.regions[0] }; picked = new Set(made.flatMap(m => m.t.regions)); commit();
+        say(soundName(made[0].t) + ' now plays your ' + n + ' notes. Your recording is still there, muted. Change the new track’s instrument any time to try others.');
+      });
+    }
+    $('rg-inst').addEventListener('click', () => changeInstrument(group()));
     tnDlg.querySelector('.close').addEventListener('click', () => tnDlg.close());
     tnDlg.addEventListener('close', () => { const x = tn; tn = null; tnDrag = null; if (x) tnFinish(x); setTimeout(applyHeld, 50); });
     $('rg-mix').addEventListener('click', () => {
@@ -3301,6 +3326,7 @@ export function initSong() {
         if (!m) { m = el('div', 'snd-drop'); m.id = 'snd-drop'; grid.append(m); } const row = track ? lane : null; m.style.left = HEAD() + at * ppb + 'px'; m.style.top = (row ? row.offsetTop : 0) + 'px'; m.style.height = row ? row.offsetHeight + 'px' : '100%';
         return { at, track, text: (track ? track.name : 'new track') + ', ' + barBeatFine(at) };
       },
+      changeInstrument: ti => { const t = song.tracks[ti]; if (!t) return; const on = t.regions.filter(r => !r.muted); changeInstrument((on.length ? on : t.regions).map(r => ({ t, r }))); },
       deselect() { multiTap = false; sel = null; picked.clear(); paintSel(); }, multi: v => (v === undefined ? multiTap : (multiTap = v)),
       moveTrack(from, to) { if (rec || !song.tracks[from] || !song.tracks[to]) return; const [t] = song.tracks.splice(from, 1); song.tracks.splice(to, 0, t); commit(); },
       section: () => (cycle ? { a: cycle.a * spb(), b: cycle.b * spb() } : null), // the looped section, in seconds

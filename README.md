@@ -44,6 +44,7 @@ The microphone and Partner Jam need HTTPS or localhost. On a phone, test them on
     public/packs/              the pack catalog (index.json) and each pack's notes: grand-piano (Salamander, CC BY 3.0)
                                and 20 General MIDI instruments (FluidR3 GM by Frank Wen, CC BY 3.0)
                                and 20 General MIDI instruments (FluidR3 GM, CC BY 3.0); scratch script: see git log
+    src/audio/chords.js        guitar or piano to notes, chords included (Change instrument)
     src/audio/click.js         metronome clock
     src/net/realtime.js        Supabase Realtime connection
     src/net/supabase.js        Supabase over fetch (Auth, the loops table, Storage)

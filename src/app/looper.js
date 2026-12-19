@@ -4,6 +4,7 @@ import { AudioStore } from '../audio/audio-store.js';
 import { Click } from '../audio/click.js';
 import { Engine } from '../audio/engine.js';
 import { levelTake } from '../audio/level.js';
+import { notesAsync } from '../audio/heavy.js';
 import { stretch, stretchAsync } from '../audio/stretch.js';
 import { Input } from '../audio/input.js';
 import { toNotes, keyOf } from '../audio/pitch.js';
@@ -700,6 +701,18 @@ export function initLooper() {
       }
       return out;
     }
+    // Change instrument: the notes and chords in a recording, played by another sound on their own track (the recording stays, muted)
+    const heard = new WeakMap(); // a take's samples → its notes
+    function changeInstrument(id) {
+      const l0 = layers.find(x => x.id === id); if (!l0?.pcm || recBusy()) return; const pcm = l0.pcm, sr = l0.sr || ctx()?.sampleRate || 48000; if (!heard.has(pcm)) heard.set(pcm, notesAsync(pcm, sr).catch(() => [])); const work = heard.get(pcm);
+      app.pickSound('synth', app.catalogs.synth.find(x => x.family !== 'bass')?.id, async (role, k) => {
+        $('room-notice').textContent = 'Listening to what you played…'; if (k.startsWith('pack:')) app.packs?.load(k.slice(5)); const notes = await work, l = layers.find(x => x.id === id); if (!l || recBusy()) return;
+        const L = lenOf(l), per = 60 / (l.bpm > 0 ? l.bpm : audioBpm || loopTempo()), ev = notes.map(x => ({ b: +(x.t / per).toFixed(4), r: 'synth', k, n: x.n, d: +Math.max(0.05, x.len / per).toFixed(4), v: x.v })).filter(e => e.b < L - 0.02).map(e => ({ ...e, d: Math.min(e.d, L - e.b) }));
+        if (!ev.length) { $('room-notice').textContent = 'No clear notes in there to play. It works best with a clean guitar sound.'; return; }
+        const n = makeLayer(ev, false, volOf(l)); n.bars = L / 4; layers.splice(layers.indexOf(l) + 1, 0, n); l.muted = true; stopAudio(l); fit(); persist(); update();
+        $('room-notice').textContent = n.name + ' now plays your ' + ev.length + ' notes. Your recording is still there, muted.';
+      });
+    }
     let recLane = null;
     function row(cls, kind, head, cv) {
       const r = document.createElement('div'); r.className = 'lv-row ' + cls; r.dataset.kind = kind;
@@ -712,7 +725,7 @@ export function initLooper() {
       layers.forEach((l, i) => {
         const kind = l.kind || l.events[0]?.r || 'synth', head = document.createElement('div'); head.className = 'lv-head';
         head.innerHTML = '<b></b><div class="lv-id"><span class="lv-name"></span><small class="lv-meta"></small></div><div class="lv-ctrls"><button type="button" class="lv-m">M</button><button type="button" class="lv-s">S</button>'
-          + (kind === 'audio' ? '<button type="button" class="lv-e">Edit</button>' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-d" title="Duplicate this track">⧉</button><button type="button" class="lv-x">×</button></div>';
+          + (kind === 'audio' ? '<button type="button" class="lv-e">Edit</button><button type="button" class="lv-i" title="Change instrument: plays the notes and chords you recorded with another sound (your recording stays, muted)">Instrument</button>' : '<button type="button" class="lv-e">Notes</button>') + '<button type="button" class="lv-d" title="Duplicate this track">⧉</button><button type="button" class="lv-x">×</button></div>';
         const num = head.querySelector('b');
         num.textContent = i + 1; num.className = 'lv-num'; num.tabIndex = 0; num.setAttribute('role', 'button');
         num.setAttribute('aria-label', 'Open the channel for track ' + (i + 1) + ', ' + l.name); num.title = 'Volume and mix';
@@ -729,6 +742,7 @@ export function initLooper() {
         so.setAttribute('aria-pressed', String(Boolean(l.solo))); so.setAttribute('aria-label', 'Solo ' + l.name); so.onclick = () => setSolo(l.id);
         x.setAttribute('aria-label', 'Delete ' + l.name); x.onclick = () => removeLayer(l.id);
         const du = head.querySelector('.lv-d'); du.setAttribute('aria-label', 'Duplicate ' + l.name); du.onclick = () => dupLayer(l.id);
+        const ins = head.querySelector('.lv-i'); if (ins) { ins.setAttribute('aria-label', 'Change the instrument of ' + l.name); ins.onclick = () => changeInstrument(l.id); }
         const ed = head.querySelector('.lv-e');
         const openEditor = () => (kind === 'audio' ? app.takeEditor?.open(l.id) : app.notesEditor?.open(l.id));
         if (ed) { ed.setAttribute('aria-label', (kind === 'audio' ? 'Edit the audio of ' : 'Edit the notes of ') + l.name); ed.onclick = openEditor; }

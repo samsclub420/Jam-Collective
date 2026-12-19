@@ -2219,3 +2219,4 @@ body.snd-dragging{cursor:grabbing;user-select:none;-webkit-user-select:none} bod
 @media (max-width:899px){ .song-head>*{order:2} .song-head .song-title{order:0;flex:1 1 calc(100% - 92px)} .song-head #song-share{order:1;flex:0 0 auto} }
 
 .lv-playhead{left:0;will-change:transform}
+.lv-ctrls .lv-i{width:auto;height:30px;padding:0 10px;border-radius:999px;border-color:rgba(226,162,126,.45);font-size:12px;white-space:nowrap}

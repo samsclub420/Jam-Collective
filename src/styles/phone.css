@@ -187,3 +187,4 @@ html.phone .play-view .pad[data-long="true"] .pad-label{font-size:11.5px;padding
 html.phone .ph-top #loop-main-rec::before{left:8px;top:8px;right:8px;bottom:8px;width:auto;height:auto;margin:0;background:none;transform:none;box-shadow:none;animation:none}
 /* drum names stay whole, and there's no keyboard to show letters for */
 html.phone .pad .pad-key,html.phone .play-piano-wrap{display:none} html.phone .pad .pad-main{padding-right:0} html.phone .pad .pad-label{hyphens:none;-webkit-hyphens:none;overflow-wrap:normal;word-break:normal;font-size:clamp(13px,3.7vw,16px);padding-right:10px} html.phone .play-view .pad[data-long="true"] .pad-label{font-size:clamp(10.5px,2.85vw,13px)}
+html.phone .lv-ctrls .lv-i{display:none}

@@ -1,9 +1,10 @@
 import { process, transposePair } from './pitch.js';
 import { findTempo } from './tempo.js';
+import { polyNotes } from './chords.js';
 
 /* The heavy sums, worked out beside the page (heavy-worker.js). Where that's not possible they're done right here.
  * Each gives a promise of what the plain function returns; what you pass in is left as it was. */
-const HERE = { pitch: process, transpose: transposePair, tempo: findTempo }, waiting = new Map(); let worker = null, nextId = 0;
+const HERE = { pitch: process, transpose: transposePair, tempo: findTempo, notes: polyNotes }, waiting = new Map(); let worker = null, nextId = 0;
 const here = w => { try { w.res(HERE[w.op](...w.args)); } catch (e) { w.rej(e); } };
 function run(op, ...args) {
   return new Promise((res, rej) => {
@@ -21,3 +22,4 @@ function run(op, ...args) {
 export const pitchAsync = (pcm, sr, o) => run('pitch', pcm, sr, o);
 export const transposeAsync = (pcm, side, sr, semi) => run('transpose', pcm, side, sr, semi);
 export const findTempoAsync = (pcm, sr, near) => run('tempo', pcm, sr, near);
+export const notesAsync = (pcm, sr, o) => run('notes', pcm, sr, o); // guitar or piano, chords too → [{ t, len, n, v }]
